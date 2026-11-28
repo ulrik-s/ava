@@ -18,7 +18,7 @@ async function renderSection(): Promise<FakeTrpcRender> {
 }
 
 /** Indata till `organization.updateSettings`, i ordning. */
-const saves = (view: FakeTrpcRender) => callsTo(view.fake, "organization.updateSettings") as Array<{ ledgerAccountMap: Record<string, { number: string }> }>;
+const saves = (view: FakeTrpcRender): unknown[] => callsTo(view.fake, "organization.updateSettings");
 
 describe("LedgerAccountsSection", () => {
   it("admin: förifyller BAS-default och sparar ändrad mappning", async () => {
@@ -32,7 +32,7 @@ describe("LedgerAccountsSection", () => {
     fireEvent.click(screen.getByRole("button", { name: /Spara mappning/ }));
 
     await waitFor(() => expect(saves(view)).toHaveLength(1));
-    expect(saves(view)[0]?.ledgerAccountMap["kundfordran"]?.number).toBe("1511");
+    expect(saves(view)[0]).toHaveProperty("ledgerAccountMap.kundfordran.number", "1511");
     expect(await screen.findByText(/Sparat/)).toBeTruthy();
     await waitFor(() => expect(invalidatedPaths(view.invalidate)).toEqual(["organization.getSettings"]));
   });
@@ -59,8 +59,8 @@ describe("LedgerAccountsSection", () => {
     fireEvent.change(screen.getByLabelText(/Bank.*kontonamn/), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: /Spara mappning/ }));
     await waitFor(() => expect(saves(view)).toHaveLength(1));
-    expect(saves(view)[0]?.ledgerAccountMap).not.toHaveProperty("bank");
-    expect(saves(view)[0]?.ledgerAccountMap).toHaveProperty("intaktUtlagg");
+    expect(saves(view)[0]).not.toHaveProperty("ledgerAccountMap.bank");
+    expect(saves(view)[0]).toHaveProperty("ledgerAccountMap.intaktUtlagg");
   });
 
   it("icke-admin ser bara ett meddelande", async () => {

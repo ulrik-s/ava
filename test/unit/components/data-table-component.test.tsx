@@ -319,8 +319,6 @@ describe("DataTable — footer/summa + interaktioner", () => {
 
 // ── Händelser i menyer, toolbar och rubriker (#1903) ─────────────────────
 
-/** Mutationsmocken anropar sitt onSuccess som servern hade gjort. */
-
 /** Den genomskinliga ytan bakom en öppen meny (klick där stänger den). */
 const backdrop = (root: HTMLElement): HTMLElement => {
   const el = root.querySelector<HTMLElement>(".fixed.inset-0");
