@@ -12,7 +12,7 @@ import { asId, type BillingRunId, type DocumentId, type InvoiceId } from "@/lib/
 import { uuidv7 } from "@/lib/shared/uuid";
 import {
   type AccuracyConnection, classifierFromEnv, classifyPages, formatReport, kindStats, listTruthDocuments, main,
-  measureAccuracy, type Measurement, parseLimit, pct, percentile, runAccuracy, spread, summarize, truthKinds,
+  measureAccuracy, type Measurement, parseLimit, pct, runAccuracy, spread, summarize, truthKinds,
 } from "../../../tooling/scripts/document-kinds-accuracy";
 import { createTestDb, type TestDbHandle } from "../server/db/pg-test-db";
 
@@ -148,11 +148,11 @@ describe("siffrorna", () => {
     expect(kindStats("DOM", ms)).toEqual({ kind: "DOM", inTruth: 2, hits: 1, falseHits: 1 });
   });
 
-  it("percentil och spridning (närmaste rang); tom lista ger 0", () => {
+  it("spridning (närmaste rang); tom lista ger 0", () => {
     const v = [5, 1, 4, 2, 3, 10, 9, 8, 7, 6];
     expect(spread(v)).toEqual({ median: 5, p90: 9, max: 10 });
-    expect(percentile([], 0.5)).toBe(0);
-    expect(percentile([7], 0)).toBe(7);
+    expect(spread([])).toEqual({ median: 0, p90: 0, max: 0 });
+    expect(spread([7])).toEqual({ median: 7, p90: 7, max: 7 });
   });
 
   it("pct: en decimal, och – utan nämnare", () => {
@@ -228,7 +228,9 @@ describe("anslutningen och main", () => {
   });
 
   function recordingOut() {
-    const o = { stdout: [] as string[], stderr: [] as string[], failed: 0 };
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const o = { stdout, stderr, failed: 0 };
     return { o, out: { stdout: (s: string) => { o.stdout.push(s); }, stderr: (s: string) => { o.stderr.push(s); }, fail: () => { o.failed++; } } };
   }
 

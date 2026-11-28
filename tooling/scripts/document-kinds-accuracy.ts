@@ -26,6 +26,7 @@ import { type DocumentKind, guessFromFilename, isDocumentKind, KNOWN_KINDS } fro
 import { documentKinds, normalizeKinds, sameKinds } from "@/lib/shared/document-kinds";
 import { DEFAULT_MAX_LLM_CALLS, type PartClassifier, segmentPages } from "@/lib/shared/document-segmentation";
 import type { DocumentId } from "@/lib/shared/schemas/ids";
+import { percentile } from "../load/stats";
 
 /** Ett dokument i facit: det klassningen och läsregeln behöver. */
 export interface TruthDocument {
@@ -143,16 +144,10 @@ export function kindStats(kind: DocumentKind, ms: readonly Measurement[]): KindS
   return { kind, inTruth: inTruth.length, hits, falseHits: predicted.length - hits };
 }
 
-/** Värdet på percentilen `p` (0–1, närmaste rang); 0 för en tom lista. */
-export function percentile(values: readonly number[], p: number): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)] ?? 0;
-}
-
-/** Median, p90 och max. */
+/** Median, p90 och max (närmaste rang, `percentile` ur lasttestets statistik). */
 export function spread(values: readonly number[]): Spread {
-  return { median: percentile(values, 0.5), p90: percentile(values, 0.9), max: percentile(values, 1) };
+  const sorted = [...values].sort((a, b) => a - b);
+  return { median: percentile(sorted, 50), p90: percentile(sorted, 90), max: percentile(sorted, 100) };
 }
 
 /** Sammanställ utfallen till rapportens underlag. Typer som varken finns i facit eller gissats tas inte med. */
