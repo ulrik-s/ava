@@ -21,11 +21,10 @@ describe("invoiceBreakdown", () => {
     expect(invoiceBreakdown({ invoiceType: "FINAL", accontoBreakdown: view(1), settlementBreakdown: view(2) })).toEqual(view(2));
     expect(invoiceBreakdown({ invoiceType: "CREDIT", settlementBreakdown: view(3) })).toEqual(view(3));
     expect(invoiceBreakdown({ invoiceType: "STANDARD", accontoBreakdown: view(1) })).toBeNull();
-    expect(invoiceBreakdown({ settlementBreakdown: view(4) })).toEqual(view(4));
   });
 
   it("ingen nedbrytning → null", () => {
-    expect(invoiceBreakdown({})).toBeNull();
+    expect(invoiceBreakdown({ invoiceType: "FINAL" })).toBeNull();
     expect(invoiceBreakdown({ invoiceType: "ACCONTO", accontoBreakdown: undefined, settlementBreakdown: null })).toBeNull();
   });
 });

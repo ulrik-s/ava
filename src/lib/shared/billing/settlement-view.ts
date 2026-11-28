@@ -379,7 +379,7 @@ export function creditPayload(clientLines: VatBreakdownLine[], deductionOre: num
  * Null utan nedbrytning.
  */
 export function invoiceBreakdown<T>(inv: {
-  invoiceType?: InvoiceType | null | undefined;
+  invoiceType: InvoiceType;
   accontoBreakdown?: T | null | undefined;
   settlementBreakdown?: T | null | undefined;
 }): T | null {

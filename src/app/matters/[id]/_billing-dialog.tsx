@@ -92,7 +92,7 @@ function recipientLabel(recipient: string, clientName?: string): string {
  */
 type DocInvoice = FakturaDocInvoice & {
   /** Fakturatypen väljer nedbrytningens kolumn (`invoiceBreakdown`, #2192). */
-  invoiceType?: InvoiceType | null | undefined;
+  invoiceType: InvoiceType;
   accontoBreakdown?: FakturaBreakdown | null | undefined; settlementBreakdown?: FakturaBreakdown | null | undefined;
 };
 

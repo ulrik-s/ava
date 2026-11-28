@@ -1,5 +1,5 @@
 /**
- * Migration 0059 (#2192, contract efter #2180) mot en in-process Postgres
+ * Migration 0060 (#2192, contract efter #2180) mot en in-process Postgres
  * (PGlite): varje uppgift får en källa.
  *
  * - Acontofakturor med settlement_breakdown får den flyttad till
@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { declaredKind, destructiveStatements } from "../../../tooling/scripts/lib/migration-kind";
 
 const DIR = "tooling/db/migrations";
-const TARGET = "0059_forordnande_acconto_contract.sql";
+const TARGET = "0060_forordnande_acconto_contract.sql";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const MATTER = "22222222-2222-4222-8222-222222222222";
@@ -54,7 +54,7 @@ function runRow(rowId: string, notes: string | null, avslut: string | null): str
   return `('${rowId}', '${MATTER}', 'KOSTNADSRAKNING', 'DOMSTOL', 1000, 1000, 1000, ${lit(notes)}, ${lit(avslut)})`;
 }
 
-describe("migration 0059 — contract: acontots nedbrytning och förordnandets avslut får en källa", () => {
+describe("migration 0060 — contract: acontots nedbrytning och förordnandets avslut får en källa", () => {
   let pg: PGlite;
 
   beforeAll(async () => {
