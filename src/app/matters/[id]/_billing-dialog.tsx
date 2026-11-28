@@ -10,14 +10,16 @@
  * Båda flödena skapar ett DRAFT-utkast OCH ett faktura-dokument i ärendets
  * dokumentlista (via `generateFakturaFromTemplate`), redo för utskick.
  */
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { VatBreakdown } from "@/components/billing/vat-breakdown";
 import { DecimalInput } from "@/components/ui/decimal-input";
 import { Modal } from "@/components/ui/modal";
-import { fakturaOrgMeta, type FakturaOrgMeta } from "@/lib/client/kostnadsrakning/faktura-org-meta";
+import { useBillingQueryUtils } from "@/lib/client/billing/use-billing-query-utils";
+import { pickFakturaOrgMeta, type FakturaOrgMeta } from "@/lib/client/kostnadsrakning/faktura-org-meta";
 import type { FakturaBreakdown, FakturaDocInvoice, FakturaDocMeta } from "@/lib/client/kostnadsrakning/faktura-template";
 import { generateFakturaFromTemplate } from "@/lib/client/kostnadsrakning/generate-faktura-doc";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { DEFAULT_ACCONTO_SHARE_BIPS, proposedAccontoOre } from "@/lib/shared/billing/billing-proposal";
 import { arvodeInclVatOre } from "@/lib/shared/billing/invoice-calc";
 import { invoiceBreakdown } from "@/lib/shared/billing/settlement-view";
@@ -35,6 +37,8 @@ export interface BillingMeta extends FakturaOrgMeta {
   matterNumber: string;
   matterTitle: string;
   clientName?: string;
+  /** Klientens postadress — i fönsterkuvertet när fakturan går till klienten (#2255). */
+  clientAddress?: string;
   /** Klientens andel i bips (2500 = 25 %); förifyller acconto-förslaget (#778). */
   clientShareBips?: number | null;
 }
@@ -61,11 +65,13 @@ function titleFor(type: string): string {
   return "Faktura";
 }
 
-function docMetaFrom(meta: BillingMeta): FakturaDocMeta {
+/** Fakturadokumentets metadata; klientens adress bara när fakturan går till klienten. */
+function docMetaFrom(meta: BillingMeta, recipient: string): FakturaDocMeta {
   return {
     matterNumber: meta.matterNumber, matterTitle: meta.matterTitle,
     ...(meta.clientName ? { clientName: meta.clientName } : {}),
-    ...fakturaOrgMeta({ name: meta.organizationName, orgNumber: meta.organizationOrgNumber, logo: meta.organizationLogo }),
+    ...(recipient === "KLIENT" && meta.clientAddress ? { recipientAddress: meta.clientAddress } : {}),
+    ...pickFakturaOrgMeta(meta),
   };
 }
 
@@ -87,15 +93,18 @@ type DocInvoice = FakturaDocInvoice & {
   accontoBreakdown?: FakturaBreakdown | null | undefined; settlementBreakdown?: FakturaBreakdown | null | undefined;
 };
 
+/** `recipient` = mottagarens kod (KLIENT, FORSAKRING …). */
 function useFakturaDoc(matterId: MatterId, meta: BillingMeta): (invoice: DocInvoice, recipient: string) => Promise<void> {
-  const register = trpc.document.register.useMutation();
-  const utils = trpc.useUtils();
-  const docMeta = docMetaFrom(meta);
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const utils = useBillingQueryUtils();
+  const register = useMutation(t.document.register.mutationOptions());
   return async (invoice: DocInvoice, recipient: string) => {
     try {
-      const spec = await utils.billingRun.invoiceSpecification.fetch({ matterId, invoiceId: invoice.id });
+      const spec = await queryClient.query(t.billingRun.invoiceSpecification.queryOptions({ matterId, invoiceId: invoice.id }));
       await generateFakturaFromTemplate({
-        invoice, matterId, recipient, meta: docMeta, register, utils, spec, breakdown: invoiceBreakdown(invoice),
+        invoice, matterId, recipient: recipientLabel(recipient, meta.clientName), meta: docMetaFrom(meta, recipient),
+        register, utils, spec, breakdown: invoiceBreakdown(invoice),
       });
     } catch (e) { console.warn("[billing] faktura-dokument misslyckades:", e); }
   };
@@ -126,7 +135,8 @@ function RoundedNote({ fromOre, toOre }: { fromOre: number | null; toOre: number
 }
 
 function AccontoForm({ matterId, meta, onDone }: { matterId: MatterId; meta: BillingMeta; onDone: () => void }) {
-  const proposal = trpc.billingRun.proposal.useQuery({ matterId });
+  const t = useTRPC();
+  const proposal = useQuery(t.billingRun.proposal.queryOptions({ matterId }));
   const workValueOre = proposal.data?.workValueOre ?? 0;
   const priorOre = proposal.data?.priorAccontoSumOre ?? 0;
   // Förifyll med ärendets %-sats (#778); 20 % som fallback om ej satt.
@@ -135,9 +145,9 @@ function AccontoForm({ matterId, meta, onDone }: { matterId: MatterId; meta: Bil
   const [invoiceDate, setInvoiceDate] = useState(() => toIsoDate(new Date()));
   const makeDoc = useFakturaDoc(matterId, meta);
   const { suggestedOre, fieldKr, effectiveOre, roundedFromOre } = accontoAmounts(workValueOre, clientShareBips, priorOre, amountKr);
-  const mut = trpc.billingRun.createAcconto.useMutation({
-    onSuccess: async (res) => { await makeDoc(res.invoice, recipientLabel("KLIENT", meta.clientName)); onDone(); },
-  });
+  const mut = useMutation(t.billingRun.createAcconto.mutationOptions({
+    onSuccess: async (res) => { await makeDoc(res.invoice, "KLIENT"); onDone(); },
+  }));
   return (
     <form onSubmit={(e) => { e.preventDefault(); mut.mutate({
       matterId, clientShareBips, amountOre: effectiveOre, recipient: "KLIENT", invoiceDate,
@@ -190,16 +200,17 @@ function Stat({ label, value, strong }: { label: string; value: number; strong?:
 }
 
 function FinalForm({ matterId, meta, accontos, onDone }: { matterId: MatterId; meta: BillingMeta; accontos: AccontoRow[]; onDone: () => void }) {
-  const proposal = trpc.billingRun.proposal.useQuery({ matterId });
+  const t = useTRPC();
+  const proposal = useQuery(t.billingRun.proposal.queryOptions({ matterId }));
   const [recipient, setRecipient] = useState<"KLIENT" | "FORSAKRING" | "RATTSHJALPSMYNDIGHET">("KLIENT");
   const [selected, setSelected] = useState<string[]>(accontos.map((a) => a.id));
   // Per-post-val (#734) med datumintervall (#1888): en orörd lista skickar inga id:n.
   const posts = usePostSelection(proposal.data);
   const [invoiceDate, setInvoiceDate] = useState(() => toIsoDate(new Date()));
   const makeDoc = useFakturaDoc(matterId, meta);
-  const mut = trpc.billingRun.createFinal.useMutation({
-    onSuccess: async (res) => { await makeDoc(res.invoice, recipientLabel(recipient, meta.clientName)); onDone(); },
-  });
+  const mut = useMutation(t.billingRun.createFinal.mutationOptions({
+    onSuccess: async (res) => { await makeDoc(res.invoice, recipient); onDone(); },
+  }));
   return (
     <form onSubmit={(e) => { e.preventDefault(); mut.mutate({
       matterId, recipient, deductedBillingRunIds: selected, ...posts.ids, invoiceDate,

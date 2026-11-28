@@ -11,14 +11,16 @@
  * Skapar klient- + betalar-faktura och bokar ev. byrå-förlust.
  */
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { inferRouterOutputs } from "@trpc/server";
 import { useState } from "react";
 import { DecimalInput } from "@/components/ui/decimal-input";
 import { Modal } from "@/components/ui/modal";
+import { useBillingQueryUtils } from "@/lib/client/billing/use-billing-query-utils";
 import { fakturaOrgMeta } from "@/lib/client/kostnadsrakning/faktura-org-meta";
 import type { FakturaDocMeta } from "@/lib/client/kostnadsrakning/faktura-template";
 import { generateFakturaFromTemplate, type DocUtils, type RegisterMut } from "@/lib/client/kostnadsrakning/generate-faktura-doc";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { useVatDisplay } from "@/lib/client/vat/vat-display-context";
 import type { AppRouter } from "@/lib/server/routers/_app";
 import { arvodeInclVatOre } from "@/lib/shared/billing/invoice-calc";
@@ -85,12 +87,23 @@ type OrgSettings = inferRouterOutputs<AppRouter>["organization"]["getSettings"];
 /** Generera faktura-dokument (template-motorn) för klient- + betalar-fakturan
  *  efter slutreglering (#852). Utbrutet så dialogen håller sig ≤8 i komplexitet. */
 function settlementMeta(matter: MatterDetail | undefined, org: OrgSettings | undefined): FakturaDocMeta {
-  // Byråns namn, org.nr och logga (#1439) — samma mappning som övriga fakturaflöden.
-  return { matterNumber: matter?.matterNumber ?? "", matterTitle: matter?.title ?? "", ...fakturaOrgMeta(org) };
+  // Byråns namn, org.nr, logga och sidfot (#1439/#2255) — samma mappning som övriga fakturaflöden.
+  const clientName = clientContactOf(matter)?.name;
+  return { matterNumber: matter?.matterNumber ?? "", matterTitle: matter?.title ?? "", ...(clientName ? { clientName } : {}), ...fakturaOrgMeta(org) };
+}
+
+function clientContactOf(matter: MatterDetail | undefined) {
+  return matter?.contacts?.find((c) => c.role === "KLIENT")?.contact;
 }
 
 function clientNameOf(matter: MatterDetail | undefined): string {
-  return matter?.contacts?.find((c) => c.role === "KLIENT")?.contact?.name ?? "Klient";
+  return clientContactOf(matter)?.name ?? "Klient";
+}
+
+/** Klientfakturans fönsteradress: klientens postadress, när den finns (#2255). */
+function clientAddressMeta(matter: MatterDetail | undefined): Pick<FakturaDocMeta, "recipientAddress"> {
+  const address = clientContactOf(matter)?.address;
+  return address ? { recipientAddress: address } : {};
 }
 
 type FakturaViewArgs = Pick<Parameters<typeof generateFakturaFromTemplate>[0], "spec" | "breakdown">;
@@ -115,7 +128,10 @@ async function generateSettlementDocs(res: SettleResult, opts: {
   // Båda fakturorna renderas ur den PERSISTERADE vyn (#876) — exakt samma rader som
   // Slutfaktura-sidan visar, så dokument och detaljsida aldrig glider isär.
   await generateFakturaFromTemplate({ invoice: res.payerInvoice, matterId, recipient: payerLabel, meta, register, utils, ...viewToFakturaArgs(res.payerInvoice.settlementBreakdown) });
-  await generateFakturaFromTemplate({ invoice: res.clientInvoice, matterId, recipient: clientNameOf(matter), meta, register, utils, ...viewToFakturaArgs(res.clientInvoice.settlementBreakdown) });
+  await generateFakturaFromTemplate({
+    invoice: res.clientInvoice, matterId, recipient: clientNameOf(matter), meta: { ...meta, ...clientAddressMeta(matter) },
+    register, utils, ...viewToFakturaArgs(res.clientInvoice.settlementBreakdown),
+  });
 }
 
 /** Härleder alla metod-beroende texter/argument (håller komponenten ≤8). */
@@ -138,12 +154,14 @@ export function SettlementDialog({ matterId, paymentMethod, onClose }: { matterI
   const [kr, setKr] = useState<number | null>(null);
   const ore = kr != null ? Math.round(kr * 100) : undefined;
   const cfg = settlementConfig(paymentMethod === "RATTSHJALP", matterId, ore);
-  const split = trpc.billingRun.coverageSplit.useQuery(cfg.splitArg);
-  const utils = trpc.useUtils();
-  const matterQ = trpc.matter.getById.useQuery({ id: matterId });
-  const orgQ = trpc.organization.getSettings.useQuery();
-  const register = trpc.document.register.useMutation();
-  const settle = trpc.billingRun.settleCoverage.useMutation({
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const utils = useBillingQueryUtils();
+  const split = useQuery(t.billingRun.coverageSplit.queryOptions(cfg.splitArg));
+  const matterQ = useQuery(t.matter.getById.queryOptions({ id: matterId }));
+  const orgQ = useQuery(t.organization.getSettings.queryOptions());
+  const register = useMutation(t.document.register.mutationOptions());
+  const settle = useMutation(t.billingRun.settleCoverage.mutationOptions({
     onSuccess: async (res) => {
       // Generera faktura-DOKUMENT (via template-motorn, #852) för båda fakturorna
       // → syns i fil-listan + länkas från faktura-objektet. Best-effort.
@@ -152,11 +170,11 @@ export function SettlementDialog({ matterId, paymentMethod, onClose }: { matterI
           matterId, matter: matterQ.data, org: orgQ.data, payerLabel: cfg.payerLabel, register, utils,
         });
       } catch (e) { console.warn("[settlement] fakturadokument misslyckades:", e); }
-      void utils.billingRun.list.invalidate({ matterId });
-      void utils.invoice.list.invalidate();
+      void queryClient.invalidateQueries(t.billingRun.list.queryFilter({ matterId }));
+      void queryClient.invalidateQueries(t.invoice.list.queryFilter());
       onClose();
     },
-  });
+  }));
   return (
     <Modal open title="Slutreglera ärende" onClose={onClose} widthClass="max-w-md">
       <form onSubmit={(e) => { e.preventDefault(); settle.mutate(cfg.settleArg); }} className="space-y-3">
