@@ -226,7 +226,7 @@
   },
   "src/app/matters/[id]/_settlement-dialog.tsx": {
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 2
+      "count": 1
     }
   },
   "src/app/matters/[id]/_watch-section.tsx": {
@@ -486,30 +486,6 @@
       "count": 2
     }
   },
-  "src/lib/client/github/api.ts": {
-    "@typescript-eslint/no-deprecated": {
-      "count": 1
-    },
-    "@typescript-eslint/no-misused-spread": {
-      "count": 1
-    },
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 5
-    }
-  },
-  "src/lib/client/github/fsa-walker.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    }
-  },
-  "src/lib/client/github/push.ts": {
-    "@typescript-eslint/no-dynamic-delete": {
-      "count": 1
-    },
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    }
-  },
   "src/lib/client/integrations/office365-connector.ts": {
     "@typescript-eslint/require-await": {
       "count": 1
@@ -525,19 +501,9 @@
       "count": 2
     }
   },
-  "src/lib/client/kostnadsrakning/faktura-template.ts": {
-    "@typescript-eslint/no-unnecessary-type-conversion": {
-      "count": 1
-    }
-  },
   "src/lib/client/kostnadsrakning/pdf-writer.ts": {
     "@typescript-eslint/no-misused-spread": {
       "count": 2
-    }
-  },
-  "src/lib/client/kostnadsrakning/render-faktura-pdf.ts": {
-    "@typescript-eslint/no-misused-spread": {
-      "count": 1
     }
   },
   "src/lib/client/labels.ts": {
@@ -1309,7 +1275,7 @@
   },
   "test/unit/app/invoices/[id]/page.test.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 14
+      "count": 12
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 2
@@ -2269,52 +2235,6 @@
       "count": 1
     }
   },
-  "test/unit/lib/github/api.test.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 23
-    },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
-    "@typescript-eslint/require-await": {
-      "count": 5
-    },
-    "no-restricted-syntax": {
-      "count": 8
-    }
-  },
-  "test/unit/lib/github/fsa-walker.test.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    }
-  },
-  "test/unit/lib/github/pull.test.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    },
-    "@typescript-eslint/require-await": {
-      "count": 3
-    }
-  },
-  "test/unit/lib/github/push.test.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
-    },
-    "@typescript-eslint/require-await": {
-      "count": 3
-    },
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "test/unit/lib/github/sync-state.test.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "test/unit/lib/helper/use-helper.test.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
@@ -2472,11 +2392,6 @@
   "test/unit/lib/shared/payment-reminders.test.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 12
-    }
-  },
-  "test/unit/lib/shared/schema-migration.test.ts": {
-    "no-restricted-syntax": {
-      "count": 1
     }
   },
   "test/unit/lib/shared/uuid.test.ts": {
