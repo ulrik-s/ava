@@ -4,7 +4,8 @@
  * I rättshjälp och offentligt uppdrag kan ett slutreglerat ärende få en ny
  * kostnadsräkning. Beslutet och fakturan fryser bara körningens egna poster, så
  * arbete som inte yrkats står kvar till nästa kostnadsräkning. Slutregleringen
- * drar av ett aconto bara en gång.
+ * drar av ett aconto bara en gång. En ny kostnadsräkning kan också skapas medan en
+ * annan väntar på beslut (#2299).
  *
  * Körs mot en riktig in-memory-store genom hela routern, så repo-reglerna är med.
  */
@@ -166,5 +167,58 @@ describe("rättshjälp: slutregleringen gäller en vald kostnadsräkning (#2297)
     await caller.billingRun.settleCoverage({ matterId: MATTER, payerRecipient: "DOMSTOL", billingRunId: KR_B });
     await expect(caller.billingRun.settleCoverage({ matterId: MATTER, payerRecipient: "DOMSTOL", billingRunId: KR_B }))
       .rejects.toMatchObject({ code: "BAD_REQUEST", message: "Kostnadsräkningen väntar inte på slutreglering i det här ärendet." });
+  });
+});
+
+/** Fakturan per körning: belopp och de poster som fakturerades på den. */
+async function invoicedIds(caller: Caller, invoiceId: string): Promise<string[]> {
+  const { entries } = await caller.timeEntry.list({ matterId: MATTER, pageSize: 100 });
+  return entries.filter((e) => e.invoiceId === invoiceId).map((e) => e.id);
+}
+
+describe("en ny kostnadsräkning medan en annan väntar på beslut (#2299)", () => {
+  it("brottmål: KR 2 på senare poster, beslut och faktura på var och en med KR 2 först", async () => {
+    const caller = setup("OFFENTLIGT_UPPDRAG");
+    const { run: first } = await caller.billingRun.createKostnadsrakning({ matterId: MATTER, ...HUF, isTaxeArende: false, timeEntryIds: [asId<"TimeEntryId">("te-1")], expenseIds: [] });
+    // Utan urval tar den nya bara det olåsta: te-1 är fryst av den väntande.
+    const { run: second } = await caller.billingRun.createKostnadsrakning({ matterId: MATTER, ...HUF, isTaxeArende: false });
+    expect(await frozenIds(caller)).toEqual(["te-1", "te-2"]);
+
+    await caller.billingRun.recordKostnadsrakningBeslut({ billingRunId: second.id, awardedOre: second.workValueOreAtRun });
+    const { invoice: inv2 } = await caller.billingRun.setVerdict({ billingRunId: second.id });
+    expect(inv2.amount).toBe(second.workValueOreAtRun);
+    expect(await invoicedIds(caller, inv2.id)).toEqual(["te-2"]);
+    expect(await runById(caller, first.id)).toMatchObject({ status: "PENDING_VERDICT", kostnadsrakningStatus: "INSKICKAD" });
+
+    await caller.billingRun.recordKostnadsrakningBeslut({ billingRunId: first.id, awardedOre: first.workValueOreAtRun });
+    const { invoice: inv1 } = await caller.billingRun.setVerdict({ billingRunId: first.id });
+    expect(inv1.amount).toBe(first.workValueOreAtRun);
+    expect(await invoicedIds(caller, inv1.id)).toEqual(["te-1"]);
+  });
+
+  it("en post som den väntande kostnadsräkningen har fryst kan inte yrkas igen", async () => {
+    const caller = setup("OFFENTLIGT_UPPDRAG");
+    await decidedKr(caller, "OFFENTLIGT_UPPDRAG", "te-1");
+    await expect(decidedKr(caller, "OFFENTLIGT_UPPDRAG", "te-1")).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect((await caller.billingRun.list({ matterId: MATTER })).runs).toHaveLength(1);
+  });
+
+  it("rättshjälp: ett aconto och två väntande, den andra slutregleras först och acontot dras av en gång", async () => {
+    const caller = setup("RATTSHJALP");
+    const { run: acconto } = await caller.billingRun.createAcconto({ matterId: MATTER, clientShareBips: 1000, amountOre: 20_000 });
+    const first = await decidedKr(caller, "RATTSHJALP", "te-1");
+    const second = await decidedKr(caller, "RATTSHJALP", "te-2");
+
+    const s2 = await caller.billingRun.settleCoverage({ matterId: MATTER, payerRecipient: "DOMSTOL", billingRunId: second.id });
+    expect(s2.clientRun.deductedBillingRunIds).toEqual([acconto.id]);
+    expect(s2.clientRun.workValueOreAtRun + s2.payerInvoice.amount).toBe(second.awardedOre);
+    expect(await runById(caller, first.id)).toMatchObject({ status: "PENDING_VERDICT", kostnadsrakningStatus: "BESLUTAD" });
+
+    // Bara en väntar nu: utan körning slutregleras den som förut.
+    const s1 = await caller.billingRun.settleCoverage({ matterId: MATTER, payerRecipient: "DOMSTOL" });
+    expect(s1.clientRun.deductedBillingRunIds).toEqual([]);
+    expect(s1.clientRun.workValueOreAtRun + s1.payerInvoice.amount).toBe(first.awardedOre);
+    expect(await invoicedIds(caller, s1.payerInvoice.id)).toEqual(["te-1"]);
+    expect(await invoicedIds(caller, s2.payerInvoice.id)).toEqual(["te-2"]);
   });
 });

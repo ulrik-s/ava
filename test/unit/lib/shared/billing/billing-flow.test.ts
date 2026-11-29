@@ -64,9 +64,30 @@ describe("availableActions — statemaskinens kanter", () => {
     expect(types).toEqual(["ACCONTO", "KOSTNADSRAKNING", "SETTLE"]);
   });
 
-  it("rättshjälp VANTAR_DOM: bara slutreglera (ingen ny kostnadsräkning)", () => {
+  it("rättshjälp VANTAR_DOM: slutreglera och sedan ny kostnadsräkning (#2299)", () => {
     const types = availableActions({ paymentMethod: "RATTSHJALP" }, [pendingKr]).map((a) => a.type);
-    expect(types).toEqual(["SETTLE"]);
+    expect(types).toEqual(["SETTLE", "KOSTNADSRAKNING"]);
+  });
+
+  it("VANTAR_DOM i rättshjälp och offentligt uppdrag: kostnadsräkning till domstol sist, stannar i VANTAR_DOM (#2299)", () => {
+    for (const paymentMethod of ["RATTSHJALP", "OFFENTLIGT_UPPDRAG"] as const) {
+      expect(currentPhase({ paymentMethod }, [pendingKr])).toBe("VANTAR_DOM");
+      const last = availableActions({ paymentMethod }, [pendingKr]).at(-1);
+      expect(last).toEqual({ type: "KOSTNADSRAKNING", label: "Kostnadsräkning till domstol", toPhase: "VANTAR_DOM", recipient: "DOMSTOL", dialog: "kostnadsrakning" });
+      expect(canBillingTransition(paymentMethod, "VANTAR_DOM", "KOSTNADSRAKNING")).toBe(true);
+      expect(() => assertBillingTransition({ paymentMethod }, [pendingKr], "KOSTNADSRAKNING")).not.toThrow();
+    }
+  });
+
+  it("offentligt uppdrag VANTAR_DOM: faktura till klient står kvar före kostnadsräkningen (#2299)", () => {
+    const types = availableActions({ paymentMethod: "OFFENTLIGT_UPPDRAG" }, [pendingKr]).map((a) => a.type);
+    expect(types).toEqual(["FINAL", "KOSTNADSRAKNING"]);
+  });
+
+  it("rättsskydd och privat: ingen kostnadsräkning i VANTAR_DOM (#2299)", () => {
+    for (const method of ["RATTSSKYDD", "PRIVAT", "MIX", "PENDING"] as const) {
+      expect(canBillingTransition(method, "VANTAR_DOM", "KOSTNADSRAKNING")).toBe(false);
+    }
   });
 
   it("rättsskydd: kostnadsräkning till domstol erbjuds INTE (det är försäkring/slutreglering)", () => {

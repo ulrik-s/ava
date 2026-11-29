@@ -81,6 +81,25 @@ test("kostnadsräkning som väntar på dom: registrera beslut → skapa faktura"
 });
 
 /**
+ * Flera kostnadsräkningar kan vänta samtidigt (#2299): i brottmålet som väntar
+ * på dom erbjuder menyn också en ny kostnadsräkning till domstol.
+ */
+test("kostnadsräkning som väntar på dom: menyn erbjuder en ny kostnadsräkning", async ({ page, baseURL }) => {
+  const base = (baseURL ?? DEMO_BASE_URL).replace(/\/+$/, "");
+  await seedDemoLogin(page, base);
+
+  const seed = await fetchDemoSeed(page, base);
+  const matterId = matterWithKrStatus(seed, "INSKICKAD");
+
+  await page.goto(`${base}/matters/${matterId}/`, { waitUntil: "load" });
+  await showPanel(page, "Fakturering");
+  await expect(page.getByText(/Väntar på dom/i).first()).toBeVisible({ timeout: 30_000 });
+
+  await page.getByRole("button", { name: "+ Skapa faktura" }).click();
+  await expect(page.getByRole("button", { name: "Kostnadsräkning till domstol" })).toBeVisible({ timeout: 15_000 });
+});
+
+/**
  * Överklagandespåret (#828 steg 6). Ärendet vilar i ÖVERKLAGAD, så knappen
  * "Registrera hovrättens beslut" — den enda vägen till ett SLUTGILTIGT beslut —
  * går att köra. Före det här fanns spåret bara i koden: ingen KR i demon lämnade
