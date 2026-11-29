@@ -54,7 +54,9 @@ vid omspelning"):
    at-least-once-anrop uppströms) skapar då inte dubbletter.
    Med standardpolicyn gör `singletonKey` ingenting. En kös policy kan inte
    bytas efter att kön skapats, så ett byte görs med en ny kö (`-v2`), och
-   samma handler tömmer den gamla (`RETIRED_JOB_QUEUES`, #1900).
+   samma handler tömmer den gamla. Så gjordes det med de gamla köerna utan
+   policy: de tömdes av samma handler och togs sedan bort ur koden (#1900,
+   #2191). Nästa policybyte görs på samma sätt.
    - `classify-document-v2` (`stately`): `singletonKey = documentId`. En
      dubblett tappas bara när ett jobb redan väntar, och det väntande jobbet
      läser dokumentets aktuella state. Ändras dokumentet medan ett jobb pågår

@@ -20,8 +20,7 @@
  * Köpolicy (#1900, ADR 0024): `singletonKey` stoppar bara dubbletter i en kö
  * med en policy (`exclusive`, `stately` …); med standardpolicyn gör nyckeln
  * ingenting. En kös policy kan inte bytas efter att kön skapats, så ett byte
- * görs med en ny kö (`-v2`), och den gamla kön töms av samma handler
- * (`RETIRED_JOB_QUEUES`).
+ * görs med en ny kö (`-v2`) som ersätter den gamla i `JOB_QUEUES`.
  *
  * Anslutning: connectionString (pg-boss egen pool). `fromDrizzle`-adaptern delar
  * pool men antar `pg`-resultatformen (`.rows`) → krockar med vårt postgres-js +
@@ -57,17 +56,6 @@ export const JOB_QUEUE_OPTIONS: Partial<Record<JobQueueName, JobQueueOptionsFor>
   [JOB_QUEUES.emailDispatch]: { policy: "exclusive", retentionSeconds: QUEUED_JOB_RETENTION_SECONDS },
   [JOB_QUEUES.classifyDocument]: { policy: "stately", retentionSeconds: QUEUED_JOB_RETENTION_SECONDS },
 };
-
-/**
- * De gamla köerna (utan policy) och kön som ersatt dem (#1900). De skapas och
- * får en worker med efterträdarens handler: jobb som redan ligger i dem ska
- * köras klart, och en worker utan kö loggar `jobqueue.error` vid varje
- * pollning. Inget nytt köas här.
- */
-export const RETIRED_JOB_QUEUES = {
-  "email-dispatch": JOB_QUEUES.emailDispatch,
-  "classify-document": JOB_QUEUES.classifyDocument,
-} as const satisfies Record<string, JobQueueName>;
 
 /** Tidszonen för alla schemalagda jobb: en kalenderdag i AVA är dagen i Stockholm (#1677). */
 export const JOB_SCHEDULE_TZ = "Europe/Stockholm";
@@ -114,15 +102,11 @@ export interface QueueBoss {
 /**
  * Starta pg-boss (skapar/migrerar `pgboss`-schemat — idempotent) och registrera
  * alla köer med retry + exponentiell backoff, och köns policy ur
- * `JOB_QUEUE_OPTIONS`. De gamla köerna skapas som förut, utan policy.
- * `createQueue` ändrar inte en befintlig kö. Anropa en gång vid server-start.
+ * `JOB_QUEUE_OPTIONS`. Bara köerna i `JOB_QUEUES` skapas. `createQueue` ändrar inte en befintlig kö. Anropa en gång vid server-start.
  */
 export async function startJobQueue(boss: QueueBoss, retryLimit = DEFAULT_RETRY_LIMIT): Promise<void> {
   await boss.start();
   for (const name of Object.values(JOB_QUEUES)) {
     await boss.createQueue(name, { retryLimit, retryBackoff: true, ...JOB_QUEUE_OPTIONS[name] });
-  }
-  for (const name of Object.keys(RETIRED_JOB_QUEUES)) {
-    await boss.createQueue(name, { retryLimit, retryBackoff: true });
   }
 }
