@@ -148,7 +148,7 @@ describe("kostnadsräkningen — mer arbete ger aldrig ett lägre yrkande", () =
       const end = (input.hufEnd ? new Date(input.hufEnd) : new Date()).getTime() + extra * MINUTE_MS;
       const before = build(huf);
       const after = build({ ...huf, hufEnd: new Date(end) });
-      fc.pre(huf.isTaxeArende === false || after.huvudforhandlingMinutes <= 225);
+      fc.pre(!huf.isTaxeArende || after.huvudforhandlingMinutes <= 225);
       expect(after.totalInclVat).toBeGreaterThanOrEqual(before.totalInclVat);
     }));
   });

@@ -118,9 +118,9 @@ export interface BuildInput {
   taxaLevel?: TaxaLevel;
   /** F-skatt-flagga (DVFS 11 §). Default true. */
   hasFTax?: boolean;
-  /** Är detta ett taxa-ärende? Default true (bakåt­kompabilitet).
+  /** Är detta ett taxa-ärende? Obligatoriskt (#1920): ärendets kolumn är sanningen.
    *  Vid false: arvodet räknas via timkostnadsnorm × (sum billable tid + HUF). */
-  isTaxeArende?: boolean;
+  isTaxeArende: boolean;
   /** Alla utlägg på ärendet. */
   expenses: readonly ExpenseInput[];
   /** Tidsregistreringar på ärendet — inkluderas i specifikationen och i
@@ -231,7 +231,7 @@ function resolveTaxa(
   totalArbetsMinutes: number,
   level: TaxaLevel,
 ): TaxaResult {
-  const isTaxe = input.isTaxeArende ?? true;
+  const isTaxe = input.isTaxeArende;
   // Yrkandedatumet väljer taxans ÅRGÅNG (#1004), på samma sätt som det väljer
   // timkostnadsnormens år (#980) — övergångsbestämmelserna knyter ersättningen
   // till när räkningen framställs.
@@ -265,7 +265,7 @@ function arvodeBasis(a: {
 }): KrArvodeBasis {
   const { input, ford, level, taxa, billable, yrkandeDate } = a;
   if (ford?.kind === "taxa") return { kind: "forordnande", ford, avslut: a.avslut };
-  if (input.isTaxeArende ?? true) {
+  if (input.isTaxeArende) {
     // DVFS 2025:6 6 §: en timmes tidsspillan ingår i taxan; resten yrkas (#1182).
     return { kind: "brottmalstaxa", level, taxa, tidsspillan: tidsspillanUtover(tidsspillanMinutes(billable), yrkandeDate, input.hasFTax ?? true) };
   }
@@ -351,7 +351,7 @@ function buildKrTemplateContext(a: KrTemplateArgs, document: KrDocumentView): Re
     taxaApplies: a.taxa.kind === "taxa-applies",
     // Rättshjälp/övrigt värderas på timkostnadsnormen (ej brottmålstaxan) — styr
     // rubrik/etiketter i dokumentet (#863).
-    isTimkostnadsnorm: !(a.input.isTaxeArende ?? true),
+    isTimkostnadsnorm: !a.input.isTaxeArende,
     taxaIntervalLabel: a.taxa.intervalLabel,
     taxaNotes: a.taxa.notes,
     arvodeExclVat: a.arvodeExclVat,
@@ -413,7 +413,7 @@ function yrkandeDateOf(input: BuildInput): Date {
 function valuateTimeLines(
   entries: readonly TimeEntryInput[], input: BuildInput, valDate: Date,
 ): { timeLines: TimeLine[]; arvodeNorm: number } {
-  const isTaxe = input.isTaxeArende ?? true;
+  const isTaxe = input.isTaxeArende;
   const hasFTax = input.hasFTax ?? true;
   const forFTax = (ore: number): number => (hasFTax ? ore : applyNoFTaxFactorForDate(ore, valDate));
   const arvodeNorm = forFTax(timkostnadsnormFtaxForDate(valDate));

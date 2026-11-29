@@ -19,7 +19,7 @@
  */
 
 import { renderKostnadsrakningPdf } from "@/lib/client/kostnadsrakning/render-pdf";
-import { buildKostnadsrakningContext, type KostnadsrakningResult } from "@/lib/shared/billing/kostnadsrakning";
+import { buildKostnadsrakningContext, type BuildInput, type KostnadsrakningResult } from "@/lib/shared/billing/kostnadsrakning";
 import type { BinarySink, GeneratorCaller } from "./backend-target";
 import { ensureFolderPath, KOSTNADSRAKNING_FOLDER, type FolderCache } from "./folder-filing";
 
@@ -52,7 +52,7 @@ function orgFields(org: Any): Record<string, string> {
  * körningen räknades på (`createKostnadsrakning`), så dokumentet och "yrkat"
  * stämmer. Övriga har ingen huvudförhandling i dessa KR:er.
  */
-function taxaFields(m: Any, date: Date): Record<string, unknown> {
+function taxaFields(m: Any, date: Date): Pick<BuildInput, "hufStart" | "hufEnd" | "isTaxeArende" | "taxaLevel"> {
   const isTaxe = m.paymentMethod === "OFFENTLIGT_UPPDRAG" && m.isTaxeArende === true && m.taxaHuvudforhandlingMin != null;
   if (!isTaxe) return { hufStart: date, hufEnd: date, isTaxeArende: false };
   const start = m.taxaHufStart ? new Date(m.taxaHufStart) : date;

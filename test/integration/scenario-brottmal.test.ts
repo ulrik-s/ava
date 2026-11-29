@@ -287,6 +287,7 @@ describe("Scenario: brottmål från förordnande till betald faktura", () => {
       hufStart: D.hufStart,
       hufEnd: D.hufEnd,
       taxaLevel: 1,
+      isTaxeArende: true,
       hasFTax: true,
       expenses: [
         { id: "x1", date: D.yttrande1, description: "Kopiering", amount: 3875, vatIncluded: true },
@@ -374,6 +375,7 @@ describe("Scenario: brottmål från förordnande till betald faktura", () => {
       hufStart: D.hovrHufStart,
       hufEnd: D.hovrHufEnd,
       taxaLevel: 1,
+      isTaxeArende: true,
       hasFTax: true,
       expenses: [],
     });

@@ -14,6 +14,7 @@ const baseInput = {
   hufStart: new Date("2026-05-25T09:00:00"),
   hufEnd: new Date("2026-05-25T10:35:00"), // 95 min
   taxaLevel: 1 as const,
+  isTaxeArende: true,
   hasFTax: true,
   expenses: [],
 };
