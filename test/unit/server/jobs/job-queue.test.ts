@@ -1,6 +1,6 @@
 /**
  * Server-sidig jobb-kö (pg-boss, #504). Två nivåer:
- *   - alltid: kö-namnen, policy och gamla köer (ren konfig), och `startJobQueue`
+ *   - alltid: kö-namnen och policy (ren konfig), och `startJobQueue`
  *     mot en fejkad boss (#1900).
  *   - PG-gated (`PG_TEST_URL`, CI:s Postgres-jobb): RIKTIG round-trip mot pg-boss
  *     — start (skapar pgboss-schemat) → send → work → handlern får payloaden —
@@ -12,7 +12,7 @@ import type { Queue } from "pg-boss";
 import postgres from "postgres";
 import { afterEach, describe, expect, it } from "vitest-compat";
 import {
-  JOB_QUEUE_OPTIONS, JOB_QUEUES, QUEUED_JOB_RETENTION_SECONDS, RETIRED_JOB_QUEUES,
+  JOB_QUEUE_OPTIONS, JOB_QUEUES, QUEUED_JOB_RETENTION_SECONDS,
   type QueueBoss, createJobQueue, startJobQueue,
 } from "@/lib/server/jobs/job-queue";
 import { QueueBackedEmailSender } from "@/lib/server/jobs/queue-backed-email-sender";
@@ -33,14 +33,6 @@ describe("job-queue — konfig", () => {
     expect(Object.values(JOB_QUEUES)).not.toContain("fortnox-sync");
   });
 
-  it("de gamla köerna finns inte i JOB_QUEUES men pekar på en kö där", () => {
-    const names: string[] = Object.values(JOB_QUEUES);
-    for (const [old, next] of Object.entries(RETIRED_JOB_QUEUES)) {
-      expect(names).not.toContain(old);
-      expect(names).toContain(next);
-    }
-  });
-
   it("e-postkön är exclusive och klassningskön stately, båda med 14 dagars retention", () => {
     expect(QUEUED_JOB_RETENTION_SECONDS).toBe(14 * 24 * 60 * 60);
     expect(JOB_QUEUE_OPTIONS[JOB_QUEUES.emailDispatch]).toEqual({ policy: "exclusive", retentionSeconds: QUEUED_JOB_RETENTION_SECONDS });
@@ -49,7 +41,7 @@ describe("job-queue — konfig", () => {
 });
 
 describe("startJobQueue — fejkad boss (#1900)", () => {
-  it("startar och skapar varje kö en gång med sina optioner, och varje gammal kö med bara retry", async () => {
+  it("startar och skapar exakt köerna i JOB_QUEUES, var och en en gång med sina optioner", async () => {
     const created = new Map<string, Omit<Queue, "name"> | undefined>();
     let started = 0;
     const boss: QueueBoss = {
@@ -63,12 +55,11 @@ describe("startJobQueue — fejkad boss (#1900)", () => {
     await startJobQueue(boss, 3);
     expect(started).toBe(1);
     const current = Object.values(JOB_QUEUES);
-    const retired = Object.keys(RETIRED_JOB_QUEUES);
-    expect(created.size).toBe(current.length + retired.length);
+    expect([...created.keys()].sort()).toEqual([...current].sort());
     for (const name of current) {
       expect(created.get(name)).toEqual({ retryLimit: 3, retryBackoff: true, ...JOB_QUEUE_OPTIONS[name] });
     }
-    for (const name of retired) expect(created.get(name)).toEqual({ retryLimit: 3, retryBackoff: true });
+    for (const old of ["email-dispatch", "classify-document"]) expect(created.has(old)).toBe(false);
     expect(created.get(JOB_QUEUES.indexDocument)).toEqual({ retryLimit: 3, retryBackoff: true });
   });
 });

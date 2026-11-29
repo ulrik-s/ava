@@ -178,9 +178,10 @@ aldrig routrar, repositories, db eller server-synk).
   dead-letter. Handlers (t.ex. e-postutskick via smtp-sender) registreras i
   runtimen; `ctx.ports.email` köar durabelt. En kö som använder `singletonKey`
   har en policy i `JOB_QUEUE_OPTIONS` (`exclusive`/`stately`), annars stoppar
-  nyckeln inga dubbletter; policyn kan inte bytas på en befintlig kö, så de
-  gamla köerna utan policy (`RETIRED_JOB_QUEUES`) töms av efterträdarens
-  handler (#1900). **Schemalagda jobb** (#1802):
+  nyckeln inga dubbletter; policyn kan inte bytas på en befintlig kö, så ett
+  byte görs med en ny kö (`-v2`). De gamla köerna utan policy tömdes av
+  efterträdarens handler och togs sedan bort ur koden (#1900, #2191).
+  **Schemalagda jobb** (#1802):
   en post i `JOB_SCHEDULES` (kö + cron i svensk tid, `missed` `once` som
   standard) plus köns handler i `buildServerFirstJobHandlers`; runtimen
   registrerar den med `boss.schedule` vid start, bara när kön har en handler,
