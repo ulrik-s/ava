@@ -4,6 +4,8 @@
  * betalningsdelen (den byggs av `usePaymentMethodForm`).
  */
 
+import type { MatterFields } from "@/components/matter/matter-details-fields";
+
 /** Ärendets sparade uppgifter som dialogen utgår från. */
 export interface MatterDetailsInitial {
   title: string;
@@ -13,18 +15,6 @@ export interface MatterDetailsInitial {
   insuranceReference: string;
   /** Ansvarig advokat/jurist (#174). */
   responsibleLawyerId?: string | null | undefined;
-}
-
-/** Fältens värden som de står i dialogen. */
-export interface MatterDetailsValues {
-  title: string;
-  /** Vald ärendetyp; `""` = förstavalet "Välj ärendetyp…". */
-  matterType: string;
-  courtCaseNumber: string;
-  insuranceReference: string;
-  description: string;
-  /** Vald ansvarig; `""` = ingen vald (äldre ärenden). */
-  responsibleLawyerId: string;
 }
 
 /** Ärendeuppgifternas del av `matter.update`-indata. */
@@ -49,7 +39,7 @@ export interface MatterDetailsContext {
 }
 
 /** Startvärden ur ärendets sparade uppgifter. */
-export function matterDetailsFromMatter(m: MatterDetailsInitial): MatterDetailsValues {
+export function matterDetailsFromMatter(m: MatterDetailsInitial): MatterFields {
   return {
     title: m.title,
     matterType: m.matterType ?? "",
@@ -61,17 +51,17 @@ export function matterDetailsFromMatter(m: MatterDetailsInitial): MatterDetailsV
 }
 
 /** Ärendetypen som ska sparas: bara ett val ur byråns lista. */
-function chosenMatterType(v: MatterDetailsValues, ctx: MatterDetailsContext): Pick<MatterDetailsUpdateInput, "matterType"> {
+function chosenMatterType(v: MatterFields, ctx: MatterDetailsContext): Pick<MatterDetailsUpdateInput, "matterType"> {
   return ctx.matterTypes.includes(v.matterType) ? { matterType: v.matterType } : {};
 }
 
 /** Försäkringsreferensen som ska sparas: bara när fältet visas. */
-function shownInsuranceReference(v: MatterDetailsValues, ctx: MatterDetailsContext): Pick<MatterDetailsUpdateInput, "insuranceReference"> {
+function shownInsuranceReference(v: MatterFields, ctx: MatterDetailsContext): Pick<MatterDetailsUpdateInput, "insuranceReference"> {
   return ctx.showInsuranceReference ? { insuranceReference: v.insuranceReference || null } : {};
 }
 
 /** Dialogens värden → ärendeuppgifternas del av `matter.update`-indata. */
-export function matterDetailsInput(v: MatterDetailsValues, ctx: MatterDetailsContext): MatterDetailsUpdateInput {
+export function matterDetailsInput(v: MatterFields, ctx: MatterDetailsContext): MatterDetailsUpdateInput {
   return {
     title: v.title,
     description: v.description,
@@ -83,6 +73,6 @@ export function matterDetailsInput(v: MatterDetailsValues, ctx: MatterDetailsCon
 }
 
 /** Titeln är obligatorisk (servern kräver minst ett tecken). */
-export function canSaveMatterDetails(v: MatterDetailsValues): boolean {
+export function canSaveMatterDetails(v: MatterFields): boolean {
   return v.title.trim().length > 0;
 }

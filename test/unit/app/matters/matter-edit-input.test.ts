@@ -4,10 +4,11 @@
 
 import { describe, it, expect } from "vitest-compat";
 import {
-  canSaveMatterDetails, matterDetailsFromMatter, matterDetailsInput, type MatterDetailsValues,
+  canSaveMatterDetails, matterDetailsFromMatter, matterDetailsInput,
 } from "@/app/matters/[id]/_matter-edit-input";
+import type { MatterFields } from "@/components/matter/matter-details-fields";
 
-const VALUES: MatterDetailsValues = {
+const VALUES: MatterFields = {
   title: "T", matterType: "Bodelning", courtCaseNumber: "T 1-26", insuranceReference: "SK-1", description: "B",
   responsibleLawyerId: "u-anna",
 };

@@ -94,7 +94,7 @@ describe("MatterHeaderEdit", () => {
   it("dialogen visar alla fält, takvarning och nekat-banner, och en enda Spara", async () => {
     const dialog = await open({}, [CLIENT, INSURER]);
     const d = within(dialog);
-    expect(d.getByLabelText("Titel")).toHaveValue("Bodelning A");
+    expect(d.getByLabelText("Titel *")).toHaveValue("Bodelning A");
     expect(d.getByLabelText("Ärendetyp")).toHaveValue("Familjerätt");
     expect(d.getByLabelText("Målnummer")).toHaveValue("T 1-26");
     expect(d.getByLabelText("Försäkringsreferens")).toHaveValue("SK-1");
@@ -136,7 +136,7 @@ describe("MatterHeaderEdit", () => {
   it("Spara gör exakt ett matter.update med uppgifterna och betalningsdelen", async () => {
     const dialog = await open({}, [CLIENT, INSURER]);
     const d = within(dialog);
-    fireEvent.change(d.getByLabelText("Titel"), { target: { value: "Ny titel" } });
+    fireEvent.change(d.getByLabelText("Titel *"), { target: { value: "Ny titel" } });
     fireEvent.change(d.getByLabelText("Ärendetyp"), { target: { value: "Bodelning" } });
     fireEvent.change(d.getByLabelText("Målnummer"), { target: { value: "T 2-26" } });
     fireEvent.change(d.getByLabelText("Försäkringsreferens"), { target: { value: "SK-2" } });
@@ -190,7 +190,7 @@ describe("MatterHeaderEdit", () => {
 
   it("tom titel spärrar Spara", async () => {
     const dialog = await open();
-    fireEvent.change(within(dialog).getByLabelText("Titel"), { target: { value: "  " } });
+    fireEvent.change(within(dialog).getByLabelText("Titel *"), { target: { value: "  " } });
     expect(within(dialog).getByRole("button", { name: "Spara" })).toBeDisabled();
   });
 
@@ -224,10 +224,10 @@ describe("MatterHeaderEdit", () => {
 
   it("öppnas på nytt från ärendets sparade uppgifter, inte från ett avbrutet utkast", async () => {
     const dialog = await open();
-    fireEvent.change(within(dialog).getByLabelText("Titel"), { target: { value: "Utkast" } });
+    fireEvent.change(within(dialog).getByLabelText("Titel *"), { target: { value: "Utkast" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Avbryt" }));
     fireEvent.click(screen.getByRole("button", { name: "Ändra ärende" }));
-    expect(screen.getByLabelText("Titel")).toHaveValue("Bodelning A");
+    expect(screen.getByLabelText("Titel *")).toHaveValue("Bodelning A");
   });
 
   describe("offentligt uppdrag (#1639)", () => {

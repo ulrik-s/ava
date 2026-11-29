@@ -275,6 +275,7 @@ describe("MattersPage", () => {
   });
 
   it("fyller alla fält i Nytt ärende-formuläret → create med komplett payload", async () => {
+    matterTypes = ["Brottmål"];
     await renderPage();
     fireEvent.click(screen.getByRole("button", { name: /\+ Nytt ärende/i }));
     fireEvent.change(screen.getByLabelText(/Titel/), { target: { value: "Tvist AB" } });
@@ -320,15 +321,14 @@ describe("MattersPage", () => {
     expect(createdOnce()).toEqual(expect.objectContaining({ courtCaseNumber: "B 1234-26" }));
   });
 
-  it("byrån saknar ärendetyper → Ärendetyp är en fritext-ruta", async () => {
+  it("byrån saknar ärendetyper → hänvisning till Inställningar, och ärendet skapas utan typ", async () => {
     await renderPage();
     fireEvent.click(screen.getByRole("button", { name: /\+ Nytt ärende/i }));
-    const input = screen.getByLabelText("Ärendetyp");
-    expect(input.tagName).toBe("INPUT");
+    expect(screen.queryByLabelText("Ärendetyp")).toBeNull();
+    expect(screen.getByText("Byrån har inga ärendetyper. Ärendetyper läggs in under Inställningar.")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/Titel/), { target: { value: "Dödsbo" } });
-    fireEvent.change(input, { target: { value: "Egen typ" } });
     await submit();
-    expect(createdOnce()).toEqual(expect.objectContaining({ matterType: "Egen typ" }));
+    expect(createdOnce().matterType).toBeUndefined();
   });
 
   it("byrån har ärendetyper → Ärendetyp väljs ur listan", async () => {

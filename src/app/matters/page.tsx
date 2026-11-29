@@ -2,12 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useId, useState } from "react";
+import { Suspense, useState } from "react";
 import { ClientPickerDialog } from "@/components/contacts/client-picker-dialog";
 import type { PickedClient } from "@/components/contacts/new-client-dialog";
 import { ListPage } from "@/components/layout/list-page";
 import { ConflictMatchBadge } from "@/components/matter/conflict-match-badge";
-import { MatterTypeSelect } from "@/components/matter/matter-type-select";
+import { MatterDetailsFields } from "@/components/matter/matter-details-fields";
 import { DataTable } from "@/components/ui/data-table";
 import { Pager } from "@/components/ui/pager";
 import { TabBar, type TabBarTab } from "@/components/ui/tab-bar";
@@ -64,7 +64,7 @@ function mattersEmptyMessage(tab: MattersTab, search: string): string {
 interface NewMatterFormProps {
   form: MatterForm;
   setForm: (f: MatterForm) => void;
-  /** Byråns ärendetyper (org-inställning) — tom/saknad = fritext. */
+  /** Byråns ärendetyper (org-inställning) — tom/saknad = hänvisning till Inställningar. */
   matterTypes: readonly string[] | undefined;
   /** Vald klient (visas på knappen) — null = ingen vald. */
   client: PickedClient | null;
@@ -76,62 +76,16 @@ interface NewMatterFormProps {
   error: { message: string } | null | undefined;
 }
 
-/** Ärendetyp: val ur byråns lista, fritext om byrån inte har någon. */
-function MatterTypeField({ value, types = [], onChange }: { value: string; types: readonly string[] | undefined; onChange: (v: string) => void }) {
-  const id = useId();
-  if (types.length > 0) return <MatterTypeSelect value={value} types={types} onChange={onChange} />;
-  return (
-    <div>
-      <label htmlFor={id} className="block text-sm font-medium text-gray-700 mb-1">Ärendetyp</label>
-      <input id={id} type="text" value={value} onChange={(e) => onChange(e.target.value)}
-        placeholder="T.ex. Familjerätt, Brottmål..." className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-    </div>
-  );
-}
-
-/** Nytt-ärende-formuläret (utbrutet ur MattersContent, #6-ratchet). Äger sina
- *  fält-id:n; presentational (form-state + submit som props). */
+/** Nytt-ärende-formuläret (utbrutet ur MattersContent, #6-ratchet). Fälten är
+ *  de delade `MatterDetailsFields` (#2309); presentational (form-state + submit som props). */
 function NewMatterForm({ form, setForm, matterTypes, client, onPickClient, onClearClient, employeesData, onSubmit, isPending, error }: NewMatterFormProps) {
-  const titleId = useId();
-  const descriptionId = useId();
-  const responsibleId = useId();
-  const courtCaseNumberId = useId();
   return (
     <form onSubmit={onSubmit} className="bg-white rounded-lg border border-gray-200 p-6 mb-6">
       <h2 className="font-semibold text-gray-900 mb-4">Nytt ärende</h2>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div>
-          <label htmlFor={titleId} className="block text-sm font-medium text-gray-700 mb-1">Titel *</label>
-          <input id={titleId} type="text" required value={form.title}
-            onChange={(e) => setForm({ ...form, title: e.target.value })}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-        </div>
-        <ClientField client={client} onPick={onPickClient} onClear={onClearClient} />
-        <MatterTypeField value={form.matterType} types={matterTypes} onChange={(matterType) => setForm({ ...form, matterType })} />
-        <div>
-          <label htmlFor={responsibleId} className="block text-sm font-medium text-gray-700 mb-1">Ansvarig advokat/jurist</label>
-          <select id={responsibleId} value={form.responsibleLawyerId}
-            onChange={(e) => setForm({ ...form, responsibleLawyerId: e.target.value })}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-            <option value="">Jag själv (standard)</option>
-            {employeesData?.users.map((u) => (
-              <option key={u.id} value={u.id}>{u.name}</option>
-            ))}
-          </select>
-          <p className="mt-1 text-xs text-gray-500">Styr ärendenummerserien (juristens prefix).</p>
-        </div>
-        <div>
-          <label htmlFor={courtCaseNumberId} className="block text-sm font-medium text-gray-700 mb-1">Målnummer</label>
-          <input id={courtCaseNumberId} type="text" value={form.courtCaseNumber}
-            onChange={(e) => setForm({ ...form, courtCaseNumber: e.target.value })}
-            placeholder="T.ex. B 1234-26" className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-        </div>
-        <div className="md:col-span-2">
-          <label htmlFor={descriptionId} className="block text-sm font-medium text-gray-700 mb-1">Beskrivning</label>
-          <textarea id={descriptionId} value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
-            rows={2} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-        </div>
+        <MatterDetailsFields mode="create" value={form} onChange={(fields) => setForm({ ...form, ...fields })}
+          matterTypes={matterTypes ?? []} users={employeesData?.users ?? []}
+          afterTitle={<ClientField client={client} onPick={onPickClient} onClear={onClearClient} />} />
       </div>
       <div className="mt-4 flex gap-2">
         <button type="submit" disabled={isPending}
