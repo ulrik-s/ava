@@ -97,7 +97,7 @@ describe("tavlans regler", () => {
     expect(lageFor(["undersökt", "rek-godkänn"])).toBe("Väntar på ditt beslut — rekommendation: godkänn");
     expect(lageFor(["undersökt", "auto-godkänn"])).toBe("Godkänns automatiskt efter 24 h om du inte flyttar den");
     expect(lageFor(["undersökt", "auto-godkänn"], { autoSince: "2026-11-19T20:30:00Z" })).toMatch(/^Godkänns automatiskt 20 nov\.? 21:30 om du inte flyttar den$/);
-    expect(lageFor(["undersökt", "blockerad"])).toBe("Blockerad — läs senaste kommentaren och svara i issuen");
+    expect(lageFor(["undersökt", "blockerad"])).toBe("Blockerad — svara i issuen, eller flytta kortet till Godkänd för att följa rekommendationen");
     expect(lageFor(["väntar-på-användaren"])).toBe("Loop 1 har frågat användaren i AVA och väntar på svar");
     expect(lageFor(["verifierad"])).toBe("Godkänd — loop 2 bryter ner den i arbetsorder");
     expect(lageFor(["nedbruten"])).toBe("Bryts ner i arbetsorder i kodrepot");
@@ -216,7 +216,7 @@ describe("synken", () => {
     const gh = fakeGh();
     const r = syncBoard({ board, intake: gitHub(FB, gh.run), intakeRepo: FB, open: issues, enforce: true, log: () => {}, now: NOW });
     expect(r).toEqual({
-      added: [1], approved: [2], declined: [3], reset: [4], archived: [5], vetoed: [], autoApproved: [],
+      added: [1], approved: [2], declined: [3], reset: [4], archived: [5], vetoed: [], autoApproved: [], followed: [],
       workOrders: { added: [], approved: [], declined: [], archived: [], prsApproved: [] },
     });
     expect(withoutLage(board.calls)).toEqual([
@@ -296,6 +296,20 @@ describe("synken: rekommendation, veto och automatiskt godkännande", () => {
       `api repos/${FB}/issues/23/comments -f body=${BOARD_MARKER}\nVeto på tavlan: agentens förslag gäller inte. Vänta på Ulriks svar i issuen.`,
     ]);
     const dry = sync([proposal(24)], [card(24, "Godkänns automatiskt")], { 24: [{ label: "auto-godkänn", at: hoursAgo(30) }] }, false);
+    expect(dry.gh.calls.filter((c) => !c.includes("/events"))).toEqual([]);
+  });
+
+  it("Svara → Godkänd: tavlans kommentar först (startar agenten), sedan bort med blockerad; torrkörning skriver inget", () => {
+    const blocked = (n: number): OpenItem => open(n, ["intern", "undersökt", "blockerad"]);
+    expect(decideColumn(["intern", "undersökt", "blockerad"], "Godkänd")).toEqual({ kind: "follow" });
+    const { r, gh } = sync([blocked(30)], [card(30, "Godkänd")], {});
+    expect(r.followed).toEqual([30]);
+    expect(r.approved).toEqual([]);
+    const writes = gh.calls.filter((c) => !c.includes("/events"));
+    expect(writes[0]).toContain(`issues/30/comments -f body=${BOARD_MARKER}\nGodkänd av Ulrik på tavlan: följ din rekommendation`);
+    expect(writes[1]).toBe(`api -X DELETE repos/${FB}/issues/30/labels/blockerad`);
+    const dry = sync([blocked(31)], [card(31, "Godkänd")], {}, false);
+    expect(dry.r.followed).toEqual([31]);
     expect(dry.gh.calls.filter((c) => !c.includes("/events"))).toEqual([]);
   });
 

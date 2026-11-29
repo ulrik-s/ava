@@ -21,7 +21,7 @@ export const COLUMNS = [
   { name: "Ny", color: "GRAY", description: "Loop 1 verifierar förfrågan" },
   { name: "Att besluta", color: "YELLOW", description: "Flytta till Godkänd för att bygga, eller till Avböjd" },
   { name: "Godkänns automatiskt", color: "PINK", description: "Godkänns efter 24 h. Flytta till Att besluta (veto) eller Avböjd för att stoppa" },
-  { name: "Svara", color: "RED", description: "Blockerad: läs senaste kommentaren och svara" },
+  { name: "Svara", color: "RED", description: "Blockerad: svara i issuen, eller flytta till Godkänd för att följa agentens rekommendation" },
   { name: "Väntar på användaren", color: "PURPLE", description: "En fråga till användaren i AVA" },
   { name: "Godkänd", color: "BLUE", description: "Loop 2 bryter ner i arbetsorder" },
   { name: "Designas", color: "BLUE", description: "Större ändring: loop 2 designar, loop 3 granskar. Frågor hamnar i Svara" },
@@ -81,7 +81,9 @@ export type ColumnAction =
   | { kind: "set"; column: Column }
   | { kind: "approve" }
   | { kind: "decline" }
-  | { kind: "veto" };
+  | { kind: "veto" }
+  /** Svara → Godkänd: Ulrik följer agentens rekommendation i den senaste frågan (2026-11-29). */
+  | { kind: "follow" };
 
 /** Ulrik kan godkänna det som ännu inte är beslutat. */
 const APPROVABLE: readonly Column[] = ["Ny", "Att besluta", "Godkänns automatiskt"];
@@ -114,8 +116,14 @@ export const WORK_ORDER_LAGE =
   "Arbetsorder som väntar på dig: läs senaste kommentaren och svara där, flytta hit till Godkänd för att släppa den (godkänner skyddade sökvägar), eller till Avböjd för att stänga den";
 
 /** Ulriks flytt från etikettkolumnen `base`, om den är ett beslut; annars null. */
+/** Godkänd: godkänn ett förslag, eller (från Svara) följ agentens rekommendation. */
+function approveMove(base: Column): ColumnAction | null {
+  if (APPROVABLE.includes(base)) return { kind: "approve" };
+  return base === "Svara" ? { kind: "follow" } : null;
+}
+
 function ulrikMove(board: string | null, base: Column): ColumnAction | null {
-  if (board === "Godkänd" && APPROVABLE.includes(base)) return { kind: "approve" };
+  if (board === "Godkänd") return approveMove(base);
   if (board === "Avböjd" && DECLINABLE.includes(base)) return { kind: "decline" };
   const vetoTo = board === "Att besluta" || board === "Svara";
   return vetoTo && base === "Godkänns automatiskt" ? { kind: "veto" } : null;
@@ -173,7 +181,7 @@ const LAGE: Readonly<Record<Column, (labels: readonly string[], ctx: LageContext
       ? `Agentens förslag gäller ${at} — svara i issuen eller flytta kortet till Svara för att säga emot`
       : `Godkänns automatiskt ${at} om du inte flyttar den`;
   },
-  "Svara": () => "Blockerad — läs senaste kommentaren och svara i issuen",
+  "Svara": () => "Blockerad — svara i issuen, eller flytta kortet till Godkänd för att följa rekommendationen",
   "Väntar på användaren": () => "Loop 1 har frågat användaren i AVA och väntar på svar",
   "Godkänd": (labels) => (labels.includes("design-godkänd")
     ? "Designen godkänd — loop 2 bryter ner den enligt designen"

@@ -97,6 +97,12 @@ Etiketterna är sanningen; tavlan följer dem. Två flyttar är Ulriks beslut:
   Ulriks token, så flödesvakten ser det som hans beslut,
 - **till Avböjd** (där inget byggs ännu) → stängd som "not planned".
 
+Från **Svara** (en blockerad förfrågan) betyder **Godkänd** "följ agentens
+rekommendation": synken skriver en kommentar (`<!-- tavlan -->`, Ulriks token)
+och tar sedan bort `blockerad`. Kommentaren kommer först, så att den startar
+tillståndets agent (`flow/comments.ts`), som gör det den rekommenderade i den
+senaste frågan.
+
 Andra flyttar läggs tillbaka. Fältet **Prio** följer prio-flaggan, och ändrar
 Ulrik det på tavlan blir det etiketten. Fältet **Rekommendation** visar loop 1:s
 rekommendation (`rek-godkänn`, `rek-avböj`, `rek-fråga`), så att Ulrik kan
