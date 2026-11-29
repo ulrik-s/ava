@@ -6,7 +6,7 @@ import { screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest-compat";
 import DocumentSearchPage from "@/app/search/page";
 import { rowOrder, sortColumn } from "../../../helpers/data-table";
-import { NEW_TRPC_BINDING, renderWithNewTrpc } from "../../../helpers/trpc-classic-mock";
+import { renderWithSeededTrpc, seedDataTable, seedQuery } from "../../../helpers/trpc-seeded";
 
 const searchQuery = {
   data: undefined as
@@ -25,23 +25,13 @@ vi.mock("@/lib/client/search/use-document-search", () => ({
 
 let docTypes: Array<{ type: string; count: number }> = [];
 
-vi.mock("@/lib/client/trpc", () => ({
-  ...NEW_TRPC_BINDING,
-  trpc: {
-    useUtils: () => ({ prefs: { get: { invalidate: vi.fn() } } }),
-    document: {
-      listDocumentTypes: { useQuery: () => ({ data: docTypes }) },
-    },
-    prefs: {
-      get: { useQuery: () => ({ data: undefined, isLoading: false }) },
-      save: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clear: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      setOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clearOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-    },
-    user: { current: { useQuery: () => ({ data: { id: "u1", role: "LAWYER" } }) } },
-  },
-}));
+/** Renderar sidan med dokumenttyperna och listans sparade val i cachen. */
+function renderPage() {
+  return renderWithSeededTrpc(<DocumentSearchPage />, {}, (t, qc) => {
+    seedDataTable("list.doc-search", undefined, { id: "u1", role: "LAWYER" })(t, qc);
+    seedQuery(qc, t.document.listDocumentTypes.queryKey(), docTypes);
+  });
+}
 
 beforeEach(() => {
   docTypes = [];
@@ -53,14 +43,14 @@ beforeEach(() => {
 
 describe("DocumentSearchPage", () => {
   it("renderar Dokumentsökning-rubrik och sökruta", () => {
-    renderWithNewTrpc(<DocumentSearchPage />);
+    renderPage();
     expect(screen.getByRole("heading", { name: /Dokumentsökning/i })).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Sök i dokument/i)).toBeInTheDocument();
   });
 
   it("visar 'Inga träffar' när data har 0 hits", () => {
     searchQuery.data = { hits: [], totalHits: 0 };
-    const { container } = renderWithNewTrpc(<DocumentSearchPage />);
+    const { container } = renderPage();
     const input = container.querySelector("input[type='text']") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "abc" } });
     fireEvent.submit(input.closest("form")!);
@@ -81,7 +71,7 @@ describe("DocumentSearchPage", () => {
       ],
       totalHits: 1,
     };
-    const { container } = renderWithNewTrpc(<DocumentSearchPage />);
+    const { container } = renderPage();
     const input = container.querySelector("input[type='text']") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "stamning" } });
     fireEvent.submit(input.closest("form")!);
@@ -95,7 +85,7 @@ describe("DocumentSearchPage", () => {
       hits: [{ documentId: "d1", fileName: "inlaga.pdf", matterId: "m1", matterNumber: "1", matterTitle: "X", highlight: "<mark>stämning</mark>", page: 7 }],
       totalHits: 1,
     };
-    const { container } = renderWithNewTrpc(<DocumentSearchPage />);
+    const { container } = renderPage();
     const input = container.querySelector("input[type='text']") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "stämning" } });
     fireEvent.submit(input.closest("form")!);
@@ -107,7 +97,7 @@ describe("DocumentSearchPage", () => {
       hits: [{ documentId: "d1", fileName: "sammansatt.pdf", matterId: "m1", matterNumber: "1", matterTitle: "X", highlight: "x", page: 5, part: { kind: "STAMNING", fromPage: 3, toPage: 9 } }],
       totalHits: 1,
     };
-    const { container } = renderWithNewTrpc(<DocumentSearchPage />);
+    const { container } = renderPage();
     const input = container.querySelector("input[type='text']") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "yrkar" } });
     fireEvent.submit(input.closest("form")!);
@@ -117,7 +107,7 @@ describe("DocumentSearchPage", () => {
   it("#1220: typfiltret visar etiketter, inte koder", () => {
     docTypes = [{ type: "FUP", count: 2 }, { type: "DELGIVNINGSKVITTO", count: 1 }];
     try {
-      renderWithNewTrpc(<DocumentSearchPage />);
+      renderPage();
       expect(screen.getByText("Delgivningskvitto")).toBeInTheDocument();
       expect(screen.queryByText("DELGIVNINGSKVITTO")).toBeNull();
     } finally {
@@ -127,13 +117,13 @@ describe("DocumentSearchPage", () => {
 
   it("visar 'Söker...' under fetch", () => {
     searchQuery.isFetching = true;
-    renderWithNewTrpc(<DocumentSearchPage />);
+    renderPage();
     expect(screen.getByRole("button", { name: /Söker/i })).toBeInTheDocument();
   });
 
   it("visar fel när server returnerar error", () => {
     searchQuery.error = new Error("Meilisearch nere");
-    renderWithNewTrpc(<DocumentSearchPage />);
+    renderPage();
     expect(screen.getByText(/Meilisearch nere/i)).toBeInTheDocument();
   });
 });
@@ -156,7 +146,7 @@ describe("DocumentSearchPage — kolumnerna sorterar på det som visas (#1904)",
       hits: [hit("d1", "b.pdf", "2026-0002"), hit("d2", "c.pdf", "2026-0001"), hit("d3", "a.pdf", "2026-0003")],
       totalHits: 3,
     };
-    renderWithNewTrpc(<DocumentSearchPage />);
+    renderPage();
     search("avtal");
     const files = ["a.pdf", "b.pdf", "c.pdf"];
     sortColumn("Fil", "asc");
@@ -178,7 +168,7 @@ describe("DocumentSearchPage — typfiltret (#1904)", () => {
   };
 
   it("kryss väljer typen, nytt kryss tar bort den, och Sök skickar valet", () => {
-    renderWithNewTrpc(<DocumentSearchPage />);
+    renderPage();
     expect(screen.getByText("Inga filter — söker i alla typer.")).toBeInTheDocument();
     fireEvent.click(chip("Stämning"));
     fireEvent.click(chip("FUP"));
@@ -190,7 +180,7 @@ describe("DocumentSearchPage — typfiltret (#1904)", () => {
   });
 
   it("Rensa filter tar bort alla valda typer", () => {
-    renderWithNewTrpc(<DocumentSearchPage />);
+    renderPage();
     fireEvent.click(chip("Stämning"));
     fireEvent.click(screen.getByRole("button", { name: "Rensa filter" }));
     expect(chip("Stämning").checked).toBe(false);
@@ -201,7 +191,7 @@ describe("DocumentSearchPage — typfiltret (#1904)", () => {
 
   it("efter sökning visar räknarna träffarna per typ, 0 för typer utan träff", () => {
     searchQuery.data = { hits: [], totalHits: 3, facets: { documentTypes: [{ type: "STAMNING", count: 3 }] } };
-    renderWithNewTrpc(<DocumentSearchPage />);
+    renderPage();
     expect(screen.getByText(/räknarna visar träffar för ""/)).toBeInTheDocument();
     expect(screen.getByText("Stämning").closest("label")).toHaveTextContent("Stämning (3)");
     expect(screen.getByText("FUP").closest("label")).toHaveTextContent("(0)");
@@ -209,7 +199,7 @@ describe("DocumentSearchPage — typfiltret (#1904)", () => {
 
   it("efter sökning utan typräkning står alla typer på 0", () => {
     searchQuery.data = { hits: [], totalHits: 0 };
-    renderWithNewTrpc(<DocumentSearchPage />);
+    renderPage();
     expect(screen.getByText("Stämning").closest("label")).toHaveTextContent("Stämning (0)");
   });
 });

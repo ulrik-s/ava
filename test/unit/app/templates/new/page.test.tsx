@@ -1,40 +1,16 @@
 /**
- * Test för NewTemplatePage.
+ * Test för NewTemplatePage — under den nya tRPC-bindningen (ADR 0041, #1928).
  */
 
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest-compat";
 import NewTemplatePage from "@/app/templates/new/page";
+import { fakeTrpcWrapper, invalidatedPaths, never, type TrpcHandlers } from "../../../../helpers/trpc-fake";
 
 const routerPush = vi.fn();
-const utilsMock = { documentTemplate: { list: { invalidate: vi.fn() } } };
-const createMutate = vi.fn();
-let onSuccessCb: (() => void) | null = null;
-const createState = {
-  isPending: false,
-  error: null as null | { message: string },
-};
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: routerPush }),
-}));
-
-vi.mock("@/lib/client/trpc", () => ({
-  trpc: {
-    useUtils: () => utilsMock,
-    documentTemplate: {
-      create: {
-        useMutation: (opts: { onSuccess?: () => void }) => {
-          onSuccessCb = opts?.onSuccess ?? null;
-          return {
-            mutate: createMutate,
-            isPending: createState.isPending,
-            error: createState.error,
-          };
-        },
-      },
-    },
-  },
 }));
 
 vi.mock("@/components/settings/template-editor", () => ({
@@ -61,55 +37,60 @@ vi.mock("@/components/settings/template-editor", () => ({
   ),
 }));
 
+function renderPage(create: TrpcHandlers[string] = () => ({ id: "t-ny" })) {
+  const { wrapper, fake, queryClient } = fakeTrpcWrapper({ "documentTemplate.create": create });
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+  render(<NewTemplatePage />, { wrapper });
+  return { fake, invalidate };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
-  createState.isPending = false;
-  createState.error = null;
 });
 
 describe("NewTemplatePage", () => {
   it("renderar rubrik och editor", () => {
-    render(<NewTemplatePage />);
+    renderPage();
     expect(
       screen.getByRole("heading", { name: /Ny dokumentmall/i }),
     ).toBeInTheDocument();
     expect(screen.getByTestId("template-editor")).toBeInTheDocument();
   });
 
-  it("anropar create-mutation vid save", () => {
-    render(<NewTemplatePage />);
+  it("anropar create-mutation vid save", async () => {
+    const { fake } = renderPage();
     fireEvent.click(screen.getByText("save"));
-    expect(createMutate).toHaveBeenCalledWith({
-      name: "Ny",
-      description: "",
-      category: "",
-      content: "<p/>",
+    await waitFor(() => expect(fake.calls).toHaveLength(1));
+    expect(fake.calls[0]).toMatchObject({
+      path: "documentTemplate.create",
+      type: "mutation",
+      input: { name: "Ny", description: "", category: "", content: "<p/>" },
     });
   });
 
   it("navigerar tillbaka till /templates vid cancel", () => {
-    render(<NewTemplatePage />);
+    renderPage();
     fireEvent.click(screen.getByText("cancel"));
     expect(routerPush).toHaveBeenCalledWith("/templates");
   });
 
-  it("visar 'sparar' när mutation pending", () => {
-    createState.isPending = true;
-    render(<NewTemplatePage />);
-    expect(screen.getByText("sparar")).toBeInTheDocument();
+  it("visar 'sparar' när mutation pending", async () => {
+    renderPage(never);
+    fireEvent.click(screen.getByText("save"));
+    expect(await screen.findByText("sparar")).toBeInTheDocument();
   });
 
-  it("visar felmeddelande från servern", () => {
-    createState.error = { message: "Något gick fel" };
-    render(<NewTemplatePage />);
-    expect(screen.getByText("Något gick fel")).toBeInTheDocument();
+  it("visar felmeddelande från servern", async () => {
+    renderPage(() => { throw new Error("Något gick fel"); });
+    fireEvent.click(screen.getByText("save"));
+    expect(await screen.findByText("Något gick fel")).toBeInTheDocument();
+    expect(routerPush).not.toHaveBeenCalled();
   });
 
-  it("invaliderar listan och navigerar till /templates vid lyckad create", () => {
-    render(<NewTemplatePage />);
-    expect(onSuccessCb).not.toBeNull();
-    onSuccessCb!();
-    expect(utilsMock.documentTemplate.list.invalidate).toHaveBeenCalled();
-    expect(routerPush).toHaveBeenCalledWith("/templates");
+  it("invaliderar listan och navigerar till /templates vid lyckad create", async () => {
+    const { invalidate } = renderPage();
+    fireEvent.click(screen.getByText("save"));
+    await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/templates"));
+    expect(invalidatedPaths(invalidate)).toEqual(["documentTemplate.list"]);
   });
 });

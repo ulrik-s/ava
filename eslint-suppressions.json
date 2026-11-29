@@ -1258,14 +1258,9 @@
       "count": 4
     }
   },
-  "test/unit/app/contacts/[id]/page.test.tsx": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 5
-    }
-  },
   "test/unit/app/contacts/page.test.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "test/unit/app/demo/demo-client.test.tsx": {
@@ -1361,15 +1356,10 @@
   },
   "test/unit/app/settings/page.test.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 5
+      "count": 4
     },
     "@typescript-eslint/require-await": {
       "count": 1
-    }
-  },
-  "test/unit/app/settings/standard-atgarder-section.test.tsx": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
     }
   },
   "test/unit/app/setup/page.test.tsx": {
@@ -1385,32 +1375,6 @@
       "count": 4
     }
   },
-  "test/unit/app/templates/[id]/edit/page.test.tsx": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    }
-  },
-  "test/unit/app/templates/new/page.test.tsx": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    }
-  },
-  "test/unit/app/templates/page.test.tsx": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
-  "test/unit/app/time/page.test.tsx": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "test/unit/app/users-become.test.tsx": {
     "no-restricted-syntax": {
       "count": 1
@@ -1418,12 +1382,12 @@
   },
   "test/unit/app/users/[id]/page.test.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 7
+      "count": 4
     }
   },
   "test/unit/app/users/new/page.test.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 22
+      "count": 18
     }
   },
   "test/unit/architecture/fitness.test.ts": {

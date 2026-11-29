@@ -4,9 +4,11 @@
  * server-first identifierar via OIDC.) IntegrationsSection stubbas (testas separat).
  */
 
-import { render, screen, fireEvent } from "@testing-library/react";
+import { screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, beforeEach, vi } from "vitest-compat";
 import ProfilePage from "@/app/profile/page";
+import { invalidatedPaths } from "../../../helpers/trpc-fake";
+import { renderWithSeededTrpc, seedQuery } from "../../../helpers/trpc-seeded";
 
 // Dockytan (#1184) kräver en riktig webbläsarlayout — här renderas huvudet och
 // alla paneler efter varandra, synkront, så testerna kan granska innehållet.
@@ -31,28 +33,26 @@ const meData = {
   vehicleType: null as string | null,
   mileageRate: null as number | null,
 };
-const meQuery = { data: meData as unknown, isLoading: false };
-const updateMutate = vi.fn();
 
-vi.mock("@/lib/client/trpc", () => ({
-  trpc: {
-    useUtils: () => ({ user: { current: { invalidate: vi.fn() } } }),
-    user: {
-      current: { useQuery: () => meQuery },
-      update: { useMutation: () => ({ mutate: updateMutate, isPending: false, error: null }) },
-    },
-  },
-}));
+/** Renderar sidan med `user.current` i cachen; `user.update` svarar ok. */
+function renderPage() {
+  return renderWithSeededTrpc(<ProfilePage />, { "user.update": () => ({ ok: true }) },
+    (t, qc) => seedQuery(qc, t.user.current.queryKey(), { ...meData }));
+}
+
+/** Indata till `user.update`, i ordning. */
+function updateCalls(view: ReturnType<typeof renderPage>): unknown[] {
+  return view.fake.calls.filter((c) => c.path === "user.update").map((c) => c.input);
+}
 
 beforeEach(() => {
-  vi.clearAllMocks();
   meData.vehicleType = null;
   meData.mileageRate = null;
 });
 
 describe("ProfilePage", () => {
   it("renderar rubrik + hydrerar formuläret från user.current", async () => {
-    render(<ProfilePage />);
+    renderPage();
     expect(screen.getByText("Min profil")).toBeInTheDocument();
     expect(await screen.findByDisplayValue("Anna Advokat")).toBeInTheDocument();
     // E-posten visas men går inte att redigera (#1371).
@@ -62,7 +62,7 @@ describe("ProfilePage", () => {
   });
 
   it("Dina uppgifter går ut till rutans kant utan egen ram, med 8 px luft (SECTION_FILL_CLASS, #1847)", () => {
-    render(<ProfilePage />);
+    renderPage();
     const section = screen.getByRole("heading", { name: "Dina uppgifter" }).closest("section");
     const classes = (section?.className ?? "").split(" ");
     expect(classes).toEqual(expect.arrayContaining(["bg-white", "p-2"]));
@@ -71,40 +71,41 @@ describe("ProfilePage", () => {
 
   it("renderar anslutna tjänster (IntegrationsSection)", () => {
     integrations.available = true;
-    render(<ProfilePage />);
+    renderPage();
     expect(screen.getByTestId("integrations-stub")).toBeInTheDocument();
   });
 
   it("utan tillgängliga integrationer finns ingen tom Anslutna tjänster-panel (#1213)", () => {
     integrations.available = false;
-    const { container } = render(<ProfilePage />);
+    const { container } = renderPage();
     expect(container.querySelector('[data-panel="integrations"]')).toBeNull();
     integrations.available = true;
   });
 
   it("nämner inte längre SSH-nycklar / commit-signering", () => {
-    render(<ProfilePage />);
+    renderPage();
     expect(screen.queryByText(/signera dina commits/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Publika nycklar/)).not.toBeInTheDocument();
   });
 
   it("Spara → update.mutate med formulärvärdena, utan e-post (#1371)", async () => {
-    render(<ProfilePage />);
+    const view = renderPage();
     await screen.findByDisplayValue("Anna Advokat");
     fireEvent.click(screen.getByRole("button", { name: /^Spara$/ }));
-    expect(updateMutate).toHaveBeenCalledWith({
+    await waitFor(() => expect(updateCalls(view)).toEqual([{
       id: "u1",
       name: "Anna Advokat",
       title: "Advokat",
       vehicleType: null,
       mileageRate: null,
-    });
+    }]));
+    await waitFor(() => expect(invalidatedPaths(view.invalidate)).toEqual(["user.current"]));
   });
 });
 
 describe("ProfilePage — biltyp och milersättning (#1528)", () => {
   it("visar Biltyp med tre val och Milersättning (kr/mil)", async () => {
-    render(<ProfilePage />);
+    renderPage();
     await screen.findByDisplayValue("Anna Advokat");
     const select = screen.getByLabelText("Biltyp");
     expect([...select.querySelectorAll("option")].map((o) => o.textContent)).toEqual([
@@ -114,7 +115,7 @@ describe("ProfilePage — biltyp och milersättning (#1528)", () => {
   });
 
   it("val av biltyp fyller i Skatteverkets nivå", async () => {
-    render(<ProfilePage />);
+    renderPage();
     await screen.findByDisplayValue("Anna Advokat");
     const select = screen.getByLabelText("Biltyp");
     const rate = screen.getByLabelText("Milersättning (kr/mil)");
@@ -130,18 +131,18 @@ describe("ProfilePage — biltyp och milersättning (#1528)", () => {
   });
 
   it("överskrivet belopp (decimalkomma) sparas i öre/km tillsammans med biltypen", async () => {
-    render(<ProfilePage />);
+    const view = renderPage();
     await screen.findByDisplayValue("Anna Advokat");
     fireEvent.change(screen.getByLabelText("Biltyp"), { target: { value: "OWN_CAR" } });
     fireEvent.change(screen.getByLabelText("Milersättning (kr/mil)"), { target: { value: "18,50" } });
     fireEvent.click(screen.getByRole("button", { name: /^Spara$/ }));
-    expect(updateMutate).toHaveBeenCalledWith(expect.objectContaining({ vehicleType: "OWN_CAR", mileageRate: 185 }));
+    await waitFor(() => expect(updateCalls(view)).toEqual([expect.objectContaining({ vehicleType: "OWN_CAR", mileageRate: 185 })]));
   });
 
   it("sparat värde visas när profilen laddas", async () => {
     meData.vehicleType = "COMPANY_CAR_ELECTRIC";
     meData.mileageRate = 95;
-    render(<ProfilePage />);
+    renderPage();
     await screen.findByDisplayValue("Anna Advokat");
     expect(screen.getByLabelText("Biltyp")).toHaveValue("COMPANY_CAR_ELECTRIC");
     expect(screen.getByLabelText("Milersättning (kr/mil)")).toHaveValue("9.5");

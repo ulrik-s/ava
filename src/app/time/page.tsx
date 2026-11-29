@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { ListPage } from "@/components/layout/list-page";
 import { MatterCombobox, type MatterOption } from "@/components/matter/matter-combobox";
@@ -7,17 +8,16 @@ import { MoveTimeEntriesButton, useTimeEntrySelection } from "@/components/time/
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { DayStepper } from "@/components/ui/day-stepper";
 import { HoursInput, hasInvalidHours } from "@/components/ui/hours-input";
-import { invalidateUnbilledWork } from "@/lib/client/billing/invalidate-billing-side-effects";
 import { EntityLink } from "@/lib/client/demo/entity-link";
 import { hasPeriod } from "@/lib/client/time-filter";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { useTimeViewer } from "@/lib/client/use-time-viewer";
 import { dayLabel } from "@/lib/shared/iso-date";
 import { formatDecimalHours, formatDecimalHoursWithUnit } from "@/lib/shared/kr-format";
 import { asId, type MatterId } from "@/lib/shared/schemas/ids";
 import { stockholmDay } from "@/lib/shared/stockholm-time";
 import type { LockableEntry } from "@/lib/shared/time-entry-lock";
-import { TimeEntryEditModal, timeActionsColumn, useTimeEntryEditing } from "./_time-entry-editing";
+import { TimeEntryEditModal, timeActionsColumn, useRefreshTimeList, useTimeEntryEditing } from "./_time-entry-editing";
 import { useTimeList, type TimeList } from "./_use-time-list";
 
 /** En rad på /time, med låsfälten som avgör om den får ändras (#1863). */
@@ -176,8 +176,9 @@ export default function TimePage() {
   const { query: timeEntries, page, setPage } = list;
   // Hämta alla ACTIVE matters (cap 500 räcker för en advokatbyrå). Tidigare
   // skickades 200 men routern cappade på 100 → Zod-fail → tom dropdown.
-  const matters = trpc.matter.list.useQuery({ pageSize: 500, status: "ACTIVE" });
-  const utils = trpc.useUtils();
+  const t = useTRPC();
+  const matters = useQuery(t.matter.list.queryOptions({ pageSize: 500, status: "ACTIVE" }));
+  const refresh = useRefreshTimeList();
 
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<TimeForm>({
@@ -192,14 +193,13 @@ export default function TimePage() {
   const marking = useTimeEntrySelection<TimeRow>();
   const columns = [...timeColumns, timeActionsColumn<TimeRow>(editing)];
 
-  const createTimeEntry = trpc.timeEntry.create.useMutation({
+  const createTimeEntry = useMutation(t.timeEntry.create.mutationOptions({
     onSuccess: () => {
-      void utils.timeEntry.list.invalidate();
-      invalidateUnbilledWork(utils);
+      refresh();
       setShowForm(false);
       setForm({ matterId: asId<"MatterId">(""), date: stockholmDay(new Date()), minutes: 30, description: "", billable: true });
     },
-  });
+  }));
 
   return (
     <ListPage
@@ -236,7 +236,7 @@ export default function TimePage() {
 
       {/* /time listar alla ärendens poster: en omläsning täcker båda ärendena. */}
       <MoveTimeEntriesButton selected={marking.selection.selected} onMoved={marking.clear}
-        refresh={() => { void utils.timeEntry.list.invalidate(); invalidateUnbilledWork(utils); }} />
+        refresh={refresh} />
       <DataTable
         prefKey="list.time-entries"
         columns={columns}

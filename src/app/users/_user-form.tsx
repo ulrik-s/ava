@@ -1,11 +1,12 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useId } from "react";
 import { HourlyRatesFields } from "@/components/billing/hourly-rates-fields";
 import { useCapabilities } from "@/lib/client/capabilities/use-capabilities";
 import { userRoleOptions } from "@/lib/client/labels";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import type { HourlyRates } from "@/lib/shared/schemas/hourly-rates";
 
 export interface UserFormState {
@@ -127,7 +128,7 @@ export function UserForm({
 
 /** Juristens timpriser — tomt fält ärver byråns pris, som placeholdern visar. */
 function UserRatesField({ form, setForm }: { form: UserFormState; setForm: (f: UserFormState) => void }) {
-  const org = trpc.organization.getSettings.useQuery();
+  const org = useQuery(useTRPC().organization.getSettings.queryOptions());
   return (
     <fieldset className="md:col-span-2">
       <legend className="block text-sm font-medium text-gray-700 mb-1">Timpriser — tomt = byråns</legend>

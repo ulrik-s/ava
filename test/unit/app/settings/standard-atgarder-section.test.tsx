@@ -5,58 +5,47 @@
  * använts i ärenden — de får inte bara raderas, då tappar historiken sin referens.
  */
 
-import { screen, fireEvent, within } from "@testing-library/react";
-import { describe, it, expect, beforeEach, vi } from "vitest-compat";
+import { screen, fireEvent, within, waitFor } from "@testing-library/react";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest-compat";
 import { StandardAtgarderSection } from "@/app/settings/_standard-atgarder-section";
 import { columnHeader, rowOrder, sortColumn } from "../../../helpers/data-table";
-import { NEW_TRPC_BINDING, renderWithNewTrpc } from "../../../helpers/trpc-classic-mock";
+import { invalidatedPaths } from "../../../helpers/trpc-fake";
+import { renderWithSeededTrpc, seedDataTable, seedQuery, type SeededTrpcRender } from "../../../helpers/trpc-seeded";
 
-const settingsQuery = {
-  data: {
-    standardAtgarder: [
-      { id: "inledande-atgarder", description: "Inledande åtgärder och genomgång av handlingar", minutes: 30, kind: "ARBETE", stage: "OPENING", paymentMethods: [], billable: true, active: true },
-      { id: "gammal", description: "Gammal åtgärd", minutes: 15, kind: "ARBETE", stage: "ANY", paymentMethods: [], billable: true, active: false },
-    ],
-  } as unknown,
-  isLoading: false,
+const settings = {
+  standardAtgarder: [
+    { id: "inledande-atgarder", description: "Inledande åtgärder och genomgång av handlingar", minutes: 30, kind: "ARBETE", stage: "OPENING", paymentMethods: [], billable: true, active: true },
+    { id: "gammal", description: "Gammal åtgärd", minutes: 15, kind: "ARBETE", stage: "ANY", paymentMethods: [], billable: true, active: false },
+  ],
 };
-const updateMutate = vi.fn();
-const invalidateSettings = vi.fn();
-/** Mutationens onSuccess, så att testet kan svara som servern (#1907). */
-let onUpdateSuccess: (() => void) | undefined;
+let view: SeededTrpcRender | undefined;
 
-vi.mock("@/lib/client/trpc", () => ({
-  ...NEW_TRPC_BINDING,
-  trpc: {
-    // DataTable (#1146) läser/sparar vy-inställningar.
-    prefs: {
-      get: { useQuery: () => ({ data: undefined, isLoading: false }) },
-      save: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clear: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      setOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clearOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-    },
-    user: { current: { useQuery: () => ({ data: { id: "u1", role: "LAWYER" } }) } },
-    useUtils: () => ({ organization: { getSettings: { invalidate: invalidateSettings } } }),
-    organization: {
-      getSettings: { useQuery: () => settingsQuery },
-      updateSettings: {
-        useMutation: (opts?: { onSuccess?: () => void }) => {
-          onUpdateSuccess = opts?.onSuccess;
-          return { mutate: updateMutate, isPending: false, error: null };
-        },
-      },
-    },
-  },
-}));
+/** Renderar sektionen med byråns inställningar och tabellens vy-val i cachen (#1146). */
+function renderSection(): SeededTrpcRender {
+  view = renderWithSeededTrpc(<StandardAtgarderSection />, { "organization.updateSettings": () => ({}) }, (t, qc) => {
+    seedDataTable("list.standard-atgarder", undefined, { id: "u1", role: "LAWYER" })(t, qc);
+    seedQuery(qc, t.organization.getSettings.queryKey(), settings);
+  });
+  return view;
+}
 
-beforeEach(() => {
-  vi.clearAllMocks();
-});
+/** Indata till `organization.updateSettings`, i ordning. */
+function updates(): unknown[] {
+  return (view?.fake.calls ?? []).filter((c) => c.path === "organization.updateSettings").map((c) => c.input);
+}
+
+/** Den första sparade listan, när den kommit fram till länken. */
+async function firstSaved<T>(): Promise<T> {
+  await waitFor(() => expect(updates()).toHaveLength(1));
+  return updates()[0] as T;
+}
+
+beforeEach(() => { view = undefined; });
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe("StandardAtgarderSection", () => {
   it("listar byråns åtgärder med tid, skede och kategori", () => {
-    renderWithNewTrpc(<StandardAtgarderSection />);
+    renderSection();
     // Skede-/kategori-etiketterna finns även i lägg-till-formulärets dropdowns,
     // så tabellen frågas ut för sig.
     const table = within(screen.getByRole("table"));
@@ -69,15 +58,15 @@ describe("StandardAtgarderSection", () => {
     expect(screen.getByLabelText("Aktivera Gammal åtgärd")).toBeInTheDocument();
   });
 
-  it("ny åtgärd får ett läsbart slug-id ur beskrivningen", () => {
-    renderWithNewTrpc(<StandardAtgarderSection />);
+  it("ny åtgärd får ett läsbart slug-id ur beskrivningen", async () => {
+    renderSection();
     fireEvent.change(screen.getByLabelText("Beskrivning"), { target: { value: "Avslutande åtgärder inklusive dom" } });
     fireEvent.change(screen.getByLabelText("Tid (h)"), { target: { value: "0,75" } });
     fireEvent.change(screen.getByLabelText("Skede"), { target: { value: "CLOSING" } });
     fireEvent.click(screen.getByText("Lägg till"));
 
-    expect(updateMutate).toHaveBeenCalledTimes(1);
-    const saved = updateMutate.mock.calls[0]![0] as { standardAtgarder: Array<Record<string, unknown>> };
+    const saved = await firstSaved<{ standardAtgarder: Array<Record<string, unknown>> }>();
+    expect(updates()).toHaveLength(1);
     expect(saved.standardAtgarder).toHaveLength(3); // befintliga bevarade
     expect(saved.standardAtgarder[2]).toMatchObject({
       id: "avslutande-atgarder-inklusive-dom", // å/ä/ö → a/a/o, inte bortkastade
@@ -86,35 +75,35 @@ describe("StandardAtgarderSection", () => {
     });
   });
 
-  it("id-kollision bryts med löpnummer i stället för att skriva över", () => {
-    renderWithNewTrpc(<StandardAtgarderSection />);
+  it("id-kollision bryts med löpnummer i stället för att skriva över", async () => {
+    renderSection();
     // "Gammal åtgärd" slug:as till "gammal-atgard"; skriv en beskrivning vars
     // slug blir exakt ett BEFINTLIGT id ("gammal") → kollision.
     fireEvent.change(screen.getByLabelText("Beskrivning"), { target: { value: "Gammal" } });
     fireEvent.click(screen.getByText("Lägg till"));
-    const saved = updateMutate.mock.calls[0]![0] as { standardAtgarder: Array<{ id: string }> };
+    const saved = await firstSaved<{ standardAtgarder: Array<{ id: string }> }>();
     expect(saved.standardAtgarder.map((a) => a.id)).toEqual(["inledande-atgarder", "gammal", "gammal-2"]);
   });
 
-  it("avställning växlar active utan att röra övriga åtgärder", () => {
-    renderWithNewTrpc(<StandardAtgarderSection />);
+  it("avställning växlar active utan att röra övriga åtgärder", async () => {
+    renderSection();
     fireEvent.click(screen.getByLabelText("Avställ Inledande åtgärder och genomgång av handlingar"));
-    const saved = updateMutate.mock.calls[0]![0] as { standardAtgarder: Array<{ id: string; active: boolean }> };
+    const saved = await firstSaved<{ standardAtgarder: Array<{ id: string; active: boolean }> }>();
     expect(saved.standardAtgarder).toEqual([
       expect.objectContaining({ id: "inledande-atgarder", active: false }),
       expect.objectContaining({ id: "gammal", active: false }),
     ]);
   });
 
-  it("borttagning sparar listan UTAN åtgärden (hela listan ersätts)", () => {
-    renderWithNewTrpc(<StandardAtgarderSection />);
+  it("borttagning sparar listan UTAN åtgärden (hela listan ersätts)", async () => {
+    renderSection();
     fireEvent.click(screen.getByLabelText("Ta bort Gammal åtgärd"));
-    const saved = updateMutate.mock.calls[0]![0] as { standardAtgarder: Array<{ id: string }> };
+    const saved = await firstSaved<{ standardAtgarder: Array<{ id: string }> }>();
     expect(saved.standardAtgarder.map((a) => a.id)).toEqual(["inledande-atgarder"]);
   });
 
   it("tom beskrivning eller 0 minuter går inte att spara", () => {
-    renderWithNewTrpc(<StandardAtgarderSection />);
+    renderSection();
     const button = screen.getByText("Lägg till");
     expect(button).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Beskrivning"), { target: { value: "   " } });
@@ -125,35 +114,35 @@ describe("StandardAtgarderSection", () => {
   });
 
   it("en otillåten tid (0,33) visar ett fel och går inte att lägga till (#1545)", () => {
-    renderWithNewTrpc(<StandardAtgarderSection />);
+    renderSection();
     fireEvent.change(screen.getByLabelText("Beskrivning"), { target: { value: "Åtgärd" } });
     fireEvent.change(screen.getByLabelText("Tid (h)"), { target: { value: "0,33" } });
     expect(screen.getByRole("alert")).toHaveTextContent("Ändra värdet");
     expect(screen.getByText("Lägg till")).toBeDisabled();
     fireEvent.keyDown(screen.getByLabelText("Beskrivning"), { key: "Enter" });
-    expect(updateMutate).not.toHaveBeenCalled();
+    expect(updates()).toEqual([]);
     fireEvent.change(screen.getByLabelText("Tid (h)"), { target: { value: "0,75" } });
     expect(screen.getByText("Lägg till")).toBeEnabled();
   });
 
-  it("kategorin väljs i formuläret och följer med den nya åtgärden (#1907)", () => {
-    renderWithNewTrpc(<StandardAtgarderSection />);
+  it("kategorin väljs i formuläret och följer med den nya åtgärden (#1907)", async () => {
+    renderSection();
     fireEvent.change(screen.getByLabelText("Beskrivning"), { target: { value: "Restid till tingsrätten" } });
     fireEvent.change(screen.getByLabelText("Kategori"), { target: { value: "TIDSSPILLAN" } });
     fireEvent.keyDown(screen.getByLabelText("Beskrivning"), { key: "Enter" });
-    expect(updateMutate.mock.calls[0]?.[0]).toMatchObject({
+    expect(await firstSaved()).toMatchObject({
       standardAtgarder: [{ id: "inledande-atgarder" }, { id: "gammal" }, { id: "restid-till-tingsratten", kind: "TIDSSPILLAN" }],
     });
   });
 
-  it("sparade åtgärder hämtar om byråns inställningar (#1907)", () => {
-    renderWithNewTrpc(<StandardAtgarderSection />);
-    onUpdateSuccess?.();
-    expect(invalidateSettings).toHaveBeenCalledTimes(1);
+  it("sparade åtgärder hämtar om byråns inställningar (#1907)", async () => {
+    const { invalidate } = renderSection();
+    fireEvent.click(screen.getByLabelText("Ta bort Gammal åtgärd"));
+    await waitFor(() => expect(invalidatedPaths(invalidate)).toEqual(["organization.getSettings"]));
   });
 
   it("tabellen sorterar på beskrivning, tid, skede och kategori (#1907)", () => {
-    renderWithNewTrpc(<StandardAtgarderSection />);
+    renderSection();
     const inledande = "Inledande åtgärder och genomgång av handlingar";
     const order = (): string[] => rowOrder([inledande, "Gammal åtgärd"]);
     sortColumn("Beskrivning", "asc");

@@ -18,6 +18,7 @@
  * (#1623) — byråerna använder en egen kalender.
  */
 
+import { useQuery } from "@tanstack/react-query";
 import { Plus, Clock } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -29,7 +30,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useCompleteWatch } from "@/components/watchlist/use-watch-actions";
 import { WatchlistList } from "@/components/watchlist/watchlist-list";
 import { EntityLink } from "@/lib/client/demo/entity-link";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { dayLabel } from "@/lib/shared/iso-date";
 import { formatDecimalHoursWithUnit } from "@/lib/shared/kr-format";
 import { asId } from "@/lib/shared/schemas/ids";
@@ -91,7 +92,7 @@ const DASHBOARD_LIMIT = 5;
  * kortet aldrig blir tomt utfyllnad.
  */
 function WatchlistCard() {
-  const q = trpc.watchlist.list.useQuery({ mine: true });
+  const q = useQuery(useTRPC().watchlist.list.queryOptions({ mine: true }));
   const complete = useCompleteWatch();
   const items = q.data?.items ?? [];
   // En panel ska inte stå tom och tyst — säg att det är lugnt (#1184).
@@ -135,7 +136,7 @@ function DaySwitcher({ ymd, onChange }: { ymd: string; onChange: (y: string) => 
 
 /** Stapeldiagrammet över den inloggades egen tid, från dagens svenska datum (#2112, #1677). */
 function ChartCard() {
-  const me = trpc.user.current.useQuery();
+  const me = useQuery(useTRPC().user.current.queryOptions());
   if (!me.data) return <p className="p-2 text-sm text-gray-500">Laddar...</p>;
   return <TimeChartPanel userId={asId<"UserId">(me.data.id)} anchorDay={stockholmDay(new Date())} />;
 }
@@ -145,11 +146,12 @@ interface TimeQueryLike { data?: { entries: TimeEntryRow[]; totalMinutes: number
 
 function TimeCard({ ymd }: { ymd: string }) {
   const range = useMemo(() => rangeForDay(ymd), [ymd]);
-  const me = trpc.user.current.useQuery();
-  const entries = trpc.timeEntry.list.useQuery(
+  const t = useTRPC();
+  const me = useQuery(t.user.current.queryOptions());
+  const entries = useQuery(t.timeEntry.list.queryOptions(
     { userId: me.data?.id, from: range.from, to: range.to, pageSize: 50 },
     { enabled: !!me.data?.id },
-  ) as TimeQueryLike;
+  )) as TimeQueryLike;
 
   return (
     <div className={SECTION_FILL_CLASS}>
@@ -193,12 +195,13 @@ function TimeList({ entries, ymd }: { entries: TimeQueryLike; ymd: string }) {
 }
 
 function RecentMattersCard() {
-  const me = trpc.user.current.useQuery();
+  const t = useTRPC();
+  const me = useQuery(t.user.current.queryOptions());
   // Senaste 50 tidsposter, sortera bort till unika ärenden, ta första 5.
-  const entries = trpc.timeEntry.list.useQuery(
+  const entries = useQuery(t.timeEntry.list.queryOptions(
     { userId: me.data?.id, pageSize: 50 },
     { enabled: !!me.data?.id },
-  );
+  ));
   const recent = useMemo(() => {
     const seen = new Set<string>();
     const out: Array<{ id: string; matterNumber: string; title: string; lastDate: Date }> = [];

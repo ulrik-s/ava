@@ -2,61 +2,35 @@
  * Test för UsersPage (lista).
  */
 
-import { screen, fireEvent } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest-compat";
+import { screen, fireEvent, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest-compat";
 import UsersPage from "@/app/users/page";
 import { loadFirmaConfig } from "@/lib/client/firma/firma-config";
 import { rowOrder, sortColumn } from "../../../helpers/data-table";
-import { NEW_TRPC_BINDING, renderWithNewTrpc } from "../../../helpers/trpc-classic-mock";
+import { invalidatedPaths, never } from "../../../helpers/trpc-fake";
+import { renderWithSeededTrpc, seedDataTable, seedQuery, type SeededTrpcRender } from "../../../helpers/trpc-seeded";
 
-const usersQuery = {
-  data: { users: [] as Array<Record<string, unknown>> },
-  isLoading: false,
-};
-const currentQuery = {
-  data: { id: "admin", role: "ADMIN" } as Record<string, unknown>,
-  isLoading: false,
-};
-const deactivateMutation = {
-  mutate: vi.fn(),
-  isPending: false,
-  error: null,
-};
+/** Listan i cachen; `undefined` = frågan laddar fortfarande. */
+let usersData: { users: Array<Record<string, unknown>> } | undefined;
+let currentUser: { id: string; role: string } = { id: "admin", role: "ADMIN" };
 
-/** onSuccess från user.deactivate — testet anropar den som servern hade gjort. */
-let deactivated: (() => void) | undefined;
-const listInvalidate = vi.fn();
+/** Renderar listan under den nya tRPC-bindningen, med användarna och den inloggade i cachen. */
+function renderPage(): SeededTrpcRender {
+  return renderWithSeededTrpc(<UsersPage />, { "user.list": never, "user.deactivate": () => ({}) }, (t, qc) => {
+    seedDataTable("list.users", undefined, currentUser)(t, qc);
+    if (usersData) seedQuery(qc, t.user.list.queryKey(), usersData);
+  });
+}
 
-vi.mock("@/lib/client/trpc", () => ({
-  ...NEW_TRPC_BINDING,
-  trpc: {
-    user: {
-      list: { useQuery: () => usersQuery },
-      current: { useQuery: () => currentQuery },
-      deactivate: {
-        useMutation: (opts?: { onSuccess?: () => void }) => {
-          deactivated = opts?.onSuccess;
-          return deactivateMutation;
-        },
-      },
-    },
-    prefs: {
-      get: { useQuery: () => ({ data: undefined, isLoading: false }) },
-      save: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clear: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      setOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clearOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-    },
-    useUtils: () => ({ user: { list: { invalidate: listInvalidate } }, prefs: { get: { invalidate: vi.fn() } } }),
-  },
-}));
+/** Indata till `user.deactivate`, i ordning. */
+const deactivations = (view: SeededTrpcRender): unknown[] =>
+  view.fake.calls.filter((c) => c.path === "user.deactivate").map((c) => c.input);
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  usersQuery.data = { users: [] };
-  usersQuery.isLoading = false;
-  currentQuery.data = { id: "admin", role: "ADMIN" };
+  usersData = { users: [] };
+  currentUser = { id: "admin", role: "ADMIN" };
 });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const sampleUser = {
   id: "u1", name: "Anna Karlsson", title: "Advokat", email: "anna@x.se",
@@ -65,13 +39,13 @@ const sampleUser = {
 
 describe("UsersPage", () => {
   it("renderar rubrik + Ny användare-länk", () => {
-    renderWithNewTrpc(<UsersPage />);
+    renderPage();
     expect(screen.getByRole("heading", { name: /Användare/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /\+ Ny användare/i })).toBeInTheDocument();
   });
 
   it("listar användare med korrekt roll-label", () => {
-    usersQuery.data = {
+    usersData = {
       users: [
         {
           id: "u1",
@@ -93,7 +67,7 @@ describe("UsersPage", () => {
         },
       ],
     };
-    renderWithNewTrpc(<UsersPage />);
+    renderPage();
     // Eget timarvode visas; saknas det följer juristen byråns (#1206).
     expect(screen.getByText(/^3\s000 kr\/h$/)).toBeInTheDocument();
     expect(screen.getByText("byråns")).toBeInTheDocument();
@@ -109,41 +83,41 @@ describe("UsersPage", () => {
 
 describe("UsersPage — behörighet + inaktivera + status", () => {
   it("icke-admin: visar notis + döljer Ny användare-länk + actions", () => {
-    currentQuery.data = { id: "u9", role: "LAWYER" };
-    usersQuery.data = { users: [sampleUser] };
-    renderWithNewTrpc(<UsersPage />);
+    currentUser = { id: "u9", role: "LAWYER" };
+    usersData = { users: [sampleUser] };
+    renderPage();
     expect(screen.getByText(/Endast administratörer/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /\+ Ny användare/i })).not.toBeInTheDocument();
     expect(screen.queryByText("Inaktivera")).not.toBeInTheDocument();
   });
 
-  it("admin: Inaktivera med confirm → deactivate.mutate med id", () => {
-    usersQuery.data = { users: [sampleUser] }; // id "u1" ≠ current "admin"
+  it("admin: Inaktivera med confirm → deactivate.mutate med id", async () => {
+    usersData = { users: [sampleUser] }; // id "u1" ≠ current "admin"
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
-    renderWithNewTrpc(<UsersPage />);
+    const view = renderPage();
     fireEvent.click(screen.getByText("Inaktivera"));
-    expect(deactivateMutation.mutate).toHaveBeenCalledWith({ id: "u1" });
+    await waitFor(() => expect(deactivations(view)).toEqual([{ id: "u1" }]));
     confirmSpy.mockRestore();
   });
 
   it("admin: Inaktivera med avbruten confirm → ingen mutation", () => {
-    usersQuery.data = { users: [sampleUser] };
+    usersData = { users: [sampleUser] };
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
-    renderWithNewTrpc(<UsersPage />);
+    const view = renderPage();
     fireEvent.click(screen.getByText("Inaktivera"));
-    expect(deactivateMutation.mutate).not.toHaveBeenCalled();
+    expect(deactivations(view)).toEqual([]);
     confirmSpy.mockRestore();
   });
 
   it("egen rad får ingen Inaktivera-knapp (kan inte inaktivera sig själv)", () => {
-    usersQuery.data = { users: [{ ...sampleUser, id: "admin" }] }; // = current user
-    renderWithNewTrpc(<UsersPage />);
+    usersData = { users: [{ ...sampleUser, id: "admin" }] }; // = current user
+    renderPage();
     expect(screen.queryByText("Inaktivera")).not.toBeInTheDocument();
   });
 
   it("laddar-tillstånd visar 'Laddar...'", () => {
-    usersQuery.isLoading = true;
-    renderWithNewTrpc(<UsersPage />);
+    usersData = undefined;
+    renderPage();
     expect(screen.getByText("Laddar...")).toBeInTheDocument();
   });
 });
@@ -151,15 +125,15 @@ describe("UsersPage — behörighet + inaktivera + status", () => {
 describe("UsersPage — Bli denna (#1109)", () => {
   it("demo: admin kan byta principal till en annan användare", () => {
     localStorage.setItem("ava.firma", JSON.stringify({ tier: "demo" }));
-    usersQuery.data = { users: [sampleUser] };
-    renderWithNewTrpc(<UsersPage />);
+    usersData = { users: [sampleUser] };
+    renderPage();
     expect(screen.getByText("Bli denna")).toBeInTheDocument();
   });
 
   it("OIDC: ingen Bli denna — principalen är serverns inloggade användare", () => {
     localStorage.setItem("ava.firma", JSON.stringify({ tier: "self-hosted" }));
-    usersQuery.data = { users: [sampleUser] };
-    renderWithNewTrpc(<UsersPage />);
+    usersData = { users: [sampleUser] };
+    renderPage();
     expect(screen.queryByText("Bli denna")).not.toBeInTheDocument();
     expect(screen.getByText("Inaktivera")).toBeInTheDocument();
   });
@@ -179,13 +153,13 @@ const sortableUsers = (): Array<Record<string, unknown>> => [
 
 describe("UsersPage — kolumnerna sorterar på det som visas (#1904)", () => {
   beforeEach(() => {
-    usersQuery.data = { users: sortableUsers() };
+    usersData = { users: sortableUsers() };
   });
 
   const names = ["Alva", "Bertil", "Cecilia"];
 
   it("Namn, Titel och E-post", () => {
-    renderWithNewTrpc(<UsersPage />);
+    renderPage();
     sortColumn("Namn", "desc");
     expect(rowOrder(names)).toEqual(["Cecilia", "Bertil", "Alva"]);
     sortColumn("Titel", "asc");
@@ -195,14 +169,14 @@ describe("UsersPage — kolumnerna sorterar på det som visas (#1904)", () => {
   });
 
   it("Roll sorterar på etiketten och okänd roll på koden", () => {
-    renderWithNewTrpc(<UsersPage />);
+    renderPage();
     sortColumn("Roll", "desc");
     expect(rowOrder(names)).toEqual(["Cecilia", "Bertil", "Alva"]);
     expect(screen.getByText("OKÄND")).toBeInTheDocument();
   });
 
   it("Timarvode och Milersättning sorterar på beloppet, saknat belopp först", () => {
-    renderWithNewTrpc(<UsersPage />);
+    renderPage();
     sortColumn("Timarvode", "asc");
     expect(rowOrder(names)).toEqual(["Bertil", "Cecilia", "Alva"]);
     sortColumn("Milersättning", "desc");
@@ -213,10 +187,10 @@ describe("UsersPage — kolumnerna sorterar på det som visas (#1904)", () => {
 describe("UsersPage — Bli denna och inaktiveringens svar (#1904)", () => {
   it("Bli denna med confirm byter användare och laddar om startsidan", () => {
     localStorage.setItem("ava.firma", JSON.stringify({ tier: "demo" }));
-    usersQuery.data = { users: [sampleUser] };
+    usersData = { users: [sampleUser] };
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     const replaceSpy = vi.spyOn(window.location, "replace").mockImplementation(() => undefined);
-    renderWithNewTrpc(<UsersPage />);
+    renderPage();
     fireEvent.click(screen.getByText("Bli denna"));
     expect(confirmSpy).toHaveBeenCalledWith("Logga in som Anna Karlsson?");
     expect(loadFirmaConfig()).toMatchObject({
@@ -229,10 +203,10 @@ describe("UsersPage — Bli denna och inaktiveringens svar (#1904)", () => {
 
   it("Bli denna med avbruten confirm byter inte användare", () => {
     localStorage.setItem("ava.firma", JSON.stringify({ tier: "demo" }));
-    usersQuery.data = { users: [sampleUser] };
+    usersData = { users: [sampleUser] };
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
     const replaceSpy = vi.spyOn(window.location, "replace").mockImplementation(() => undefined);
-    renderWithNewTrpc(<UsersPage />);
+    renderPage();
     fireEvent.click(screen.getByText("Bli denna"));
     expect(replaceSpy).not.toHaveBeenCalled();
     expect(loadFirmaConfig().principalId).toBeUndefined();
@@ -240,9 +214,11 @@ describe("UsersPage — Bli denna och inaktiveringens svar (#1904)", () => {
     replaceSpy.mockRestore();
   });
 
-  it("när användaren inaktiverats laddas listan om", () => {
-    renderWithNewTrpc(<UsersPage />);
-    deactivated?.();
-    expect(listInvalidate).toHaveBeenCalled();
+  it("när användaren inaktiverats laddas listan om", async () => {
+    usersData = { users: [sampleUser] };
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const view = renderPage();
+    fireEvent.click(screen.getByText("Inaktivera"));
+    await waitFor(() => expect(invalidatedPaths(view.invalidate)).toEqual(["user.list"]));
   });
 });

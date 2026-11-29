@@ -8,9 +8,10 @@
  * tills tittaren är känd (#2114).
  */
 
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { listRange } from "@/lib/client/time-filter";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import type { TimeViewer } from "@/lib/client/use-time-viewer";
 import type { UserId } from "@/lib/shared/schemas/ids";
 import { stockholmDay } from "@/lib/shared/stockholm-time";
@@ -28,10 +29,11 @@ function userFilter(viewer: TimeViewer): { userId?: UserId } {
  * begränsad efter tittaren och avstängd tills tittaren är känd.
  */
 function useListQuery(viewer: TimeViewer, page: number, day: string, from: string, to: string) {
-  return trpc.timeEntry.list.useQuery(
+  const t = useTRPC();
+  return useQuery(t.timeEntry.list.queryOptions(
     { page, pageSize: PAGE_SIZE, ...listRange(day, from, to), ...userFilter(viewer) },
     { enabled: viewer.status === "ready" },
-  );
+  ));
 }
 
 /** Tidslistans tillstånd, fråga och ändrare: det {@link useTimeList} ger. */

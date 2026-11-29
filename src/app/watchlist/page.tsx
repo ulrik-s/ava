@@ -9,12 +9,13 @@
  * själva när man åtgärdat dem; se `@/lib/shared/watchlist`.
  */
 
+import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { ListPage } from "@/components/layout/list-page";
 import { NewWatchForm } from "@/components/watchlist/new-watch-form";
 import { useCompleteWatch } from "@/components/watchlist/use-watch-actions";
 import { WatchlistList } from "@/components/watchlist/watchlist-list";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import type { WatchlistKind } from "@/lib/shared/watchlist";
 
 const FILTERS: Array<{ key: WatchlistKind | "all"; label: string }> = [
@@ -26,7 +27,8 @@ const FILTERS: Array<{ key: WatchlistKind | "all"; label: string }> = [
 export default function WatchlistPage() {
   const [mine, setMine] = useState(true);
   const [kind, setKind] = useState<WatchlistKind | "all">("all");
-  const q = trpc.watchlist.list.useQuery({ mine });
+  const t = useTRPC();
+  const q = useQuery(t.watchlist.list.queryOptions({ mine }));
   const complete = useCompleteWatch();
 
   const all = useMemo(() => q.data?.items ?? [], [q.data]);

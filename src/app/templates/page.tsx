@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Pencil, Trash2, FileText } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -8,7 +9,7 @@ import { ListPage } from "@/components/layout/list-page";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { shellPath } from "@/lib/client/demo/entity-href";
 import { EntityLink } from "@/lib/client/demo/entity-link";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 
 interface Template {
   id: string;
@@ -96,16 +97,17 @@ function DeleteTemplateDialog({ deleting, onCancel, onConfirm }: { deleting: boo
 
 export default function TemplatesPage() {
   const router = useRouter();
-  const templates = trpc.documentTemplate.list.useQuery();
-  const utils = trpc.useUtils();
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const templates = useQuery(t.documentTemplate.list.queryOptions());
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
-  const deleteTemplate = trpc.documentTemplate.delete.useMutation({
+  const deleteTemplate = useMutation(t.documentTemplate.delete.mutationOptions({
     onSuccess: () => {
-      void utils.documentTemplate.list.invalidate();
+      void queryClient.invalidateQueries(t.documentTemplate.list.queryFilter());
       setConfirmDelete(null);
     },
-  });
+  }));
 
   const columns = templateColumns(setConfirmDelete);
 

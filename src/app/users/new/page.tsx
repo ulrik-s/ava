@@ -1,16 +1,18 @@
 "use client";
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { mileageRateFromFormValue } from "@/lib/shared/mileage-rate";
 import { omitUndefined } from "@/lib/shared/omit-undefined";
 import { UserForm, type UserFormState } from "../_user-form";
 
 export default function NewUserPage() {
   const router = useRouter();
-  const utils = trpc.useUtils();
+  const t = useTRPC();
+  const queryClient = useQueryClient();
 
   const [form, setForm] = useState<UserFormState>({
     name: "",
@@ -25,12 +27,12 @@ export default function NewUserPage() {
   });
   const [passwordError, setPasswordError] = useState("");
 
-  const createUser = trpc.user.create.useMutation({
+  const createUser = useMutation(t.user.create.mutationOptions({
     onSuccess: () => {
-      void utils.user.list.invalidate();
+      void queryClient.invalidateQueries(t.user.list.queryFilter());
       router.push("/users");
     },
-  });
+  }));
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

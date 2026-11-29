@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { inferRouterOutputs } from "@trpc/server";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -10,7 +11,7 @@ import { SECTION_FILL_CLASS } from "@/components/ui/section-tone";
 import { EntityLink } from "@/lib/client/demo/entity-link";
 import { useRouteId } from "@/lib/client/demo/use-route-id";
 import { labelForContactType, labelForMatterRole } from "@/lib/client/labels";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import type { AppRouter } from "@/lib/server/routers/_app";
 import { asId } from "@/lib/shared/schemas/ids";
 import { contactLayout } from "./_contact-layout";
@@ -27,27 +28,29 @@ function useContactDetail(paramId: string) {
   const router = useRouter();
   // Static export: sentinel-shell för nya id:n → läs riktiga id:t ur URL:en.
   const id = useRouteId() ?? paramId;
-  const contact = trpc.contacts.getById.useQuery({ id });
-  const utils = trpc.useUtils();
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const contact = useQuery(t.contacts.getById.queryOptions({ id }));
+  const invalidateContact = (): void => { void queryClient.invalidateQueries(t.contacts.getById.queryFilter({ id })); };
 
   const [editing, setEditing] = useState(false);
   const [showChildForm, setShowChildForm] = useState(false);
   const [childForm, setChildForm] = useState<ChildForm>(EMPTY_CHILD);
   const [editForm, setEditForm] = useState<ContactForm>(EMPTY_CONTACT_FORM);
 
-  const updateContact = trpc.contacts.update.useMutation({
-    onSuccess: () => { void utils.contacts.getById.invalidate({ id }); setEditing(false); },
-  });
-  const deleteContact = trpc.contacts.delete.useMutation({
-    onSuccess: () => { void utils.contacts.list.invalidate(); router.push("/contacts"); },
-  });
-  const addChild = trpc.contacts.addChild.useMutation({
+  const updateContact = useMutation(t.contacts.update.mutationOptions({
+    onSuccess: () => { invalidateContact(); setEditing(false); },
+  }));
+  const deleteContact = useMutation(t.contacts.delete.mutationOptions({
+    onSuccess: () => { void queryClient.invalidateQueries(t.contacts.list.queryFilter()); router.push("/contacts"); },
+  }));
+  const addChild = useMutation(t.contacts.addChild.mutationOptions({
     onSuccess: () => {
-      void utils.contacts.getById.invalidate({ id });
+      invalidateContact();
       setShowChildForm(false);
       setChildForm(EMPTY_CHILD);
     },
-  });
+  }));
 
   function startEditing(): void {
     if (!contact.data) return;

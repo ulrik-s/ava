@@ -8,21 +8,25 @@
  * längre.) Admin når andra användares profiler via `/users`.
  */
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { User } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PanelPage } from "@/components/layout/panel-page";
 import { IntegrationsSection, useIntegrationsAvailable } from "@/components/settings/integrations-section";
 import { SECTION_FILL_CLASS } from "@/components/ui/section-tone";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { mileageRateFromKrPerMil, mileageRateKrPerMil } from "@/lib/shared/mileage-rate";
 import { Field } from "./_field";
 import { MileageFields, type MileageFormValue } from "./_mileage-fields";
 import { profileLayout } from "./_profile-layout";
 
 export default function ProfilePage() {
-  const me = trpc.user.current.useQuery();
-  const utils = trpc.useUtils();
-  const updateUser = trpc.user.update.useMutation({ onSuccess: () => utils.user.current.invalidate() });
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const me = useQuery(t.user.current.queryOptions());
+  const updateUser = useMutation(t.user.update.mutationOptions({
+    onSuccess: () => queryClient.invalidateQueries(t.user.current.queryFilter()),
+  }));
   const integrationsAvailable = useIntegrationsAvailable();
 
   const [form, setForm] = useState<ProfileForm>({ name: "", title: "", vehicleType: null, mileageKrPerMil: null });

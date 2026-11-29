@@ -1,9 +1,10 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { TemplateEditor } from "@/components/settings/template-editor";
 import { useRouteId } from "@/lib/client/demo/use-route-id";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 
 export default function EditTemplateClient({ id: paramId }: { id: string }) {
   // Static export serverar __shell__ för okända id:n → läs riktiga id:t
@@ -11,17 +12,18 @@ export default function EditTemplateClient({ id: paramId }: { id: string }) {
   // offsetFromEnd=1 eftersom path är /templates/<id>/edit (id näst sist).
   const id = useRouteId(1) ?? paramId;
   const router = useRouter();
-  const utils = trpc.useUtils();
+  const t = useTRPC();
+  const queryClient = useQueryClient();
 
-  const template = trpc.documentTemplate.getById.useQuery({ id });
+  const template = useQuery(t.documentTemplate.getById.queryOptions({ id }));
 
-  const update = trpc.documentTemplate.update.useMutation({
+  const update = useMutation(t.documentTemplate.update.mutationOptions({
     onSuccess: () => {
-      void utils.documentTemplate.list.invalidate();
-      void utils.documentTemplate.getById.invalidate({ id });
+      void queryClient.invalidateQueries(t.documentTemplate.list.queryFilter());
+      void queryClient.invalidateQueries(t.documentTemplate.getById.queryFilter({ id }));
       router.push("/templates");
     },
-  });
+  }));
 
   if (template.isLoading) {
     return <div className="p-6 text-sm text-gray-500">Laddar…</div>;

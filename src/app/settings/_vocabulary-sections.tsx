@@ -9,9 +9,10 @@
  *   med en kryssruta per typ för "Offentligt uppdrag" (#1638).
  */
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { SECTION_CARD_CLASS } from "@/components/ui/section-tone";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { KIND_LABELS, KNOWN_KINDS } from "@/lib/shared/document-kind";
 
 type VocabularyField = "documentKinds" | "matterTypes";
@@ -106,11 +107,12 @@ function VocabularyChip({ tag, disabled, onRemove, flag, marked, onToggle }: Voc
 }
 
 function VocabularySection({ field, intro, empty, placeholder, flag }: VocabularySectionProps) {
-  const utils = trpc.useUtils();
-  const settings = trpc.organization.getSettings.useQuery();
-  const update = trpc.organization.updateSettings.useMutation({
-    onSuccess: () => void utils.organization.getSettings.invalidate(),
-  });
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const settings = useQuery(t.organization.getSettings.queryOptions());
+  const update = useMutation(t.organization.updateSettings.mutationOptions({
+    onSuccess: () => void queryClient.invalidateQueries(t.organization.getSettings.queryFilter()),
+  }));
   const [draft, setDraft] = useState("");
 
   const tags = settings.data?.[field] ?? [];

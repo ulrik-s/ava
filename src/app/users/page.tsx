@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShieldAlert, UserX, UserRound } from "lucide-react";
 import Link from "next/link";
 import { formatKrPerHour } from "@/components/billing/hourly-rates-fields";
@@ -9,7 +10,7 @@ import { useCapabilities } from "@/lib/client/capabilities/use-capabilities";
 import { EntityLink } from "@/lib/client/demo/entity-link";
 import { patchFirmaConfig } from "@/lib/client/firma/firma-config";
 import { labelForUserRole } from "@/lib/client/labels";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { formatKr } from "@/lib/shared/kr-format";
 import { mileageRateOrePerMil } from "@/lib/shared/mileage-rate";
 import type { UserRole } from "@/lib/shared/schemas/enums";
@@ -149,12 +150,13 @@ function UsersStatus({ isLoading, listError, deactivateError }: {
 }
 
 export default function UsersPage() {
-  const me = trpc.user.current.useQuery();
-  const users = trpc.user.list.useQuery();
-  const utils = trpc.useUtils();
-  const deactivate = trpc.user.deactivate.useMutation({
-    onSuccess: () => utils.user.list.invalidate(),
-  });
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const me = useQuery(t.user.current.queryOptions());
+  const users = useQuery(t.user.list.queryOptions());
+  const deactivate = useMutation(t.user.deactivate.mutationOptions({
+    onSuccess: () => queryClient.invalidateQueries(t.user.list.queryFilter()),
+  }));
 
   const isAdmin = me.data?.role === "ADMIN";
   const { oidc } = useCapabilities();

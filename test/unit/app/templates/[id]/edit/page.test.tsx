@@ -1,54 +1,20 @@
 /**
- * Test för EditTemplatePage.
+ * Test för EditTemplatePage — under den nya tRPC-bindningen (ADR 0041, #1928).
  */
 
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest-compat";
 import EditTemplateClient from "@/app/templates/[id]/edit/_edit-client";
+import { fakeTrpcWrapper, invalidatedPaths, never, type TrpcHandlers } from "../../../../../helpers/trpc-fake";
 
 // Testar klient-komponenten direkt — den async server-wrappern (page.tsx)
 // kan inte renderas i jsdom ("async Client Component").
 vi.mock("@/lib/client/demo/use-route-id", () => ({ useRouteId: () => "t1" }));
 
 const routerPush = vi.fn();
-const utilsMock = {
-  documentTemplate: {
-    list: { invalidate: vi.fn() },
-    getById: { invalidate: vi.fn() },
-  },
-};
-const templateQuery = {
-  data: undefined as Record<string, unknown> | undefined,
-  isLoading: false,
-};
-const updateMutate = vi.fn();
-let updateOnSuccess: (() => void) | null = null;
-const updateState = {
-  isPending: false,
-  error: null as null | { message: string },
-};
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: routerPush }),
-}));
-
-vi.mock("@/lib/client/trpc", () => ({
-  trpc: {
-    useUtils: () => utilsMock,
-    documentTemplate: {
-      getById: { useQuery: () => templateQuery },
-      update: {
-        useMutation: (opts: { onSuccess?: () => void }) => {
-          updateOnSuccess = opts?.onSuccess ?? null;
-          return {
-            mutate: updateMutate,
-            isPending: updateState.isPending,
-            error: updateState.error,
-          };
-        },
-      },
-    },
-  },
 }));
 
 vi.mock("@/components/settings/template-editor", () => ({
@@ -78,42 +44,51 @@ vi.mock("@/components/settings/template-editor", () => ({
   ),
 }));
 
-const renderPage = () => render(<EditTemplateClient id="t1" />);
+const TEMPLATE = {
+  id: "t1",
+  name: "Fullmakt",
+  description: "Klientfullmakt",
+  category: "Fullmakter",
+  content: "<p>hej</p>",
+};
+
+function renderPage(handlers: TrpcHandlers = {}) {
+  const { wrapper, fake, queryClient } = fakeTrpcWrapper({
+    "documentTemplate.getById": () => TEMPLATE,
+    "documentTemplate.update": () => TEMPLATE,
+    ...handlers,
+  });
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+  render(<EditTemplateClient id="t1" />, { wrapper });
+  return { fake, invalidate };
+}
+
+/** Väntar in mallen och klickar Spara. */
+async function save(): Promise<void> {
+  fireEvent.click(await screen.findByText("save"));
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
-  templateQuery.data = {
-    id: "t1",
-    name: "Fullmakt",
-    description: "Klientfullmakt",
-    category: "Fullmakter",
-    content: "<p>hej</p>",
-  };
-  templateQuery.isLoading = false;
-  updateState.isPending = false;
-  updateState.error = null;
 });
 
 describe("EditTemplatePage", () => {
   it("visar laddartext under loading", async () => {
-    templateQuery.isLoading = true;
-    templateQuery.data = undefined;
-    renderPage();
+    renderPage({ "documentTemplate.getById": never });
     await waitFor(() =>
       expect(screen.getByText(/Laddar/i)).toBeInTheDocument(),
     );
   });
 
   it("visar fel när mall inte hittas", async () => {
-    templateQuery.data = undefined;
-    renderPage();
+    renderPage({ "documentTemplate.getById": () => null });
     await waitFor(() =>
       expect(screen.getByText(/Mallen hittades inte/i)).toBeInTheDocument(),
     );
   });
 
   it("renderar editor med initialvärden från mall", async () => {
-    renderPage();
+    const { fake } = renderPage();
     await waitFor(() =>
       expect(screen.getByTestId("template-editor")).toBeInTheDocument(),
     );
@@ -121,13 +96,14 @@ describe("EditTemplatePage", () => {
     expect(
       screen.getByRole("heading", { name: /Redigera mall/i }),
     ).toBeInTheDocument();
+    expect(fake.calls[0]).toMatchObject({ path: "documentTemplate.getById", input: { id: "t1" } });
   });
 
   it("anropar update-mutation med id vid save", async () => {
-    renderPage();
-    const btn = await waitFor(() => screen.getByText("save"));
-    fireEvent.click(btn);
-    expect(updateMutate).toHaveBeenCalledWith({
+    const { fake } = renderPage();
+    await save();
+    await waitFor(() => expect(fake.calls.some((c) => c.path === "documentTemplate.update")).toBe(true));
+    expect(fake.calls.find((c) => c.path === "documentTemplate.update")?.input).toEqual({
       id: "t1",
       name: "Uppdaterad",
       description: "d",
@@ -138,26 +114,29 @@ describe("EditTemplatePage", () => {
 
   it("navigerar tillbaka till /templates vid cancel", async () => {
     renderPage();
-    const btn = await waitFor(() => screen.getByText("cancel"));
-    fireEvent.click(btn);
+    fireEvent.click(await screen.findByText("cancel"));
     expect(routerPush).toHaveBeenCalledWith("/templates");
+  });
+
+  it("visar 'sparar' medan uppdateringen pågår", async () => {
+    renderPage({ "documentTemplate.update": never });
+    await save();
+    expect(await screen.findByText("sparar")).toBeInTheDocument();
   });
 
   it("visar felmeddelande från servern", async () => {
-    updateState.error = { message: "Update misslyckades" };
-    renderPage();
+    renderPage({ "documentTemplate.update": () => { throw new Error("Update misslyckades"); } });
+    await save();
     await waitFor(() =>
       expect(screen.getByText("Update misslyckades")).toBeInTheDocument(),
     );
+    expect(routerPush).not.toHaveBeenCalled();
   });
 
   it("invaliderar och navigerar vid lyckad update", async () => {
-    renderPage();
-    await waitFor(() => screen.getByTestId("template-editor"));
-    expect(updateOnSuccess).not.toBeNull();
-    updateOnSuccess!();
-    expect(utilsMock.documentTemplate.list.invalidate).toHaveBeenCalled();
-    expect(utilsMock.documentTemplate.getById.invalidate).toHaveBeenCalledWith({ id: "t1" });
-    expect(routerPush).toHaveBeenCalledWith("/templates");
+    const { invalidate } = renderPage();
+    await save();
+    await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/templates"));
+    expect(invalidatedPaths(invalidate)).toEqual(["documentTemplate.getById {\"id\":\"t1\"}", "documentTemplate.list"]);
   });
 });

@@ -335,7 +335,9 @@ test("pilarna vid Datum * registrerar tid på igår, och formuläret börjar åt
   await form.getByLabel("Ärende *").fill(`${matter.matterNumber ?? ""} — ${matter.title}`);
   await form.getByLabel("Beskrivning *").fill(description);
   await form.getByRole("button", { name: "Spara", exact: true }).click();
-  await expect(form).toHaveCount(0);
+  // Medan sparandet pågår heter knappen "Sparar..." och `form` matchar inget:
+  // vänta tills formuläret med Datum-fältet verkligen är stängt.
+  await expect(page.locator("form", { has: page.getByLabel("Datum *") })).toHaveCount(0);
   await expect(row).toHaveCount(0);
 
   await page.getByRole("button", { name: "Föregående dag" }).click();
