@@ -116,6 +116,10 @@ byråns mall ur Mallar-vyn och skickar in den — validering och felmeddelanden
 finns redan. Kostnadsräkningen flyttas till samma motor i fas 2 (egen vy-modell,
 egen standardmall, samma partials).
 
+Hur standardmallarna versioneras, hur byråns kopior överlever en uppgradering och
+slutläget för HTML-mallarna står i
+[tillägget 2026-11-29](#tillägg-2026-11-29--byråns-mallar-standardversioner-och-html-mallarnas-slutläge).
+
 ### Det backloggen kräver går att uttrycka
 
 - **Brevhuvud och fönsteradress:** `<block at="window">` med mottagarens adress
@@ -208,3 +212,28 @@ standardteckensnittens kodning.
 **Sidmått:** ISO-A4 (595,28 × 841,89 pt), marginaler 20 mm så att innehållet
 slutar där fönsteradressen slutar (20 mm från högerkanten). Första sidans flöde
 börjar 215 pt ned (under fönstret, som kostnadsräkningens rubrik).
+
+## Tillägg 2026-11-29 — byråns mallar, standardversioner och HTML-mallarnas slutläge
+
+Beslutat av Ulrik 2026-11-29 (#2311; intag #153), innan koden för byråns mallar
+byggs.
+
+1. **Standardmallarna ligger i koden** med nyckel och en heltalsversion
+   (`STANDARD_TEMPLATES`). Versionen höjs när standardens layout ändras med
+   avsikt, i samma PR som skriver om de gyllene filerna (`UPDATE_GOLDEN=1`).
+2. **Byråns kopia** sparar `engineKey` och `basedOnVersion` och skrivs aldrig
+   över av en uppgradering. Dokumentmallar visar "Standard vN finns" när
+   standarden är nyare. Byrån tar in den genom att ta bort sin kopia och
+   kopiera igen.
+3. **Kopian innehåller bara huvudmallen.** Delarna (partials) följer AVA: de
+   läses ur standardmallens källa i den version som körs.
+4. **Vy-modellerna** (`FakturaView`, `KrDocumentView`) ändras bara additivt: ett
+   fält tas aldrig bort och byter aldrig namn, så att en sparad kopia alltid går
+   att rita (samma regel som migrationerna).
+5. **Går en byråmall ändå inte att rita** ritas dokumentet med standardmallen och
+   ett meddelande visas där genereringen startades; i den uppskjutna vägen
+   loggas det.
+6. **HTML-mallarna** (utan `engineKey`) används bara av Generera dokument.
+   Slutläget: brev, fullmakt och avtal flyttas till motorn i en egen förfrågan,
+   och då tas HTML-vägen bort (`renderHandlebars` för dokument och
+   utskriftsdialogen). Två mallspråk är en övergång, inte ett slutläge.

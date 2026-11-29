@@ -86,6 +86,8 @@
 >   `<page-footer>` …) som valideras med zod och ritas av `PdfWriter` till PDF i
 >   webbläsaren. Fakturan är första dokumentet, med exakt paritet bevisad av
 >   golden-tester; byråns egna mallar och kostnadsräkningen följer i fas 2 (#2251).
+>   Tillägget 2026-11-29: standardmallarna har versioner, byråns kopia skrivs aldrig
+>   över och HTML-mallarna är en övergång (#2311).
 
 ## Två lager
 
