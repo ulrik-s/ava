@@ -58,7 +58,7 @@ export const STARTUP_BACKFILLS: readonly StartupBackfill[] = [
       const r = await backfillDocumentKinds(repos, organizationIds, onError);
       return `${r.documents} dokument, ${r.organizations} byråer flyttade, ${r.failed} fel`;
     },
-    ownerIssue: "https://github.com/ulrik-s/ava-feedback/issues/140",
+    ownerIssue: "https://github.com/ulrik-s/ava-feedback/issues/57",
     removeBy: "2027-01-31",
   },
   {

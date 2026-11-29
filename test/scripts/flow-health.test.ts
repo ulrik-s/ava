@@ -78,6 +78,13 @@ describe("hälsokontrollen", () => {
     ]);
   });
 
+  it("en dubblett väntar på originalet: inget larm hur länge den än står, och den följer originalet (2026-11-29)", () => {
+    const dup = item({ repo: "ulrik-s/ava-feedback", number: 155, labels: ["user-request", "bugg", "dubblett"], labeledAt: { dubblett: ago(60) } });
+    const report = healthReport(flow, { now, lastClockRun: ago(0.5), items: [dup] });
+    expect(report.alarms).toEqual([]);
+    expect(report.moving).toEqual(["ava-feedback#155 En sak — dubblett — följer originalet"]);
+  });
+
   describe("kön (granskad, queue: true)", () => {
     const queued = (number: number, h: number, over: Partial<HealthItem> = {}) =>
       item({ number, labels: ["agent-task", "granskad"], labeledAt: { granskad: ago(h) }, ...over });

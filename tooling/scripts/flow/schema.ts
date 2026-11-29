@@ -43,6 +43,12 @@ const stateSchema = z.object({
    * då inte per sak utan en gång för kön, när inget lämnat den på `stuck_after`.
    */
   queue: z.boolean().default(false),
+  /**
+   * Saken väntar på en annan sak (dubbletten på originalet): agenten agerar först
+   * när den andra är klar. Hälsokontrollen larmar då inte för att den står still,
+   * och statussidan visar den som att den följer originalet.
+   */
+  waits: z.boolean().default(false),
   transitions: z.array(transitionSchema).default([]),
   /** Mål som nekas härifrån för ALLA, även Ulrik; `comment` säger varför och vad man gör i stället. */
   refuse: z.object({ to: z.array(z.string()).min(1), comment: z.string() }).optional(),
