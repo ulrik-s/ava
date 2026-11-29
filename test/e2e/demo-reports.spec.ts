@@ -7,7 +7,7 @@
  */
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { DEMO_BASE_URL as BASE, seedDemoLogin, showPanel, test, expect } from "./_demo-test";
+import { DEMO_BASE_URL as BASE, fetchDemoSeed, matterIdWith, seedDemoLogin, showPanel, test, expect } from "./_demo-test";
 
 test("förvald advokat och period → Sammanfattning och Veckor visar rapporten", async ({ page }) => {
   await page.setViewportSize({ width: 1470, height: 956 });
@@ -99,6 +99,37 @@ test("Exportera Excel laddar ner rapporten som CSV med de tre avsnitten (#1793)"
   expect(lines[0]).toBe("Ärenden under perioden");
   expect(lines).toContain("Timdebitering per vecka");
   expect(lines).toContain("Upparbetat, icke fakturerat");
+});
+
+test("+ Milersättning i ett ärende, sedan Rapporter → Reseräkning ger en fil med resan och summan (#2296)", async ({ page }) => {
+  await page.setViewportSize({ width: 1470, height: 956 });
+  await seedDemoLogin(page, BASE);
+  const matterId = matterIdWith(await fetchDemoSeed(page, BASE), "expenses");
+  await page.goto(`${BASE}/matters/${matterId}/`, { waitUntil: "load" });
+  await showPanel(page, "Utlägg");
+  const utlagg = page.getByRole("region", { name: "Utlägg" }).last();
+  await expect(utlagg).toBeVisible({ timeout: 25_000 });
+  await utlagg.getByRole("button", { name: "+ Milersättning" }).click();
+  const mileage = page.getByRole("dialog", { name: "Milersättning" });
+  await mileage.getByLabel("Från *").fill("E2E-start");
+  await mileage.getByLabel("Till *").fill("E2E-mål");
+  await mileage.getByLabel("Antal mil *").fill("3,5");
+  await mileage.getByLabel("Kr/mil *").fill("25");
+  await mileage.locator("button[type=submit]").click();
+  await expect(mileage).toHaveCount(0);
+
+  await page.goto(`${BASE}/reports/`);
+  await page.getByRole("button", { name: "Reseräkning" }).click({ timeout: 30_000 });
+  const dialog = page.getByRole("dialog", { name: /^Reseräkning – / });
+  await expect(dialog.getByText(/bilres(a|or), [\d\s,]+ km, .* att erhålla/)).toBeVisible({ timeout: 30_000 });
+
+  const [download] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: "Ladda ner" }).click()]);
+  expect(download.suggestedFilename()).toMatch(/^reserakning_\d{4}-\d{2}\.csv$/);
+  const lines = (await readFile(await download.path(), "utf8")).replace(/^\uFEFF/, "").split("\r\n");
+  expect(lines[0]).toMatch(/^Period;\p{L}+ \d{4}$/u);
+  expect(lines[3]).toBe("Datum;Ärende;Från – Till;Antal km;Kr per km;Att erhålla");
+  expect(lines.some((l) => l.endsWith(";E2E-start – E2E-mål;35;2,5;87,50"))).toBe(true);
+  expect(lines.some((l) => l.startsWith("Summa;;;"))).toBe(true);
 });
 
 /** Kalenderdagen `n` dagar före i dag ("YYYY-MM-DD", svensk tid). */

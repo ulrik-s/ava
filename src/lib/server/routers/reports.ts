@@ -4,6 +4,7 @@ import { loadArReport } from "../reports/ar-report";
 import { loadBilledReport } from "../reports/billed-report";
 import { loadFirmOverview } from "../reports/firm-overview";
 import { loadLawyerReport } from "../reports/lawyer-report";
+import { loadTravelClaim } from "../reports/travel-claim";
 import { router, protectedProcedure } from "../trpc";
 
 /**
@@ -72,4 +73,12 @@ export const reportsRouter = router({
   arSummary: protectedProcedure
     .input(z.object({ from: z.string(), to: z.string(), userId: userIdSchema.optional() }))
     .query(({ ctx, input }) => loadArReport(ctx.repos, ctx.user.organizationId, input)),
+
+  /**
+   * Reseräkning (#2296): juristens bilresor i perioden, ur utläggen som bär
+   * resan (#2292). `null` när juristen inte finns i byrån, som `perLawyer`.
+   */
+  travelClaim: protectedProcedure
+    .input(lawyerPeriodInput)
+    .query(({ ctx, input }) => loadTravelClaim(ctx.repos, ctx.user.organizationId, input)),
 });

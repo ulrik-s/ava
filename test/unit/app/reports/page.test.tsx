@@ -62,6 +62,7 @@ function renderAsViewer(ui: React.ReactElement): ReturnType<typeof render> {
     // Kundfordringarna saknas (null): sektionen ritar bara rubriken.
     "reports.arSummary": () => null,
     "timeEntry.chart": () => ({ totalMinutes: 0, billableMinutes: 0, bars: [] }),
+    "reports.travelClaim": () => never(),
   });
   fake = link;
   const queryClient = seededQueryClient(link, (t, qc) => {
@@ -288,6 +289,23 @@ describe("ReportsPage", () => {
     const select = screen.getByRole<HTMLSelectElement>("combobox");
     fireEvent.change(select, { target: { value: "u2" } });
     expect(select.value).toBe("u2");
+  });
+
+  it("Reseräkning gäller vald jurist och är avstängd vid Alla (#2296)", async () => {
+    renderAsViewer(<ReportsPage />);
+    const button = screen.getByRole("button", { name: "Reseräkning" });
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    expect(screen.getByRole("dialog", { name: "Reseräkning – Anna" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stäng" }));
+    fireEvent.change(screen.getByRole<HTMLSelectElement>("combobox"), { target: { value: "ALLA" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reseräkning" })).toBeDisabled());
+  });
+
+  it("Reseräkning är avstängd innan rollen är känd (#2296)", () => {
+    currentUser = undefined;
+    renderAsViewer(<ReportsPage />);
+    expect(screen.getByRole("button", { name: "Reseräkning" })).toBeDisabled();
   });
 
   it("Exportera Excel-knapp är inaktiv tills rapport finns", () => {

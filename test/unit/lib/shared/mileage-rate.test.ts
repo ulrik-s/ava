@@ -6,6 +6,8 @@ import { describe, it, expect } from "vitest-compat";
 import {
   MILEAGE_RATE_ORE_PER_MIL_BY_VEHICLE,
   expenseTripSchema,
+  kmFromMil,
+  krPerKmFromKrPerMil,
   mileageAmountOre,
   mileageExpensePayload,
   mileageRateFromFormValue,
@@ -160,5 +162,19 @@ describe("expenseTripSchema (#2292)", () => {
     expect(expenseSchema.parse({ ...base, trip: null }).trip).toBeNull();
     expect(expenseSchema.parse(base).trip).toBeUndefined();
     expect(expenseSchema.safeParse({ ...base, trip: { ...trip, mil: 0 } }).success).toBe(false);
+  });
+});
+
+describe("km och kr per km för reseräkningen (#2296)", () => {
+  it("mil × 10 och kr/mil ÷ 10", () => {
+    expect(kmFromMil(3.5)).toBe(35);
+    expect(krPerKmFromKrPerMil(25)).toBe(2.5);
+    expect(krPerKmFromKrPerMil(18.5)).toBe(1.85);
+  });
+
+  it("avrundar till hundradelar, så att inga flyttalsfel syns", () => {
+    expect(kmFromMil(0.1 + 0.2)).toBe(3);
+    expect(kmFromMil(1.23456)).toBe(12.35);
+    expect(krPerKmFromKrPerMil(0.3)).toBe(0.03);
   });
 });
