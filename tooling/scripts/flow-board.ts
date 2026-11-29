@@ -40,6 +40,8 @@ export const HUMAN_APPROVED = "människa-godkänd";
 /** Vad en synk gjorde. */
 export interface SyncResult {
   added: number[]; approved: number[]; declined: number[]; reset: number[]; archived: number[]; vetoed: number[]; autoApproved: number[];
+  /** Svara → Godkänd: Ulrik följer agentens rekommendation (2026-11-29). */
+  followed: number[];
   /** Arbetsordrarnas kort (#1779) och de PR:er som fick Ulriks godkännande. */
   workOrders: { added: number[]; approved: number[]; declined: number[]; archived: number[]; prsApproved: number[] };
 }
@@ -57,6 +59,9 @@ const AUTO_COMMENT = `${BOARD_MARKER}\nGodkänd automatiskt: ${AUTO_APPROVE_MS /
   "Loop 1 bedömde den som en liten bekräftad bugg eller ett internt verktyg, inom ADR:erna och utan risk (pengar, inloggning, migration, klientdata). " +
   "Var det fel: ta bort `verifierad` innan loop 2 hunnit bryta ner den, eller stäng den.";
 const VETO_COMMENT = `${BOARD_MARKER}\nVeto på tavlan: godkänns inte automatiskt. Ulrik beslutar själv (Att besluta).`;
+/** Svara → Godkänd: Ulriks svar är agentens egen rekommendation i den senaste frågan. */
+const FOLLOW_COMMENT = `${BOARD_MARKER}\nGodkänd av Ulrik på tavlan: följ din rekommendation i den senaste frågan. ` +
+  "`blockerad` tas bort. Saknade frågan en rekommendation: ställ den igen med en, och sätt `blockerad`.";
 /*
  * Agentens förslag (#1872). Kommentaren skrivs medan `auto-godkänn` sitter kvar,
  * så att flödesvakten startar tillståndets agent (Ulriks token, regel 7).
@@ -97,6 +102,8 @@ function applyColumn(d: SyncDeps, item: BoardItem, labels: readonly string[], re
     }
   } else if (action.kind === "veto") {
     veto(d, item, labels, result);
+  } else if (action.kind === "follow") {
+    follow(d, item.number, result);
   } else if (action.kind === "set") {
     setColumn(d, item, action.column, result);
   }
@@ -117,6 +124,15 @@ function acceptProposal(d: SyncDeps, n: number, text: string): void {
   if (!d.enforce) return;
   d.intake.comment(n, text);
   d.intake.removeLabel(n, AUTO_LABEL);
+}
+
+/** Svara → Godkänd: kommentaren först (den startar tillståndets agent, flow/comments.ts), sedan bort med `blockerad`. */
+function follow(d: SyncDeps, n: number, result: SyncResult): void {
+  result.followed.push(n);
+  d.log(`#${n}: Godkänd från Svara → agentens rekommendation gäller`);
+  if (!d.enforce) return;
+  d.intake.comment(n, FOLLOW_COMMENT);
+  d.intake.removeLabel(n, "blockerad");
 }
 
 function veto(d: SyncDeps, item: BoardItem, labels: readonly string[], result: SyncResult): void {
@@ -164,6 +180,7 @@ const workOrdersOf = (d: SyncDeps, n: number): { workOrders?: WorkOrders } => {
 function labelsAfter(labels: readonly string[], action: ColumnAction, autoApproved: boolean): readonly string[] {
   const without = labels.filter((l) => l !== AUTO_LABEL);
   if (action.kind === "veto") return isProposal(labels) ? [...without, "blockerad"] : without;
+  if (action.kind === "follow") return labels.filter((l) => l !== "blockerad");
   if (action.kind !== "approve" && !autoApproved) return labels;
   return isProposal(labels) ? without : [...labels, "verifierad"];
 }
@@ -305,7 +322,7 @@ function syncWorkOrders(d: SyncDeps, code: CodeSide, cards: readonly BoardItem[]
 /** En synk: nya kort läggs till, Ulriks flyttar verkställs, resten följer etiketterna, stängda arkiveras. */
 export function syncBoard(d: SyncDeps): SyncResult {
   const result: SyncResult = {
-    added: [], approved: [], declined: [], reset: [], archived: [], vetoed: [], autoApproved: [],
+    added: [], approved: [], declined: [], reset: [], archived: [], vetoed: [], autoApproved: [], followed: [],
     workOrders: { added: [], approved: [], declined: [], archived: [], prsApproved: [] },
   };
   const all = d.board.items();

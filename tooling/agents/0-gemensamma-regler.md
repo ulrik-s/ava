@@ -86,7 +86,11 @@ att förslaget gäller. Flyttar han kortet till Svara blir saken `blockerad`:
 vänta på hans svar.
 
 `blockerad` använder du bara när du **saknar** förslag, eller när Ulrik måste
-göra något själv. Säg då exakt vad. I kodrepot (arbetsordrar och PR:er) finns
+göra något själv. Säg då exakt vad, och skriv din rekommendation om du har en:
+flyttar Ulrik ett blockerat intagskort från Svara till Godkänd skriver tavlan
+**Godkänd av Ulrik på tavlan: följ din rekommendation** och tar bort
+`blockerad`. Gör då det du rekommenderade i den senaste frågan. Saknade den en
+rekommendation: ställ frågan igen med en, och sätt `blockerad`. I kodrepot (arbetsordrar och PR:er) finns
 ingen `auto-godkänn`: där gäller `blockerad` som förut.
 
 **Att fråga:** skriv i intag-issuen (`Intag: ava-feedback#N`) enligt
