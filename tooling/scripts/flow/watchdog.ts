@@ -70,9 +70,13 @@ export function dueTimeouts(machine: Machine, items: readonly WatchItem[], now: 
   return out;
 }
 
-/** Tillståndsetiketter vars agent startas (dispatch) — de som kan knuffas. */
+/**
+ * Tillståndsetiketter vars agent startas (dispatch) — de som kan knuffas. Ett
+ * tillstånd som väntar på en annan sak (`waits`, dubbletten på originalet)
+ * knuffas inte: agenten har inget att göra förrän den andra är klar.
+ */
 export function nudgeLabels(machine: Machine): string[] {
-  return Object.values(machine.states).flatMap((s) => (s.label !== null && s.agent !== null && s.dispatch ? [s.label] : []));
+  return Object.values(machine.states).flatMap((s) => (s.label !== null && s.agent !== null && s.dispatch && !s.waits ? [s.label] : []));
 }
 
 /** En knuff: starta agenten för saken i tillståndet `label` igen. */
