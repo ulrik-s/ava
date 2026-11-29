@@ -121,12 +121,18 @@ const openDocumentFn = vi.fn(async () => "opened-blob" as const);
 const ORG_LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 let billingDialogMeta: unknown;
 let verdictOrganization: unknown;
+/** Beslutsdialogens körning och belopp (#2298). */
+let verdictProps: { billingRunId?: string | undefined; workValueOre?: number | undefined; awardedOre?: number | undefined } = {};
 vi.mock("@/lib/client/firma/open-document", () => ({ openDocument: openDocumentFn }));
 vi.mock("@/app/matters/[id]/_billing-dialog", () => ({
   BillingDialog: ({ type, meta }: { type: string; meta: unknown }) => { billingDialogMeta = meta; return <div data-testid="billing-dialog">{type}</div>; },
 }));
 vi.mock("@/app/matters/[id]/_verdict-dialog", () => ({
-  VerdictDialog: ({ organization }: { organization?: unknown }) => { verdictOrganization = organization; return <div data-testid="verdict-dialog" />; },
+  VerdictDialog: ({ organization, billingRunId, workValueOre, awardedOre }: { organization?: unknown; billingRunId?: string; workValueOre?: number; awardedOre?: number }) => {
+    verdictOrganization = organization;
+    verdictProps = { billingRunId, workValueOre, awardedOre };
+    return <div data-testid="verdict-dialog" />;
+  },
 }));
 // Modalen själv testas separat — här bara skillnaden stänga vs faktiskt generera (#1121).
 vi.mock("@/app/matters/[id]/_kostnadsrakning-modal", () => ({
@@ -150,6 +156,7 @@ const baseMatter: MatterContext = {
 beforeEach(() => {
   vi.clearAllMocks();
   createdRunId = null;
+  verdictProps = {};
   runsData = { runs: [] };
   runsLoading = false;
   documentListData = { documents: [] };
@@ -351,6 +358,82 @@ describe("BillingPanel — kostnadsräknings-kort (#828)", () => {
     await renderPanel(<BillingPanel matterId={asId<"MatterId">("m1")} matter={verdictMatter} />);
     fireEvent.click(screen.getByRole("button", { name: "Kostnadsräkning" }));
     await waitFor(() => expect(openDocumentFn).toHaveBeenCalled());
+  });
+});
+
+describe("BillingPanel — flera väntande kostnadsräkningar (#2298)", () => {
+  // Den nyare (kr-new) står först i svaret — korten ska ändå vara äldst först.
+  const kr = (id: string, ref: string, createdAt: string, extra: Partial<BillingRunRow> = {}): BillingRunRow => ({
+    id, type: "KOSTNADSRAKNING", status: "PENDING_VERDICT", kostnadsrakningStatus: "INSKICKAD", recipient: "DOMSTOL",
+    amountOre: 50_000, createdAt, reference: ref, ...extra,
+  });
+  const decided = { kostnadsrakningStatus: "BESLUTAD", awardedOre: 0 };
+  beforeEach(() => {
+    runsData = { runs: [kr("kr-new", "KR-2026-0002", "2026-04-01"), kr("kr-old", "KR-2026-0001", "2026-03-01")] };
+  });
+
+  const offentligt = { ...baseMatter, paymentMethod: "OFFENTLIGT_UPPDRAG" as const };
+  const rattshjalp = { ...baseMatter, paymentMethod: "RATTSHJALP" as const, radgivningBetaldAt: "2026-01-01" };
+  /** KR-korten i den ordning de visas. */
+  const cards = (): HTMLElement[] => screen.getAllByText("Kostnadsräkning", { selector: "strong" })
+    .map((e) => e.closest("div.rounded")).filter((e): e is HTMLElement => e instanceof HTMLElement);
+  /** Knappen `name` på kortet med referensen `ref`. */
+  const cardButton = (ref: string, name: string): HTMLElement => {
+    const card = cards().find((c) => c.textContent.includes(ref));
+    if (!card) throw new Error(`inget kort för ${ref}`);
+    return within(card).getByRole("button", { name });
+  };
+
+  it("ett kort per väntande kostnadsräkning, äldst först", async () => {
+    await renderPanel(<BillingPanel matterId={asId<"MatterId">("m1")} matter={offentligt} />);
+    expect(cards().map((c) => /KR-2026-000\d/.exec(c.textContent)?.[0])).toEqual(["KR-2026-0001", "KR-2026-0002"]);
+    expect(screen.getAllByRole("button", { name: "Registrera beslut" })).toHaveLength(2);
+  });
+
+  it("Registrera beslut sparar på kortets körning", async () => {
+    await renderPanel(<BillingPanel matterId={asId<"MatterId">("m1")} matter={offentligt} />);
+    fireEvent.click(cardButton("KR-2026-0002", "Registrera beslut"));
+    fireEvent.click(screen.getByRole("button", { name: "Spara beslut" }));
+    await waitFor(() => expect(inputs("billingRun.recordKostnadsrakningBeslut")).toEqual([{ billingRunId: "kr-new", awardedOre: 0 }]));
+  });
+
+  it("Överklaga prutning skickar kortets körning", async () => {
+    runsData = { runs: [kr("kr-new", "KR-2026-0002", "2026-04-01", decided), kr("kr-old", "KR-2026-0001", "2026-03-01", decided)] };
+    await renderPanel(<BillingPanel matterId={asId<"MatterId">("m1")} matter={offentligt} />);
+    fireEvent.click(cardButton("KR-2026-0001", "Överklaga prutning"));
+    await waitFor(() => expect(inputs("billingRun.appealKostnadsrakning")).toEqual([{ billingRunId: "kr-old" }]));
+  });
+
+  it("Ångra kostnadsräkning skickar kortets körning", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await renderPanel(<BillingPanel matterId={asId<"MatterId">("m1")} matter={offentligt} />);
+    fireEvent.click(cardButton("KR-2026-0002", "Ångra kostnadsräkning"));
+    await waitFor(() => expect(inputs("billingRun.voidKostnadsrakning")).toEqual([{ billingRunId: "kr-new" }]));
+    vi.restoreAllMocks();
+  });
+
+  it("Skapa faktura i offentligt uppdrag ger beslutsdialogen kortets körning och belopp", async () => {
+    runsData = { runs: [
+      kr("kr-new", "KR-2026-0002", "2026-04-01", { kostnadsrakningStatus: "BESLUTAD", amountOre: 80_000, awardedOre: 70_000 }),
+      kr("kr-old", "KR-2026-0001", "2026-03-01", { kostnadsrakningStatus: "BESLUTAD", amountOre: 50_000, awardedOre: 40_000 }),
+    ] };
+    await renderPanel(<BillingPanel matterId={asId<"MatterId">("m1")} matter={offentligt} />);
+    fireEvent.click(cardButton("KR-2026-0002", "Skapa faktura"));
+    expect(verdictProps).toEqual({ billingRunId: "kr-new", workValueOre: 80_000, awardedOre: 70_000 });
+  });
+
+  it("Skapa faktura i rättshjälp: förhandsvisningen gäller kortets körning", async () => {
+    runsData = { runs: [kr("kr-new", "KR-2026-0002", "2026-04-01", decided), kr("kr-old", "KR-2026-0001", "2026-03-01", decided)] };
+    await renderPanel(<BillingPanel matterId={asId<"MatterId">("m1")} matter={rattshjalp} />);
+    fireEvent.click(cardButton("KR-2026-0001", "Skapa faktura"));
+    await waitFor(() => expect(inputs("billingRun.coverageSplit")).toEqual([{ matterId: "m1", billingRunId: "kr-old" }]));
+  });
+
+  it("menyns Slutreglera (dom) skickar ingen körning", async () => {
+    await renderPanel(<BillingPanel matterId={asId<"MatterId">("m1")} matter={rattshjalp} />);
+    fireEvent.click(screen.getByRole("button", { name: "+ Skapa faktura" }));
+    fireEvent.click(screen.getByRole("button", { name: "Slutreglera (dom)" }));
+    await waitFor(() => expect(inputs("billingRun.coverageSplit")).toEqual([{ matterId: "m1" }]));
   });
 });
 
