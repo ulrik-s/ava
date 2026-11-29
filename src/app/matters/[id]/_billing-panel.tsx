@@ -9,11 +9,11 @@
  * "+ Skapa faktura"-knapp som öppnar rätt dialog beroende på matter:s
  * paymentMethod.
  *
- * En kostnadsräkning som väntar på dom avvecklas i TVÅ steg via KR-kortet
- * (`kostnadsrakning-flow.ts`): "Registrera beslut" (dömt belopp + ev. prutning)
- * → "Skapa faktura", som öppnar verdict-dialogen (offentligt uppdrag) eller
- * slutregleringen (rättshjälp). Servern läser prutningen ur beslutet; det finns
- * ingen ett-stegs-knapp som gör båda (#996).
+ * Varje kostnadsräkning som väntar på dom har ett eget KR-kort (`_kr-cards.tsx`,
+ * #2298) och avvecklas i TVÅ steg (`kostnadsrakning-flow.ts`): "Registrera beslut"
+ * (dömt belopp + ev. prutning) → "Skapa faktura", som öppnar verdict-dialogen
+ * (offentligt uppdrag) eller slutregleringen (rättshjälp) för kortets körning.
+ * Servern läser prutningen ur beslutet; det finns ingen ett-stegs-knapp (#996).
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -21,22 +21,21 @@ import { SECTION_FILL_CLASS, sectionHeaderClass } from "@/components/ui/section-
 import { invalidateBillingSideEffects, invalidateDocumentLists } from "@/lib/client/billing/invalidate-billing-side-effects";
 import { useBillingQueryUtils } from "@/lib/client/billing/use-billing-query-utils";
 import { useMatterInvariants } from "@/lib/client/diagnostics/use-matter-invariants";
-import { useMatterDocuments } from "@/lib/client/documents/use-matter-documents";
 import { fakturaOrgMeta, pickFakturaOrgMeta } from "@/lib/client/kostnadsrakning/faktura-org-meta";
 import type { FakturaDocInvoice } from "@/lib/client/kostnadsrakning/faktura-template";
 import { generateFakturaFromTemplate } from "@/lib/client/kostnadsrakning/generate-faktura-doc";
-import { useTRPC, useTRPCClient } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { availableActions, type BillingAction, type BillingActionType, type FlowMatter } from "@/lib/shared/billing/billing-flow";
-import { insurerPruningPending, krCanCreateInvoice } from "@/lib/shared/billing/billing-todo";
-import { availableKrActions, canVoidKostnadsrakning, isActiveKr, krStateOf, type KostnadsrakningState } from "@/lib/shared/billing/kostnadsrakning-flow";
+import { insurerPruningPending } from "@/lib/shared/billing/billing-todo";
 import { omitUndefined } from "@/lib/shared/omit-undefined";
 import { BILLING_RUN_RECIPIENT_LABELS } from "@/lib/shared/schemas/enums";
 import type { BillingRunId, MatterId } from "@/lib/shared/schemas/ids";
 import { BillingActions, useApplyBillingShortcut } from "./_billing-actions";
 import { BillingDialog, type BillingMeta } from "./_billing-dialog";
-import { krCardSuffix, openKrDoc, pickKrDoc, runDateOf, RunsList, svDate, type BillingRunRow, type KrDocInfo, type StandaloneInvoiceRow } from "./_billing-runs-list";
+import { runDateOf, RunsList, svDate, type BillingRunRow, type StandaloneInvoiceRow } from "./_billing-runs-list";
 import { BillingSummary } from "./_billing-summary";
 import { clientAddressOf, clientOf, KostnadsrakningEntry, type MatterContext } from "./_kostnadsrakning-entry";
+import { KostnadsrakningCards } from "./_kr-cards";
 import { RadgivningEntryWarning } from "./_radgivning-entry";
 import { RecordBeslutDialog } from "./_record-beslut-dialog";
 import { SettlementDialog } from "./_settlement-dialog";
@@ -68,79 +67,7 @@ function useStandaloneInvoices(matterId: MatterId, rows: BillingRunRow[]): Stand
   return standaloneInvoices(invoices?.items as StandaloneInvoiceRow[] | undefined, rows);
 }
 
-function useKrDocument(matterId: MatterId, run: BillingRunRow): KrDocInfo | null {
-  return pickKrDoc(useMatterDocuments(matterId) ?? [], run);
-}
-
-/** Etikett för KR:ns nästa beslut-knapp (tingsrätt först, sen hovrätt). */
-function beslutButtonLabel(state: KostnadsrakningState): string {
-  return state.status === "OVERKLAGAD" ? "Registrera hovrättens beslut" : "Registrera beslut";
-}
-
-interface KrCardProps {
-  matterId: MatterId; run: BillingRunRow;
-  onRegistreraBeslut: () => void; onOverklaga: () => void; onSkapaFaktura: () => void;
-  onAngra?: (() => void) | undefined;
-}
-
-/**
- * Kostnadsräknings-kort (#828) — KR:ns dokument och de tillåtna nästa-stegen (registrera beslut → skapa faktura /
- * överklaga → registrera hovrättens beslut). Ersätter den gamla dom-bannern.
- */
-function KostnadsrakningCard({ matterId, run, onRegistreraBeslut, onOverklaga, onSkapaFaktura, onAngra }: KrCardProps) {
-  const doc = useKrDocument(matterId, run);
-  const client = useTRPCClient();
-  const state = krStateOf(run);
-  return (
-    <div className="mx-2 my-2 rounded border border-amber-300 bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-      <div className="text-sm text-amber-900 space-y-1">
-        {/* Status, dömt belopp och övriga händelser står i ärendets Anteckningar
-            (#1221) — kortet bär bara dokumentet och nästa steg. */}
-        <div><strong>Kostnadsräkning</strong>{krCardSuffix(run)}</div>
-        {doc && (
-          <div className="text-xs text-amber-800">
-            Dokument:{" "}
-            <button type="button" onClick={() => void openKrDoc(doc, client)}
-              className="underline hover:text-amber-900 text-amber-900 cursor-pointer">{doc.fileName}</button>
-          </div>
-        )}
-      </div>
-      <KrCardButtons state={state} canInvoice={krCanCreateInvoice(run)} onRegistreraBeslut={onRegistreraBeslut} onOverklaga={onOverklaga} onSkapaFaktura={onSkapaFaktura} onAngra={onAngra} />
-    </div>
-  );
-}
-
-/** KR-kortets nästa-stegs-knappar — vilka som visas styrs av availableKrActions. */
-function KrCardButtons({ state, canInvoice, onRegistreraBeslut, onOverklaga, onSkapaFaktura, onAngra }: {
-  state: KostnadsrakningState;
-  /** `krCanCreateInvoice` — samma predikat som Att bevakas "Skapa faktura för kostnadsräkningen". */
-  canInvoice: boolean;
-  onRegistreraBeslut: () => void; onOverklaga: () => void; onSkapaFaktura: () => void;
-  /** Satt bara när kostnadsräkningen får ångras (före domstolens beslut, #1121). */
-  onAngra?: (() => void) | undefined;
-}) {
-  const acts = availableKrActions(state);
-  const canBeslut = acts.includes("REGISTRERA_BESLUT") || acts.includes("REGISTRERA_HOVRATT_BESLUT");
-  return (
-    <div className="flex gap-2 whitespace-nowrap">
-      {canBeslut && <button onClick={onRegistreraBeslut} className="text-xs px-3 py-1 bg-amber-600 text-white rounded hover:bg-amber-700">{beslutButtonLabel(state)}</button>}
-      {canInvoice && <button onClick={onSkapaFaktura} className="text-xs px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700">Skapa faktura</button>}
-      {acts.includes("OVERKLAGA") && <button onClick={onOverklaga} className="text-xs px-3 py-1 border border-amber-600 text-amber-800 rounded hover:bg-amber-100">Överklaga prutning</button>}
-      {onAngra && <button onClick={onAngra} className="text-xs px-3 py-1 border border-gray-400 text-gray-700 rounded hover:bg-gray-100">Ångra kostnadsräkning</button>}
-    </div>
-  );
-}
-
 type DialogState = "NONE" | "ACCONTO" | "FINAL";
-
-/** Ångra-åtgärden för KR-kortet — bara när den är tillåten, och efter bekräftelse. */
-function angraHandler(run: BillingRunRow, voidKr: (id: BillingRunId) => void): (() => void) | undefined {
-  if (!canVoidKostnadsrakning(run)) return undefined;
-  return () => {
-    const ok = confirm("Ångra kostnadsräkningen? Tidposter och utlägg låses upp så att du kan komplettera och skapa en ny. Det genererade kostnadsräkningsdokumentet tas bort ur ärendets dokument.");
-    if (ok) voidKr(run.id);
-  };
-}
 
 /** Serverns felmeddelande under panelen (t.ex. "kan inte ångras efter beslut"). */
 function MutationErrorLine({ error }: { error: { message: string } | null }) {
@@ -167,6 +94,9 @@ function useBillingMeta(matter: MatterContext): BillingMeta {
   };
 }
 
+/** Vilken körning slutregleringen gäller; `{}` = menyns val, utan körning. */
+type SettleState = { billingRunId?: BillingRunId } | null;
+
 /** KR:ns föreslagna + dömda belopp till verdict-dialogen (faller tillbaka på
  *  föreslaget när dömt ännu saknas) — utbrutet så BillingDialogs håller sig ≤8. */
 function verdictAmounts(pending: BillingRunRow | undefined): { workValueOre: number; awardedOre: number } {
@@ -175,8 +105,7 @@ function verdictAmounts(pending: BillingRunRow | undefined): { workValueOre: num
 }
 
 function BillingDialogs({ matterId, matter, rows, dialog, setDialog, verdictRunId, setVerdictRunId, onRefetch }: DialogsProps) {
-  const pending = rows.find(isActiveKr);
-  const amounts = verdictAmounts(pending);
+  const amounts = verdictAmounts(rows.find((r) => r.id === verdictRunId));
   const meta = useBillingMeta(matter);
   return (
     <>
@@ -205,15 +134,13 @@ export function BillingPanel({ matterId, matter, shortcutRequested, shortcutPref
   useMatterInvariants({ matterId, matterNumber: matter.matterNumber });
   const [dialog, setDialog] = useState<DialogState>("NONE");
   const [showKr, setShowKr] = useState(false);
-  const [showSettle, setShowSettle] = useState(false);
+  const [settle, setSettle] = useState<SettleState>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [verdictRunId, setVerdictRunId] = useState<BillingRunId | null>(null);
   const [beslutRunId, setBeslutRunId] = useState<BillingRunId | null>(null);
   const rows = (runs.data?.runs ?? []) as BillingRunRow[];
   // Visas i faktura-listan utöver billing-runs.
   const standalone = useStandaloneInvoices(matterId, rows);
-  // Aktiv kostnadsräkning (#828): KR vars livscykel inte är klar (≠ FAKTURERAD).
-  const activeKr = rows.find(isActiveKr);
   // Flödesmodellen (#816) styr menyn + dom-bannern: fasen härleds ur runs+matter
   // och avgör vilka actions som erbjuds och vad domsknappen öppnar.
   const flowMatter: FlowMatter = { paymentMethod: matter.paymentMethod ?? "PENDING", rattsskyddNekadAt: matter.rattsskyddNekadAt };
@@ -235,7 +162,7 @@ export function BillingPanel({ matterId, matter, shortcutRequested, shortcutPref
   // Routa action → dialog via descriptorns `dialog`-fält (panelen är "dum").
   const onPick = (a: BillingAction) => {
     if (a.dialog === "kostnadsrakning") setShowKr(true);
-    else if (a.dialog === "settlement") setShowSettle(true);
+    else if (a.dialog === "settlement") setSettle({});
     else setDialog(a.type as DialogState);
   };
   useApplyBillingShortcut({ requested: shortcutRequested, preferred: shortcutPreferred, runs, matter: flowMatter, rows, onPick,
@@ -252,11 +179,12 @@ export function BillingPanel({ matterId, matter, shortcutRequested, shortcutPref
       <SjalvriskAccontoHint matterId={matterId} paymentMethod={matter.paymentMethod} clientShareBips={matter.clientShareBips}
         actions={actions} onOpen={() => setDialog("ACCONTO")} />
       <InsurerPruningBanner matterId={matterId} matter={matter} rows={rows} onRecorded={refetch} />
-      {activeKr && <KostnadsrakningCard matterId={matterId} run={activeKr}
-        onRegistreraBeslut={() => setBeslutRunId(activeKr.id)}
-        onOverklaga={() => appeal.mutate({ billingRunId: activeKr.id })}
-        onSkapaFaktura={() => matter.paymentMethod === "RATTSHJALP" ? setShowSettle(true) : setVerdictRunId(activeKr.id)}
-        onAngra={angraHandler(activeKr, (id) => voidKr.mutate({ billingRunId: id }))} />}
+      <KostnadsrakningCards matterId={matterId} rows={rows} handlers={{
+        onRegistreraBeslut: setBeslutRunId,
+        onOverklaga: (id) => appeal.mutate({ billingRunId: id }),
+        onSkapaFaktura: (id) => matter.paymentMethod === "RATTSHJALP" ? setSettle({ billingRunId: id }) : setVerdictRunId(id),
+        onVoid: (id) => voidKr.mutate({ billingRunId: id }),
+      }} />
       <MutationErrorLine error={voidKr.error} />
       {beslutRunId && <RecordBeslutDialog billingRunId={beslutRunId} onClose={() => setBeslutRunId(null)} onDone={refetch} />}
       <RattshjalpRateSchedule matter={matter} rows={rows} />
@@ -271,9 +199,9 @@ export function BillingPanel({ matterId, matter, shortcutRequested, shortcutPref
         onClose={() => setShowKr(false)}
         onRecorded={refetch}
       />
-      {showSettle && matter.paymentMethod && (
-        <SettlementDialog matterId={matterId} paymentMethod={matter.paymentMethod}
-          onClose={() => { setShowSettle(false); refetch(); }} />
+      {settle && matter.paymentMethod && (
+        <SettlementDialog matterId={matterId} paymentMethod={matter.paymentMethod} billingRunId={settle.billingRunId}
+          onClose={() => { setSettle(null); refetch(); }} />
       )}
     </div>
   );

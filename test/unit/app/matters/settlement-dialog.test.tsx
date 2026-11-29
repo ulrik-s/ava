@@ -20,6 +20,8 @@ const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
 let matterData: unknown;
 let orgData: unknown;
 let splitData: Record<string, number> | null;
+/** Serverns besked för förhandsvisningen och bokningen; `null` = inget fel. */
+let serverError: string | null = null;
 type GenArgs = { recipient: string; meta: unknown; breakdown?: unknown };
 const generateFn = vi.fn(async (_args: GenArgs) => "generated" as const);
 
@@ -33,8 +35,8 @@ const RES = { payerInvoice: { id: "inv-p", amount: 100_000, settlementBreakdown:
 /** Svaren; ett ärende eller inställningar som saknas (`undefined`) ger ett fel → ingen data. */
 function handlers(): TrpcHandlers {
   return {
-    "billingRun.coverageSplit": () => splitData,
-    "billingRun.settleCoverage": () => RES,
+    "billingRun.coverageSplit": () => (serverError === null ? splitData : Promise.reject(new Error(serverError))),
+    "billingRun.settleCoverage": () => (serverError === null ? RES : Promise.reject(new Error(serverError))),
     ...(matterData === undefined ? {} : { "matter.getById": () => matterData }),
     ...(orgData === undefined ? {} : { "organization.getSettings": () => orgData }),
   };
@@ -45,11 +47,12 @@ async function settled(queryClient: QueryClient): Promise<void> {
   await waitFor(() => expect(queryClient.getQueryCache().getAll().every((q) => q.state.status !== "pending")).toBe(true));
 }
 
-async function renderDialog(paymentMethod: PaymentMethod, onClose: () => void = vi.fn()) {
+async function renderDialog(paymentMethod: PaymentMethod, onClose: () => void = vi.fn(), billingRunId?: string) {
   const fake = fakeTrpcLink(handlers());
   const queryClient = testQueryClient();
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
-  render(<TrpcTestProvider link={fake.link} queryClient={queryClient}><SettlementDialog matterId={asId<"MatterId">("m1")} paymentMethod={paymentMethod} onClose={onClose} /></TrpcTestProvider>);
+  render(<TrpcTestProvider link={fake.link} queryClient={queryClient}><SettlementDialog matterId={asId<"MatterId">("m1")} paymentMethod={paymentMethod} onClose={onClose}
+    billingRunId={billingRunId === undefined ? undefined : asId<"BillingRunId">(billingRunId)} /></TrpcTestProvider>);
   await settled(queryClient);
   return { fake, invalidate };
 }
@@ -65,6 +68,7 @@ beforeEach(() => {
   matterData = { matterNumber: "2026-0010", title: "Umgängestvist", contacts: [{ role: "KLIENT", contact: { name: "Cecilia Carlsson", address: "Provvägen 7, 234 56 Testby" } }] };
   orgData = { name: "Byrå AB", orgNumber: "556677-8899", logo: LOGO };
   splitData = null;
+  serverError = null;
 });
 
 describe("SettlementDialog — fakturadokumenten", () => {
@@ -125,5 +129,40 @@ describe("SettlementDialog — förhandsvisning (#1438)", () => {
     await renderDialog("RATTSSKYDD");
     expect(screen.queryByText("Byrån bär (prutning)")).toBeNull();
     expect(screen.getByText("Försäkringen betalar")).toBeTruthy();
+  });
+});
+
+describe("SettlementDialog — vald kostnadsräkning (#2298)", () => {
+  beforeEach(() => { splitData = SPLIT; });
+
+  const inputsTo = (fake: { calls: Array<{ path: string; input: unknown }> }, path: string): unknown[] =>
+    fake.calls.filter((c) => c.path === path).map((c) => c.input);
+
+  it("med billingRunId: förhandsvisningen och bokningen gäller den körningen", async () => {
+    const onClose = vi.fn();
+    const { fake } = await renderDialog("RATTSHJALP", onClose, "kr-2");
+    expect(inputsTo(fake, "billingRun.coverageSplit")).toEqual([{ matterId: "m1", billingRunId: "kr-2" }]);
+    await settle(onClose);
+    expect(inputsTo(fake, "billingRun.settleCoverage")).toEqual([{ matterId: "m1", payerRecipient: "DOMSTOL", billingRunId: "kr-2" }]);
+  });
+
+  it("rättsskydd med billingRunId: körningen följer med prutningen", async () => {
+    const { fake } = await renderDialog("RATTSSKYDD", vi.fn(), "kr-3");
+    expect(inputsTo(fake, "billingRun.coverageSplit")).toEqual([{ matterId: "m1", billingRunId: "kr-3" }]);
+  });
+
+  it("utan billingRunId: ingen körning skickas", async () => {
+    const onClose = vi.fn();
+    const { fake } = await renderDialog("RATTSHJALP", onClose);
+    await settle(onClose);
+    expect(inputsTo(fake, "billingRun.settleCoverage")).toEqual([{ matterId: "m1", payerRecipient: "DOMSTOL" }]);
+  });
+
+  it("serverns besked visas i stället för förhandsvisningen, och inget bokas", async () => {
+    serverError = "Flera kostnadsräkningar väntar på beslut.";
+    const { fake } = await renderDialog("RATTSHJALP");
+    expect(await screen.findByText("Flera kostnadsräkningar väntar på beslut.")).toBeTruthy();
+    expect(screen.queryByText("Klientens del")).toBeNull();
+    expect(inputsTo(fake, "billingRun.settleCoverage")).toEqual([]);
   });
 });

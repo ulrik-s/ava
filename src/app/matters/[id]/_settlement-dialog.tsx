@@ -27,7 +27,7 @@ import { arvodeInclVatOre } from "@/lib/shared/billing/invoice-calc";
 import type { SettlementView } from "@/lib/shared/billing/settlement-view";
 import { formatKr } from "@/lib/shared/kr-format";
 import type { PaymentMethod } from "@/lib/shared/schemas/enums";
-import type { MatterId } from "@/lib/shared/schemas/ids";
+import type { BillingRunId, MatterId } from "@/lib/shared/schemas/ids";
 
 interface SplitData {
   /** Klientens och betalarens del, netto och brutto — exakt som fakturorna (#1438). */
@@ -134,10 +134,12 @@ async function generateSettlementDocs(res: SettleResult, opts: {
   });
 }
 
-/** Härleder alla metod-beroende texter/argument (håller komponenten ≤8). */
-function settlementConfig(isRattshjalp: boolean, matterId: MatterId, ore: number | undefined) {
+/** Härleder alla metod-beroende texter/argument (håller komponenten ≤8). Kostnadsräkningen
+ *  (`billingRunId`, #2298) följer med i båda anropen, bara när den är vald. */
+function settlementConfig(isRattshjalp: boolean, matterId: MatterId, ore: number | undefined, billingRunId: BillingRunId | undefined) {
   // Rättshjälp: slutfakturan går till DOMSTOL (#856), inte rättshjälpsmyndigheten.
   const payerRecipient = isRattshjalp ? ("DOMSTOL" as const) : ("FORSAKRING" as const);
+  const run = billingRunId ? { billingRunId } : {};
   return {
     payerRecipient,
     fieldLabel: isRattshjalp ? "Dömt belopp (kr)" : "Försäkringens prutning (kr)",
@@ -145,15 +147,26 @@ function settlementConfig(isRattshjalp: boolean, matterId: MatterId, ore: number
     help: isRattshjalp
       ? "Ange beloppet domen beviljade. Byrån bär eventuell prutning; klientens självrisk räknas på det beviljade beloppet."
       : "Ange försäkringsbolagets prutning ur beskedet. Klienten tar mellanskillnaden (självrisk + prutning).",
-    splitArg: isRattshjalp ? { matterId, awardedOre: ore } : { matterId, insurerPrutningOre: ore },
-    settleArg: isRattshjalp ? { matterId, payerRecipient, awardedOre: ore } : { matterId, payerRecipient, insurerPrutningOre: ore },
+    splitArg: isRattshjalp ? { matterId, awardedOre: ore, ...run } : { matterId, insurerPrutningOre: ore, ...run },
+    settleArg: isRattshjalp ? { matterId, payerRecipient, awardedOre: ore, ...run } : { matterId, payerRecipient, insurerPrutningOre: ore, ...run },
   };
 }
 
-export function SettlementDialog({ matterId, paymentMethod, onClose }: { matterId: MatterId; paymentMethod: PaymentMethod; onClose: () => void }) {
+interface SettlementDialogProps {
+  matterId: MatterId; paymentMethod: PaymentMethod; onClose: () => void;
+  /** Kostnadsräkningen som slutregleras (kortets körning); utelämnad = servern väljer. */
+  billingRunId?: BillingRunId | undefined;
+}
+
+/** Serverns besked (förhandsvisning eller bokning) i dialogen. */
+function ErrorLine({ error }: { error: { message: string } | null }) {
+  return error ? <p className="text-sm text-red-700">{error.message}</p> : null;
+}
+
+export function SettlementDialog({ matterId, paymentMethod, onClose, billingRunId }: SettlementDialogProps) {
   const [kr, setKr] = useState<number | null>(null);
   const ore = kr != null ? Math.round(kr * 100) : undefined;
-  const cfg = settlementConfig(paymentMethod === "RATTSHJALP", matterId, ore);
+  const cfg = settlementConfig(paymentMethod === "RATTSHJALP", matterId, ore, billingRunId);
   const t = useTRPC();
   const queryClient = useQueryClient();
   const utils = useBillingQueryUtils();
@@ -184,7 +197,8 @@ export function SettlementDialog({ matterId, paymentMethod, onClose }: { matterI
             className="w-full rounded border border-gray-300 px-3 py-1.5 text-sm" />
         </Field>
         {split.data && <SplitPreview data={split.data} payerLabel={cfg.payerLabel} />}
-        {settle.error && <p className="text-sm text-red-700">{settle.error.message}</p>}
+        <ErrorLine error={split.error} />
+        <ErrorLine error={settle.error} />
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" onClick={onClose} className="px-3 py-1.5 text-sm border border-gray-300 rounded hover:bg-gray-50">Avbryt</button>
           <button type="submit" disabled={settle.isPending}
