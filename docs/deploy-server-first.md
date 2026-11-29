@@ -268,7 +268,8 @@ server 03:00  backup-export.sh ── db-dump + content-volymen → tar → age 
 server  *:15  backup-export.sh --hourly ── db-dump + dokument ändrade sedan nattens
                                    export → ava-<datum>-hourly.tar.age, samma katalog
 byrå    *:30  backup-pull.sh  ◄── hämtar nya, verifierar checksumma, provdekrypterar,
-                                   sparar 90 dagar, larmar om senaste > 48 h
+                                   sparar fulla 90 dagar och timexporter 72 h,
+                                   larmar om senaste fulla > 48 h eller timexport > 3 h
 ```
 
 **Timexporten (ADR 0039).** `ava-backup-hourly.timer` på hosten kör
@@ -289,7 +290,21 @@ mottagarfilen `AVA_BACKUP_RECIPIENT` (standard `/srv/backup-chroot/ava` och
   (`AVA_EXPORT_KEEP_HOURLY_H`), fulla exporter 14 dagar som förut. Den ena
   sortens gallring rör aldrig den andra sortens filer.
 - **Hämtaren** körs varje timme (launchd `StartInterval=3600`, eller cron
-  `30 * * * *`), så att timexporten kommer av servern samma timme.
+  `30 * * * *`), så att timexporten kommer av servern samma timme. Den
+  hämtar, kontrollerar checksumman och provdekrypterar en timexport precis
+  som en full export.
+- **Gallringen hos hämtaren** (lokalt och i spegeln) är per sort, som på
+  servern: timexporter efter `AVA_BACKUP_KEEP_HOURLY_H` timmar (standard 72),
+  fulla exporter efter `AVA_BACKUP_KEEP_DAYS` dagar (standard 90).
+  `AVA_BACKUP_KEEP_HOURLY_H` ska vara **större** än serverns
+  `AVA_EXPORT_KEEP_HOURLY_H` (48): då finns en timexport som gallrats hos
+  hämtaren inte längre på servern, och hämtas inte igen.
+- **Två ålderslarm** (exit 1 + macOS-notis): den nyaste *fulla* exporten får
+  vara högst `AVA_BACKUP_MAX_AGE_H` timmar (standard 48), och den nyaste
+  *timexporten* högst `AVA_BACKUP_MAX_AGE_HOURLY_H` timmar (standard 3).
+  Timlarmet kommer sist, så att hämtningen och övriga kontroller ändå är
+  gjorda. Det väljs bara bort uttryckligen, med
+  `AVA_BACKUP_MAX_AGE_HOURLY_H=none` (t.ex. en server utan timjobb).
 - **Hämtarens kopia av repot** uppdateras med `git pull` (t.ex. i samma
   jobb, före `backup-pull.sh`). `backup-verify.sh` klarar timexporter först
   i den version som har stödet, och en gammal kopia provåterställer bara
@@ -378,8 +393,9 @@ AVA_BACKUP_MIRROR=/Volumes/AVA-NAS/backup \
 - Katalogen måste **finnas**. En omonterad volym larmar i stället för att
   tyst bli en lokal katalog på samma disk.
 - Kopiorna kontrolleras mot sina checksummor vid varje körning, så en
-  sönderskriven spegel upptäcks. Gamla kopior gallras efter
-  `AVA_BACKUP_KEEP_DAYS`, som lokalt.
+  sönderskriven spegel upptäcks. Gamla kopior gallras per sort som lokalt:
+  fulla efter `AVA_BACKUP_KEEP_DAYS`, timexporter efter
+  `AVA_BACKUP_KEEP_HOURLY_H`.
 - Kopiorna är krypterade. En molnleverantör ser bara chiffer, men nyckeln får
   **aldrig** ligga i samma molnmapp.
 
