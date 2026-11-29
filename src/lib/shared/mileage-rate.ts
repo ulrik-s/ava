@@ -4,6 +4,7 @@
  * Lagringen ändras inte; omräkningen finns bara här.
  */
 
+import { z } from "zod";
 import type { VehicleType } from "./schemas/enums";
 
 /** Kilometer per mil. */
@@ -55,17 +56,27 @@ export function mileageRateFromFormValue(krPerMil: string): number | undefined {
   return krPerMil ? mileageRateFromKrPerMil(Number(krPerMil)) : undefined;
 }
 
+/**
+ * Resan ett utlägg ersätter (#2292), sparad på utlägget (`expenses.trip`).
+ * De fyra värdena sätts alltid tillsammans; `trip` null = utlägget är ingen resa.
+ */
+export const expenseTripSchema = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1),
+  /** Antal mil, får ha decimaler. */
+  mil: z.number().positive(),
+  /** Ersättning i kr per mil för just den här resan. */
+  krPerMil: z.number().positive(),
+});
+
+/** Resan ett utlägg ersätter (#2292). */
+export type ExpenseTrip = z.infer<typeof expenseTripSchema>;
+
 /** En resa som milersättning i ett ärende (#1529). */
-export interface MileageTrip {
+export type MileageTrip = ExpenseTrip & {
   /** Resans datum, `YYYY-MM-DD`. */
   date: string;
-  from: string;
-  to: string;
-  /** Antal mil, får ha decimaler. */
-  mil: number;
-  /** Ersättning i kr per mil för just den här resan. */
-  krPerMil: number;
-}
+};
 
 /** Utläggets fält för en milersättning, i den form `expense.create` tar emot dem. */
 export interface MileageExpensePayload {
@@ -77,6 +88,8 @@ export interface MileageExpensePayload {
   vatRate: 0;
   vatIncluded: false;
   passThrough: false;
+  /** Resan utlägget ersätter (#2292). */
+  trip: ExpenseTrip;
 }
 
 const SV_DECIMAL = new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 2 });
@@ -101,5 +114,6 @@ export function mileageExpensePayload(trip: MileageTrip): MileageExpensePayload 
     vatRate: 0,
     vatIncluded: false,
     passThrough: false,
+    trip: { from: trip.from, to: trip.to, mil: trip.mil, krPerMil: trip.krPerMil },
   };
 }

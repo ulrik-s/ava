@@ -79,6 +79,14 @@ describe("utläggen i procedur-kön (#1276)", () => {
     expect(res.rows).toEqual([{ entity: "expense", row: expect.objectContaining({ id, amount: 38_000 }) }]);
   });
 
+  it("en köad create med resa spelas upp och sparar resan (#2292)", async () => {
+    const id = uuidv7();
+    const trip = { from: "Kontoret", to: "Tingsrätten", mil: 3.5, krPerMil: 25 };
+    const res = await replayer.replay(call("expense.create", expenseInput(id, { trip }), [{ entity: "expense", id }]), ctx);
+    expect(res.status).toBe("accepted");
+    expect((await repos.expenses.getById(asId<"ExpenseId">(id)))?.trip).toEqual(trip);
+  });
+
   it("create i en annan byrås ärende → avvisas (NOT_FOUND), inget skapas", async () => {
     const id = uuidv7();
     const res = await replayer.replay(call("expense.create", expenseInput(id, { matterId: foreignMatter }), [{ entity: "expense", id }]), ctx);
