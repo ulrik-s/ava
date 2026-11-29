@@ -68,7 +68,7 @@ describe("valueKrRun", () => {
   it("matterPatch innehåller aldrig isTaxeArende, vilket val dialogen än gör (#1890)", () => {
     const huf = { hufStart: "2026-09-22T09:00:00.000Z", hufEnd: "2026-09-22T10:00:00.000Z" };
     for (const isTaxeArende of [true, false, undefined]) {
-      for (const matter of [TAXE, { ...TAXE, isTaxeArende: false }, { ...TAXE, paymentMethod: "RATTSHJALP" }]) {
+      for (const matter of [TAXE, { ...TAXE, isTaxeArende: false }, { ...TAXE, paymentMethod: "RATTSHJALP" }] satisfies KrRunMatter[]) {
         expect(valueKrRun(matter, NO_WORK, { ...huf, isTaxeArende }, NOW).matterPatch).not.toHaveProperty("isTaxeArende");
       }
     }
@@ -101,6 +101,22 @@ describe("valueKrRun", () => {
   it("exakt maxgränsen (3 tim 45 min) går — taxan gäller till och med den", () => {
     expect(valueKrRun({ ...TAXE, taxaHuvudforhandlingMin: 225 }, NO_WORK, {}, NOW).kind).toBe("taxa");
     expect(() => valueKrRun({ ...TAXE, taxaHuvudforhandlingMin: 226 }, NO_WORK, {}, NOW)).toThrow(/maxgräns/);
+  });
+});
+
+// Taxeärendet läses genom `isTaxeMatter` (#1973): dialogens val går före ärendets.
+describe("valueKrRun — vägen för ärendets flagga och dialogens val (#1973)", () => {
+  const choices = [true, false, undefined] as const;
+  const cases = [true, false].flatMap((flag) => choices.map((choice) => ({ flag, choice })));
+
+  it.each(cases)("offentligt uppdrag, ärendet $flag, dialogen $choice", ({ flag, choice }) => {
+    const v = valueKrRun({ ...TAXE, isTaxeArende: flag }, NO_WORK, { isTaxeArende: choice }, NOW);
+    expect(v.kind).toBe((choice ?? flag) ? "taxa" : "lopande");
+  });
+
+  it.each(cases)("rättshjälp, ärendet $flag, dialogen $choice → normvägen", ({ flag, choice }) => {
+    const v = valueKrRun({ ...TAXE, paymentMethod: "RATTSHJALP", isTaxeArende: flag }, NO_WORK, { isTaxeArende: choice }, NOW);
+    expect(v.kind).toBe("norm");
   });
 });
 
