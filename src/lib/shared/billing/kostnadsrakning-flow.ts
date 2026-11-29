@@ -142,7 +142,7 @@ export interface VoidableKostnadsrakning {
  */
 export function canVoidKostnadsrakning(run: VoidableKostnadsrakning): boolean {
   return run.status !== "VOIDED"
-    && krStateOf(run).status === "INSKICKAD"
+    && canKrAction(krStateOf(run), "REGISTRERA_BESLUT")
     && run.awardedOre == null
     && run.invoiceId == null;
 }

@@ -71,6 +71,35 @@ const RESTRICTED_UTC_DAY = [
 ];
 
 /**
+ * Statusmängder bor hos sin enum (#2005, ADR 0015): som `Record<Status, boolean>`
+ * + predikat i `src/lib/shared/billing/invoice-state-machine.ts` och
+ * `src/lib/shared/matter-status.ts`, inte som en `new Set` med statuslitteraler
+ * eller en `||`/`&&`-kedja av statusjämförelser utspridd i koden.
+ * Gränsen: selektorerna ser bara syntax, så "samma fält" uttrycks som "fältet
+ * heter `status` på båda sidor". Kedjor på andra fält som slutar på `Status`
+ * (t.ex. `kostnadsrakningStatus`) fångas inte.
+ */
+const UPPER = "/^[A-Z][A-Z0-9_]+$/";
+// Minst två strängliteraler i versaler direkt i arrayen. Nästlad :has med flit:
+// esquery (1.7) matchar inte :has(> A > B).
+const TWO_UPPER_LITERALS = `:has(> ArrayExpression:has(> Literal[value=${UPPER}] ~ Literal[value=${UPPER}]))`;
+const STATUS_SET =
+  `NewExpression[callee.name='Set']${TWO_UPPER_LITERALS}` +
+  `:matches([typeArguments.params.0.typeName.name=/Status$/], ` +
+  `VariableDeclarator[id.name=/STATUS/] > *, ` +
+  `VariableDeclarator[id.typeAnnotation.typeAnnotation.typeArguments.params.0.typeName.name=/Status$/] > *)`;
+const STATUS_SIDE = (side) =>
+  `:matches([${side}.left.name='status'], [${side}.left.property.name='status'])` +
+  `[${side}.operator=/^[!=]==$/][${side}.right.value=${UPPER}]`;
+const STATUS_CHAIN = `LogicalExpression:matches([operator='||'], [operator='&&'])${STATUS_SIDE("left")}${STATUS_SIDE("right")}`;
+const STATUS_SET_MESSAGE =
+  "Statusmängder bor hos sin enum som Record<Status, boolean> + predikat (src/lib/shared/billing/invoice-state-machine.ts, src/lib/shared/matter-status.ts), inte som new Set eller ||/&&-kedja av statusjämförelser (#2005, ADR 0015).";
+const RESTRICTED_STATUS_SETS = [
+  { selector: STATUS_SET, message: STATUS_SET_MESSAGE },
+  { selector: STATUS_CHAIN, message: STATUS_SET_MESSAGE },
+];
+
+/**
  * Datumformatering utan tidszon i kod som kör på servern (#1677): servern kör
  * i UTC, så `toLocaleDateString("sv-SE")` ger UTC-dygnet. Gäller server- och
  * delad kod; klientens visning kör i användarens (svenska) webbläsare.
@@ -237,7 +266,10 @@ const eslintConfig = defineConfig([
       "@typescript-eslint/no-unsafe-return": "error",
       "@typescript-eslint/no-unsafe-argument": "error",
       // Kalenderdagen är Stockholmsdagen (#1677) — se RESTRICTED_UTC_DAY ovan.
-      "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX_BASE, ...RESTRICTED_FEE_FORMULA, ...RESTRICTED_UTC_DAY],
+      // Statusmängder bor hos sin enum (#2005) — se RESTRICTED_STATUS_SETS ovan.
+      "no-restricted-syntax": [
+        "error", ...RESTRICTED_SYNTAX_BASE, ...RESTRICTED_FEE_FORMULA, ...RESTRICTED_UTC_DAY, ...RESTRICTED_STATUS_SETS,
+      ],
       // Byggflaggan är inte runtime-läget (#1914) — se RESTRICTED_DEMO_BUILD_FLAG ovan.
       "no-restricted-properties": ["error", ...RESTRICTED_DEMO_BUILD_FLAG],
     },
@@ -255,6 +287,7 @@ const eslintConfig = defineConfig([
     rules: {
       "no-restricted-syntax": [
         "error", ...RESTRICTED_SYNTAX_BASE, ...RESTRICTED_FEE_FORMULA, ...RESTRICTED_UTC_DAY, ...RESTRICTED_TZLESS_FORMAT,
+        ...RESTRICTED_STATUS_SETS,
       ],
     },
   },
@@ -262,7 +295,9 @@ const eslintConfig = defineConfig([
     // Arvodesformelns hem (#2174) — samma lista som ovan, utan formelförbudet.
     files: [FEE_FORMULA_HOME],
     rules: {
-      "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX_BASE, ...RESTRICTED_UTC_DAY, ...RESTRICTED_TZLESS_FORMAT],
+      "no-restricted-syntax": [
+        "error", ...RESTRICTED_SYNTAX_BASE, ...RESTRICTED_UTC_DAY, ...RESTRICTED_TZLESS_FORMAT, ...RESTRICTED_STATUS_SETS,
+      ],
     },
   },
   {

@@ -104,6 +104,14 @@ export function canTransition(from: InvoiceStatus, to: InvoiceStatus): boolean {
   return INVOICE_TRANSITIONS[from].includes(to);
 }
 
+/**
+ * Annulleras fakturan av övergången (#2005)? Till Annullerad från ett annat
+ * tillstånd. Annullerad → Annullerad är samma tillstånd, alltså ingen annullering.
+ */
+export function isCancellation(from: InvoiceStatus, to: InvoiceStatus): boolean {
+  return to === "CANCELLED" && from !== to;
+}
+
 /** Människoläsbart fel för en otillåten övergång (för router-/UI-meddelanden). */
 export function transitionErrorMessage(from: InvoiceStatus, to: InvoiceStatus): string {
   return `Ogiltig faktura-övergång: ${from} → ${to}. Tillåtna från ${from}: ` +

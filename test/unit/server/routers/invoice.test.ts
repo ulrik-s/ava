@@ -542,6 +542,41 @@ describe("invoice.writeOff", () => {
     mockPrisma.invoice.findFirst.mockResolvedValue(null);
     await expect(makeCaller().writeOff({ invoiceId: "nope" })).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
+
+  // Vakten läser isIssued (#2005): samma svar som förut för varje status.
+  it.each(["DRAFT", "CANCELLED"] as const)("%s avvisas av vakten med samma meddelande", async (status) => {
+    mockPrisma.invoice.findFirst.mockResolvedValue({ id: "inv-1", matterId: "matter-1", amount: 100_000, status });
+    await expect(makeCaller().writeOff({ invoiceId: "inv-1" })).rejects.toMatchObject({
+      code: "BAD_REQUEST", message: "Endast utställda fakturor kan skrivas av (ej DRAFT/CANCELLED).",
+    });
+    expect(mockPrisma.writeOff.create).not.toHaveBeenCalled();
+  });
+
+  it.each(["SENT", "INSTALLMENT_PLAN", "PAID", "BAD_DEBT"] as const)("%s passerar vakten", async (status) => {
+    mockPrisma.invoice.findFirst.mockResolvedValue({ id: "inv-1", matterId: "matter-1", amount: 100_000, status });
+    mockPrisma.payment.findMany.mockResolvedValue([]);
+    mockPrisma.invoice.findMany.mockResolvedValue([]);
+    mockPrisma.writeOff.findMany.mockResolvedValue([]);
+    mockPrisma.writeOff.create.mockResolvedValue({ id: "wo-1", invoiceId: "inv-1", amount: 100_000 });
+    mockPrisma.invoice.update.mockResolvedValue({ id: "inv-1", status: "BAD_DEBT" });
+
+    await makeCaller().writeOff({ invoiceId: "inv-1" });
+
+    expect(mockPrisma.writeOff.create).toHaveBeenCalled();
+  });
+
+  it("en faktura utan status avvisas inte av vakten", async () => {
+    mockPrisma.invoice.findFirst.mockResolvedValue({ id: "inv-1", matterId: "matter-1", amount: 100_000 });
+    mockPrisma.payment.findMany.mockResolvedValue([]);
+    mockPrisma.invoice.findMany.mockResolvedValue([]);
+    mockPrisma.writeOff.findMany.mockResolvedValue([]);
+    mockPrisma.writeOff.create.mockResolvedValue({ id: "wo-1", invoiceId: "inv-1", amount: 100_000 });
+    mockPrisma.invoice.update.mockResolvedValue({ id: "inv-1", status: "BAD_DEBT" });
+
+    await makeCaller().writeOff({ invoiceId: "inv-1" });
+
+    expect(mockPrisma.writeOff.create).toHaveBeenCalled();
+  });
 });
 
 // ─── setStatus ───────────────────────────────────────────────────
