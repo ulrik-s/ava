@@ -78,14 +78,21 @@ function movingText(flow: Flow, i: HealthItem): string {
   if (i.awaitingRelease) return "klar — väntar på nästa release";
   const states = currentStates(flow, i).join(", ");
   if (i.awaitingWork) return `${states} — arbetsordrarna byggs`;
+  if (stateOf(flow, i)?.waits) return `${states} — följer originalet`;
   return isBlocked(i) ? `${states} — väntar på ${i.blockedBy ?? 0} beroende(n)` : states;
+}
+
+/** Sakens (första) tillstånd i flödet, om den har ett. */
+function stateOf(flow: Flow, item: HealthItem): State | undefined {
+  const label = currentStates(flow, item)[0];
+  return Object.values(machineOf(flow, item)?.states ?? {}).find((s) => s.label === label);
 }
 
 /** Tillståndet som en agent ska driva vidare för just den här saken (inte en kö), annars undefined. */
 function agentState(flow: Flow, item: HealthItem): string | undefined {
-  const label = currentStates(flow, item)[0];
-  const state = Object.values(machineOf(flow, item)?.states ?? {}).find((s) => s.label === label);
-  return state?.agent && !state.queue && !waitsOnSomeoneElse(flow, item) ? label : undefined;
+  const state = stateOf(flow, item);
+  const watched = state?.agent && !state.queue && !state.waits && !waitsOnSomeoneElse(flow, item);
+  return watched ? state.label ?? undefined : undefined;
 }
 
 function stuckAlarm(flow: Flow, item: HealthItem, now: number): Alarm[] {

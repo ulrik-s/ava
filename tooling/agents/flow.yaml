@@ -126,6 +126,9 @@ machines:
         color: "cfd3d7"
         description: Samma sak som en äldre förfrågan; följer originalet
         agent: L2
+        # Väntar på originalet (loop 2 sätter levererad när det levererats); inget
+        # att larma om att den står still (statussidan 2026-11-29: #140 och #155).
+        waits: true
         transitions:
           - to: levererad
       uppdelad:
