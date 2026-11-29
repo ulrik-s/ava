@@ -46,6 +46,29 @@ Leta efter **avdrift** (regel 4b):
   `src/lib/shared`.
 - **Filer som växer** (i de största och i hotspots) mot att göra för mycket.
 - **Nya mönster eller beroenden** utan ADR, eller kod som går emot en ADR.
+- **Samma begrepp med flera sanningskällor:** ett standardvärde, en
+  nullbarhet eller en enum som står i Drizzle, i zod och som `??` i koden,
+  och kan glida isär.
+- **Statusmängder och predikat på flera ställen:** samma urval av statusar
+  eller samma villkor skrivet för hand på flera ställen i stället för i en
+  delad funktion.
+- **Dygn i olika tidszoner:** dygn som räknas i UTC på ett ställe och i
+  svensk tid på ett annat.
+- **Samma entitet via två vägar:** samma entitet skriven både via
+  procedurkön och via radkön.
+- **Samma slags sak med flera mönster:** t.ex. bakgrundsjobb, formulär eller
+  pengaformaterare som är byggda på olika sätt.
+- **Gränsscheman som inte delas:** scheman mellan klient och server som
+  skrivs på båda sidor i stället för att delas.
+- **Ersatta mekanismer utan post i solnedgångsregistret:** en ADR har ersatt
+  en mekanism, men den finns kvar och saknar post i
+  `tooling/config/sunset.json`. Du skriver inte i inkorgen (se ovan), så
+  skapa i stället ett vanligt issue i `ulrik-s/ava` **utan etiketter**, med
+  ADR:en, mekanismen och var den finns kvar (fil:rad). Klockan flyttar det
+  till inkorgen som `intern` + `förslag`, och loop 1 tar det därifrån. Det
+  räknas inte in i taket på tre refaktoriseringsförslag (avsnitt 4). Lägg
+  aldrig själv till poster i registret: en post läggs till eller flyttas
+  bara med Ulriks `människa-godkänd` (skyddad sökväg).
 - **Det som är friskt**: säg också vad som ser bra ut. En rapport med bara
   problem blir brus.
 
