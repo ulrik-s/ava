@@ -39,7 +39,8 @@ describe("DatasourceSection", () => {
     renderSection();
     await waitFor(() => expect(screen.getByText("Datakälla & inloggning")).toBeInTheDocument());
     expect(screen.getByTestId("firma-panel")).toBeInTheDocument();
-    expect(screen.getByText(/Inloggad som/)).toBeInTheDocument();
+    // Texten kommer först när user.current svarat (flakade på CI).
+    expect(await screen.findByText(/Inloggad som/)).toBeInTheDocument();
     expect(await screen.findByText("Anna")).toBeInTheDocument();
     expect(screen.getByTestId("sync-diagnostics")).toBeInTheDocument();
   });
