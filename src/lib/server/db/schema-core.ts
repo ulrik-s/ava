@@ -12,6 +12,7 @@ import type {
 } from "@/lib/shared/schemas/enums";
 import type { ContactId, MatterContactId, MatterId, OfficeId, OrganizationId, UserId } from "@/lib/shared/schemas/ids";
 import type { StandardAtgard } from "@/lib/shared/standard-atgard";
+import type { TravelPlace } from "@/lib/shared/travel-places";
 import { baseColumns, boolDefault, conflictHitsColumn, hourlyRatesColumn, orgScopedColumns } from "./columns";
 
 export const organizations = pgTable("organizations", {
@@ -51,6 +52,8 @@ export const organizations = pgTable("organizations", {
   hourlyRates: hourlyRatesColumn(),
   /** Byråns standardåtgärder (#956) — samma beskrivning + tidsåtgång för alla. */
   standardAtgarder: jsonb("standard_atgarder").notNull().default([]).$type<StandardAtgard[]>(),
+  /** Byråns reseplatser (#2293) — restid och mil t/r från kontoret, med sökord. */
+  travelPlaces: jsonb("travel_places").notNull().default([]).$type<TravelPlace[]>(),
 });
 
 export const offices = pgTable("offices", {

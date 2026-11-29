@@ -8,6 +8,7 @@ import { hourlyRatesSchema } from "@/lib/shared/schemas/hourly-rates";
 import { officeIdSchema, organizationIdSchema, asId } from "@/lib/shared/schemas/ids";
 import { orgThresholdSchema, paymentTermDaysSchema, type Office, type Organization } from "@/lib/shared/schemas/organization";
 import { standardAtgarderInputSchema } from "@/lib/shared/standard-atgard";
+import { travelPlacesInputSchema, travelPlacesOf } from "@/lib/shared/travel-places";
 import { assertSetupFieldsAllowed } from "../auth/setup-fields";
 import { updateOrgSettings } from "../organization/settings";
 import { newRowId } from "../queued-call";
@@ -78,6 +79,8 @@ function toOrgSettings(org: Organization) {
     hourlyRates: org.hourlyRates ?? {},
     /** Byråns standardåtgärder (#956) — samma beskrivning + tid för alla. */
     standardAtgarder: org.standardAtgarder ?? [],
+    /** Byråns reseplatser (#2293) — restid och mil t/r från kontoret. */
+    travelPlaces: travelPlacesOf(org),
   };
 }
 
@@ -128,6 +131,8 @@ export const organizationRouter = router({
         /** Byråns standardåtgärder (#956). HELA listan ersätts — admin redigerar
          *  den som en enhet, så en borttagen post försvinner. */
         standardAtgarder: standardAtgarderInputSchema.optional(),
+        /** Byråns reseplatser (#2293). HELA listan ersätts; bara admin. */
+        travelPlaces: travelPlacesInputSchema.optional(),
       })
     )
     .mutation(({ ctx, input }) => updateOrgSettings(ctx, omitUndefined(input))),

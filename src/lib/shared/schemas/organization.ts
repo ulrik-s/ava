@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ledgerAccountMapSchema } from "../accounting/account-map";
 import { orgImageSchema } from "../org-image";
 import { standardAtgardSchema } from "../standard-atgard";
+import { travelPlaceSchema } from "../travel-places";
 import { baseFields, dateLike } from "./common";
 import { hourlyRatesSchema } from "./hourly-rates";
 import { organizationIdSchema, officeIdSchema } from "./ids";
@@ -64,6 +65,9 @@ export const organizationSchema = z.object({
   /** Byråns standardåtgärder (#956) — åtgärder som förekommer i varje ärende med
    *  samma beskrivning och tidsåtgång för alla på byrån. Redigeras i org-inställningarna. */
   standardAtgarder: z.array(standardAtgardSchema).default([]),
+  /** Byråns reseplatser (#2293) — restid och mil t/r från kontoret, och sökorden
+   *  som känner igen platsen i en text. Redigeras av admin. */
+  travelPlaces: z.array(travelPlaceSchema).default([]),
 }).passthrough();
 
 export type Organization = z.infer<typeof organizationSchema>;
