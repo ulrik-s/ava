@@ -1,7 +1,8 @@
 /** EN värderingsregel för förslag, aconto och kostnadsräkning (rådgivnings-/0-kronorsbuggen). */
 import { describe, expect, it } from "vitest-compat";
-import { matterArvodeNet, matterEntryValueOre } from "@/lib/shared/billing/billing-work-value";
+import { matterArvodeNet, matterEntryValueOre, matterKrArvodeRows } from "@/lib/shared/billing/billing-work-value";
 import { timkostnadsnormFtaxForDate } from "@/lib/shared/billing/brottmalstaxa";
+import { paymentMethodSchema, type PaymentMethod } from "@/lib/shared/schemas/enums";
 
 const DATE = "2026-09-26";
 const NORM = timkostnadsnormFtaxForDate(DATE);
@@ -37,5 +38,36 @@ describe("matterEntryValueOre", () => {
   it("normen per post i domstolsersatta ärenden, eget á-pris annars", () => {
     expect(matterEntryValueOre({ paymentMethod: "RATTSHJALP" }, entry(60, 0), DATE)).toBe(NORM);
     expect(matterEntryValueOre({ paymentMethod: "PRIVAT" }, entry(60, 250_000), DATE)).toBe(250_000);
+  });
+});
+
+// Taxeärendet läses genom `isTaxeMatter` (#1973): samma belopp som de tidigare inline-villkoren.
+describe("värderingsregeln per betalningssätt och taxeflagga (#1973)", () => {
+  const OWN = { timeEntries: [entry(120, 250_000)] };
+  const OWN_RATES: ReadonlySet<PaymentMethod> = new Set(["PRIVAT", "MIX", "PENDING"]);
+  const METHODS: readonly PaymentMethod[] = paymentMethodSchema.options;
+  const usesOwn = (m: PaymentMethod, flag: boolean | null): boolean =>
+    OWN_RATES.has(m) || (m === "OFFENTLIGT_UPPDRAG" && flag === true);
+  const cases = METHODS.flatMap((m) => [true, false, null].map((flag) => ({ m, flag })));
+
+  it("alla sex betalningssätt finns med", () => {
+    expect(METHODS).toHaveLength(6);
+  });
+
+  it.each(cases)("$m med flaggan $flag", ({ m, flag }) => {
+    const expected = usesOwn(m, flag) ? 500_000 : 2 * NORM;
+    expect(matterArvodeNet({ paymentMethod: m, isTaxeArende: flag }, OWN, DATE)).toBe(expected);
+  });
+
+  it("rättshjälp och rättsskydd med taxeflaggan värderas på normen", () => {
+    expect(matterArvodeNet({ paymentMethod: "RATTSHJALP", isTaxeArende: true }, OWN, DATE)).toBe(2 * NORM);
+    expect(matterArvodeNet({ paymentMethod: "RATTSSKYDD", isTaxeArende: true }, OWN, DATE)).toBe(2 * NORM);
+  });
+
+  it("matterEntryValueOre och matterKrArvodeRows följer samma regel", () => {
+    expect(matterEntryValueOre({ paymentMethod: "OFFENTLIGT_UPPDRAG", isTaxeArende: true }, entry(60, 250_000), DATE)).toBe(250_000);
+    expect(matterEntryValueOre({ paymentMethod: "OFFENTLIGT_UPPDRAG", isTaxeArende: null }, entry(60, 250_000), DATE)).toBe(NORM);
+    expect(matterKrArvodeRows({ paymentMethod: "OFFENTLIGT_UPPDRAG", isTaxeArende: true }, OWN, DATE)).toEqual([500_000]);
+    expect(matterKrArvodeRows({ paymentMethod: "OFFENTLIGT_UPPDRAG", isTaxeArende: false }, OWN, DATE)).toEqual([2 * NORM]);
   });
 });

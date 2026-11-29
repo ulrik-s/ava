@@ -31,6 +31,7 @@
  */
 
 import type { VatBreakdownLine } from "../accounting/semantic-voucher";
+import { isTaxeMatter } from "../public-assignment";
 import type { PaymentMethod, TimeEntryKind } from "../schemas/enums";
 import type { ExpenseId, TimeEntryId } from "../schemas/ids";
 import { coverageEntryRateOre, coverageEntryValueOre, isPerDayKind, payableCoverageEntries, type CoverageEntryLike } from "./brottmalstaxa";
@@ -220,7 +221,7 @@ function isClientPaid(method: PaymentMethod): boolean {
 /** Värderas arbetet på posternas EGNA á-priser? Klientbetalda — och taxeärenden
  *  (offentligt uppdrag), där brottmålstaxan styr och posterna bara är underlag. */
 function usesOwnRates(m: ValuationMatter): boolean {
-  return isClientPaid(m.paymentMethod) || (m.paymentMethod === "OFFENTLIGT_UPPDRAG" && m.isTaxeArende === true);
+  return isClientPaid(m.paymentMethod) || isTaxeMatter(m);
 }
 
 /**

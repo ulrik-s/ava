@@ -16,7 +16,8 @@ import { TRPCError } from "@trpc/server";
 import { TAXA_MAX_MINUTES, type TaxaLevel } from "@/lib/shared/billing/brottmalstaxa";
 import { forhorFromTimeEntries } from "@/lib/shared/billing/forordnandetaxa";
 import { type ExpenseInput, kostnadsrakningClaimInclVat, type TimeEntryInput } from "@/lib/shared/billing/kostnadsrakning";
-import type { ForordnandeAvslut } from "@/lib/shared/schemas/enums";
+import { isTaxeMatter } from "@/lib/shared/public-assignment";
+import type { ForordnandeAvslut, PaymentMethod } from "@/lib/shared/schemas/enums";
 
 /** Det dialogen skickar med inskicket (allt valfritt: skript/demo saknar dialog). */
 export interface KrRunTaxaInput {
@@ -36,7 +37,8 @@ export interface KrRunTaxaInput {
 
 /** Ärendefälten värderingen läser. */
 export interface KrRunMatter {
-  paymentMethod?: string | null | undefined;
+  /** Som kolumnen (`matters.payment_method`). */
+  paymentMethod?: PaymentMethod | null | undefined;
   /** Aldrig null, som kolumnen (`NOT NULL DEFAULT false`). */
   isTaxeArende: boolean;
   taxaLevel?: number | null | undefined;
@@ -75,9 +77,9 @@ export type KrRunValuation =
 
 const precondition = (message: string): TRPCError => new TRPCError({ code: "PRECONDITION_FAILED", message });
 
-/** Taxeärende = offentligt uppdrag med taxan vald (dialogens val går före ärendets). */
+/** Taxeärende (`isTaxeMatter`, #1973), med dialogens val före ärendets. */
 function isTaxeClaim(matter: KrRunMatter, input: KrRunTaxaInput): boolean {
-  return matter.paymentMethod === "OFFENTLIGT_UPPDRAG" && (input.isTaxeArende ?? matter.isTaxeArende);
+  return isTaxeMatter({ paymentMethod: matter.paymentMethod, isTaxeArende: input.isTaxeArende ?? matter.isTaxeArende });
 }
 
 /**
