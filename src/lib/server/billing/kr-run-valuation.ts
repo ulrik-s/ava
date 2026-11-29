@@ -16,7 +16,7 @@ import { TRPCError } from "@trpc/server";
 import { TAXA_MAX_MINUTES, type TaxaLevel } from "@/lib/shared/billing/brottmalstaxa";
 import { forhorFromTimeEntries } from "@/lib/shared/billing/forordnandetaxa";
 import { type ExpenseInput, kostnadsrakningClaimInclVat, type TimeEntryInput } from "@/lib/shared/billing/kostnadsrakning";
-import { FORORDNANDE_AVSLUT_LABELS, type ForordnandeAvslut } from "@/lib/shared/schemas/enums";
+import type { ForordnandeAvslut } from "@/lib/shared/schemas/enums";
 
 /** Det dialogen skickar med inskicket (allt valfritt: skript/demo saknar dialog). */
 export interface KrRunTaxaInput {
@@ -37,9 +37,11 @@ export interface KrRunTaxaInput {
 /** Ärendefälten värderingen läser. */
 export interface KrRunMatter {
   paymentMethod?: string | null | undefined;
-  isTaxeArende?: boolean | null | undefined;
+  /** Aldrig null, som kolumnen (`NOT NULL DEFAULT false`). */
+  isTaxeArende: boolean;
   taxaLevel?: number | null | undefined;
-  taxaHasFTax?: boolean | null | undefined;
+  /** Aldrig null, som kolumnen (`NOT NULL DEFAULT true`, #1675). */
+  taxaHasFTax: boolean;
   taxaHuvudforhandlingMin?: number | null | undefined;
   taxaHufStart?: Date | string | null | undefined;
 }
@@ -75,7 +77,7 @@ const precondition = (message: string): TRPCError => new TRPCError({ code: "PREC
 
 /** Taxeärende = offentligt uppdrag med taxan vald (dialogens val går före ärendets). */
 function isTaxeClaim(matter: KrRunMatter, input: KrRunTaxaInput): boolean {
-  return matter.paymentMethod === "OFFENTLIGT_UPPDRAG" && (input.isTaxeArende ?? matter.isTaxeArende === true);
+  return matter.paymentMethod === "OFFENTLIGT_UPPDRAG" && (input.isTaxeArende ?? matter.isTaxeArende);
 }
 
 /**
@@ -130,7 +132,7 @@ export function valueKrRun(matter: KrRunMatter, work: KrRunWork, input: KrRunTax
     hufEnd: new Date(huf.start.getTime() + huf.minutes * 60_000),
     yrkandeDate: now,
     taxaLevel,
-    hasFTax: input.hasFTax ?? matter.taxaHasFTax ?? true,
+    hasFTax: input.hasFTax ?? matter.taxaHasFTax,
     isTaxeArende: true,
     timeEntries: [...work.timeEntries],
     expenses: [...work.expenses],
@@ -147,7 +149,7 @@ function lopandeValuation(matter: KrRunMatter, work: KrRunWork, input: KrRunTaxa
     hufStart: huf.start,
     hufEnd: huf.end,
     yrkandeDate: now,
-    hasFTax: input.hasFTax ?? matter.taxaHasFTax ?? true,
+    hasFTax: input.hasFTax ?? matter.taxaHasFTax,
     isTaxeArende: false,
     timeEntries: [...work.timeEntries],
     expenses: [...work.expenses],
@@ -170,7 +172,7 @@ function forordnandeValuation(
   const grossOre = kostnadsrakningClaimInclVat({
     forordnande: { forhor: forhorFromTimeEntries(work.timeEntries), avslut },
     yrkandeDate: now,
-    hasFTax: input.hasFTax ?? matter.taxaHasFTax ?? true,
+    hasFTax: input.hasFTax ?? matter.taxaHasFTax,
     isTaxeArende: true,
     timeEntries: [...work.timeEntries],
     expenses: [...work.expenses],
@@ -179,21 +181,9 @@ function forordnandeValuation(
 }
 
 /**
- * Körningens anteckning (#1857): i ett förordnandemål sparas avslutet där, så
- * att det syns i efterhand ("Förordnandetaxa – förundersökningen lades ned").
- * Sedan #2180 står avslutet också i kolumnen (`krRunForordnandeAvslut`); raden
- * här skrivs kvar tills ett senare contract-steg, och migration 0054 läser den.
- */
-export function krRunNotes(notes: string | null | undefined, input: KrRunTaxaInput): string | null | undefined {
-  if (!input.forordnande) return notes;
-  const avslut = `Förordnandetaxa – ${FORORDNANDE_AVSLUT_LABELS[input.forordnande.avslut].toLowerCase()}`;
-  return notes ? `${notes}\n${avslut}` : avslut;
-}
-
-/**
- * Körningens typade avslut (#2180): förordnandemålets avslut, som också står i
- * anteckningen (`krRunNotes`), så att det går att fråga på. Null utanför
- * förordnandetaxan.
+ * Körningens typade avslut (#2180): förordnandemålets avslut, i egen kolumn så
+ * att det går att fråga på. Sedan contract-steget (#2192) står det bara där.
+ * Null utanför förordnandetaxan.
  */
 export function krRunForordnandeAvslut(input: KrRunTaxaInput): ForordnandeAvslut | null {
   return input.forordnande?.avslut ?? null;

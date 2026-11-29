@@ -401,6 +401,7 @@ describe("MattersPage — Välj klient via sökdialog (#1128)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "OK" }));
     await settle();
     expect(callsTo(fake, "contacts.create")).toEqual([expect.objectContaining({ name: "Nya Klienten AB" })]);
+    expect(invalidatedPaths(invalidate)).toEqual(expect.arrayContaining(["contacts.list", "contacts.search"]));
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/Titel/), { target: { value: "Avtalstvist" } });

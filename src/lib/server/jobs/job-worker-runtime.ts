@@ -16,7 +16,6 @@ import {
   JOB_QUEUES,
   JOB_SCHEDULE_TZ,
   JOB_SCHEDULES,
-  RETIRED_JOB_QUEUES,
   type JobQueueName,
   type JobSchedule,
   createJobQueue,
@@ -70,16 +69,10 @@ export interface WorkBoss {
   work(name: string, handler: (jobs: Job[]) => Promise<void>): Promise<string>;
 }
 
-/** Köerna som ska ha en worker: varje kö, och varje gammal kö med efterträdarens handler (#1900). */
-function workerQueues(handlers: JobHandlers): Array<readonly [string, JobHandler | undefined]> {
-  const current = Object.values(JOB_QUEUES).map((name) => [name, handlers[name]] as const);
-  const retired = Object.entries(RETIRED_JOB_QUEUES).map(([old, next]) => [old, handlers[next]] as const);
-  return [...current, ...retired];
-}
-
-/** Registrera en `boss.work`-worker per kö som har en handler, också de gamla köerna. */
+/** Registrera en `boss.work`-worker per kö i `JOB_QUEUES` som har en handler. */
 export async function registerWorkers(boss: WorkBoss, handlers: JobHandlers): Promise<void> {
-  for (const [name, handler] of workerQueues(handlers)) {
+  for (const name of Object.values(JOB_QUEUES)) {
+    const handler = handlers[name];
     if (!handler) continue;
     await boss.work(name, async (jobs: Job[]) => {
       for (const job of jobs) await handler(job);

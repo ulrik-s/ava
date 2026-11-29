@@ -2,8 +2,8 @@
  * Job-worker-runtime (#504 Fas 2). PG-gated (`PG_TEST_URL`, CI:s Postgres-jobb):
  * `startJobRuntime` startar pg-boss + registrerar workers; ett skickat jobb
  * körs av rätt handler; `stop()` stänger gracefully; deklarerade scheman
- * registreras i svensk tid och borttagna försvinner (#1802); en gammal kö utan
- * policy behåller den och töms av efterträdarens handler (#1900). Hoppas lokalt utan PG.
+ * registreras i svensk tid och borttagna försvinner (#1802); de gamla köerna utan
+ * `-v2` skapas inte längre (#2191). Hoppas lokalt utan PG.
  */
 
 import postgres from "postgres";
@@ -65,25 +65,13 @@ describe("job-worker-runtime (PG_TEST_URL)", () => {
     }
   }, 60_000);
 
-  itPg("en gammal email-dispatch utan policy (som i prod) behåller standard och töms av e-posthandlern", async () => {
+  itPg("en ny runtime skapar inte de gamla köerna, bara efterträdarna med policy (#2191)", async () => {
     schema = `pgboss_test_${uuidv7().replace(/-/g, "")}`;
-    const old = createJobQueue({ connectionString: url ?? "", schema });
-    old.on("error", () => {});
-    await old.start();
-    await old.createQueue("email-dispatch", { retryLimit: 5, retryBackoff: true });
-    await old.send("email-dispatch", { to: "gammal@ex.se" });
-    await old.stop({ graceful: false });
-
-    const got: unknown[] = [];
-    const rt = await startJobRuntime({
-      connectionString: url ?? "",
-      schema,
-      handlers: { [JOB_QUEUES.emailDispatch]: (job) => { got.push(job.data); return Promise.resolve(); } },
-    });
+    const rt = await startJobRuntime({ connectionString: url ?? "", schema, handlers: {} });
     try {
-      expect((await rt.boss.getQueue("email-dispatch"))?.policy).toBe("standard");
-      for (let i = 0; i < 100 && got.length === 0; i++) await new Promise((r) => setTimeout(r, 100));
-      expect(got).toEqual([{ to: "gammal@ex.se" }]);
+      expect(await rt.boss.getQueue("email-dispatch")).toBeNull();
+      expect(await rt.boss.getQueue("classify-document")).toBeNull();
+      expect((await rt.boss.getQueue(JOB_QUEUES.emailDispatch))?.policy).toBe("exclusive");
     } finally {
       await rt.stop();
     }

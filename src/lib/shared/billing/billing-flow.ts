@@ -18,8 +18,10 @@
  *
  * Statemaskinen: `actionsByPhase[fas]` = de actions som är lagliga i fasen, och
  * varje action:s `toPhase` är kanten till nästa fas. Faserna härleds av
- * {@link currentPhase}; terminala faser (SLUTREGLERAD/NEKAD) har tomma action-
- * listor men finns som nycklar så flödet "äger" fasen.
+ * {@link currentPhase}; terminala faser (NEKAD och rättsskyddets SLUTREGLERAD)
+ * har tomma action-listor men finns som nycklar så flödet "äger" fasen. I
+ * rättshjälp och offentligt uppdrag kan en slutreglerad fas få en ny
+ * kostnadsräkning (#1892, ADR 0034).
  */
 
 import type { BillingRunRecipient, BillingRunStatus, BillingRunType, PaymentMethod } from "../schemas/enums";
@@ -51,6 +53,9 @@ export interface BillingFlow {
 }
 
 const aconto = (): BillingAction => ({ type: "ACCONTO", label: "Aconto till klient", toPhase: "ARBETE", recipient: "KLIENT", dialog: "billing" });
+/** Kostnadsräkning till domstol → väntar på dom. Också efter slutregleringen i
+ *  rättshjälp och offentligt uppdrag: ett ärende kan ha flera (#1892). */
+const kostnadsrakning = (): BillingAction => ({ type: "KOSTNADSRAKNING", label: "Kostnadsräkning till domstol", toPhase: "VANTAR_DOM", recipient: "DOMSTOL", dialog: "kostnadsrakning" });
 
 /** PRIVAT/MIX/PENDING: löpande räkning till klienten — à-conto under arbetets gång +
  *  slutfaktura. Ingen besluts-/domslivscykel (stannar i ARBETE). */
@@ -90,13 +95,13 @@ export const BILLING_FLOWS: Record<PaymentMethod, BillingFlow> = {
     actionsByPhase: {
       ARBETE: [
         aconto(),
-        { type: "KOSTNADSRAKNING", label: "Kostnadsräkning till domstol", toPhase: "VANTAR_DOM", recipient: "DOMSTOL", dialog: "kostnadsrakning" },
+        kostnadsrakning(),
         { type: "SETTLE", label: "Slutreglera (dom)", toPhase: "SLUTREGLERAD", recipient: "DOMSTOL", dialog: "settlement" },
       ],
       VANTAR_DOM: [
         { type: "SETTLE", label: "Slutreglera (dom)", toPhase: "SLUTREGLERAD", recipient: "DOMSTOL", dialog: "settlement" },
       ],
-      SLUTREGLERAD: [],
+      SLUTREGLERAD: [kostnadsrakning()],
     },
   },
   // Offentligt uppdrag: kostnadsräkning till domstol → dom (prutning) via verdict.
@@ -105,13 +110,13 @@ export const BILLING_FLOWS: Record<PaymentMethod, BillingFlow> = {
     initialPhase: "ARBETE",
     actionsByPhase: {
       ARBETE: [
-        { type: "KOSTNADSRAKNING", label: "Kostnadsräkning till domstol", toPhase: "VANTAR_DOM", recipient: "DOMSTOL", dialog: "kostnadsrakning" },
+        kostnadsrakning(),
         { type: "FINAL", label: "Faktura till klient (återbetalning)", toPhase: "ARBETE", recipient: "KLIENT", dialog: "billing" },
       ],
       VANTAR_DOM: [
         { type: "FINAL", label: "Faktura till klient (återbetalning)", toPhase: "VANTAR_DOM", recipient: "KLIENT", dialog: "billing" },
       ],
-      SLUTREGLERAD: [],
+      SLUTREGLERAD: [kostnadsrakning()],
     },
   },
 };
@@ -184,6 +189,25 @@ export function availableActions(matter: FlowMatter, runs: ReadonlyArray<FlowRun
  */
 export const BILLING_SHORTCUT_PARAM = "fakturera";
 
+/** Det genvägens parameter ber om: att fakturera, och ev. vilken faktura (#2260). */
+export interface BillingShortcutRequest {
+  requested: boolean;
+  /** `?fakturera=FINAL|ACCONTO` — öppna den dialogen direkt (en omgjord faktura). */
+  preferred?: BillingActionType | undefined;
+}
+
+/** Tolka genvägens värde: `1` = fakturera, `FINAL`/`ACCONTO` = just den fakturan. */
+export function parseBillingShortcut(value: string | null): BillingShortcutRequest {
+  if (value === "1") return { requested: true };
+  if (value === "ACCONTO" || value === "FINAL") return { requested: true, preferred: value };
+  return { requested: false };
+}
+
+/** Den önskade åtgärden, om fasen erbjuder den och den öppnar faktureringsdialogen. */
+function preferredAction(actions: readonly BillingAction[], preferred: BillingActionType | undefined): BillingAction | undefined {
+  return preferred === undefined ? undefined : actions.find((a) => a.type === preferred && a.dialog === "billing");
+}
+
 /**
  * Vad en "fakturera nu"-genväg öppnar i faktureringspanelen (#1853, ADR 0034):
  * en dialog direkt (`dialog`, samma väg som menyvalet), menyn + Skapa faktura
@@ -195,15 +219,17 @@ export type BillingShortcut =
   | { kind: "none" };
 
 /**
- * Avgör vad genvägen öppnar ur flödet: aconto till klient i rättshjälp och
+ * Avgör vad genvägen öppnar ur flödet: den önskade fakturan när fasen erbjuder
+ * den (en omgjord faktura, #2260), aconto till klient i rättshjälp och
  * rättsskydd när fasen tillåter det, annars menyn när fasen har åtgärder,
  * annars ingenting. Servern prövar fasen som förut, så genvägen kan aldrig
  * erbjuda något som menyn inte gör.
  */
-export function billingShortcut(matter: FlowMatter, runs: ReadonlyArray<FlowRun>): BillingShortcut {
+export function billingShortcut(matter: FlowMatter, runs: ReadonlyArray<FlowRun>, preferred?: BillingActionType): BillingShortcut {
   const actions = availableActions(matter, runs);
   const acconto = isCoverageMethod(matter.paymentMethod) ? actions.find((a) => a.type === "ACCONTO") : undefined;
-  if (acconto) return { kind: "dialog", action: acconto };
+  const direct = preferredAction(actions, preferred) ?? acconto;
+  if (direct) return { kind: "dialog", action: direct };
   return actions.length > 0 ? { kind: "menu" } : { kind: "none" };
 }
 

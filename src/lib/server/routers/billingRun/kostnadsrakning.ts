@@ -23,7 +23,7 @@ import {
 } from "@/lib/shared/schemas/ids";
 import { stockholmYear } from "@/lib/shared/stockholm-time";
 import { krCourtName } from "../../billing/kr-court";
-import { krRunForordnandeAvslut, krRunGrossOre, krRunNotes, krRunValuedMatter, valueKrRun } from "../../billing/kr-run-valuation";
+import { krRunForordnandeAvslut, krRunGrossOre, krRunValuedMatter, valueKrRun } from "../../billing/kr-run-valuation";
 import { logMatterNote } from "../../billing/matter-note";
 import { removeVoidedKrDocuments } from "../../billing/void-kr-documents";
 import { emit } from "../../events/emit";
@@ -32,7 +32,7 @@ import type { BillingRunDetailRow } from "../../repositories/billing-run-reposit
 import type { Repositories } from "../../repositories/repositories";
 import { orgProcedure } from "../../trpc";
 import {
-  applyKrTransition, assertFlowAction, fetchSelectedWork, fetchWorkByRun, freezeSelectedWork, freezeWork,
+  applyKrTransition, assertFlowAction, fetchSelectedWork, fetchWorkByRun, freezeSelectedWork,
   invoiceNumbering, linkFinalInvoice, type SelectedWork,
 } from "./shared";
 
@@ -100,8 +100,8 @@ export const kostnadsrakningProcedures = {
           reference: await tx.billingRuns.nextKrReference(ctx.orgId, stockholmYear(now)),
           proposedAmountOre: grossValue, amountOre: grossValue,
           invoiceId: null, deductedBillingRunIds: [],
-          // Avslutet i egen kolumn (#2180) och, tills vidare, i anteckningen (expand).
-          periodTo: now, notes: krRunNotes(input.notes, input), forordnandeAvslut: krRunForordnandeAvslut(input),
+          // Avslutet bara i egen kolumn (#2180, contract #2192); anteckningen är juristens.
+          periodTo: now, notes: input.notes, forordnandeAvslut: krRunForordnandeAvslut(input),
         });
         // Kostnadsräkningen ÄR inskicket — frys arbetet direkt (#806) så det
         // lämnar "Upparbetat ofakturerat". Dom/slutreglering läser raderna via
@@ -209,7 +209,8 @@ export const kostnadsrakningProcedures = {
           prutningExpenseId = prutning.id;
         }
         // Posterna frystes redan vid kostnadsräkningens inskick (#806) → läs dem
-        // via körningen. PRUTNING (nyss skapad) länkas separat nedan.
+        // via körningen. PRUTNING (nyss skapad) länkas separat nedan. Inget mer
+        // fryses: senare tid väntar på nästa kostnadsräkning (#1892).
         const work = await fetchWorkByRun(tx, run.id);
         const invoiceDate = callTime(ctx);
         const invoice = await tx.invoices.create({
@@ -227,7 +228,6 @@ export const kostnadsrakningProcedures = {
           status: "SENT", invoiceId: invoice.id, amountOre: finalAmount,
           kostnadsrakningStatus: next.status, beslutSlutgiltigt: next.slutgiltigt,
         });
-        await freezeWork(tx, run.matterId, run.id, invoiceDate);
         // Länka poster + PRUTNING-utlägget → kostnadsräknings-vyn visar uppdelning
         // och totalen (arvode + utlägg − prutning) reconciler mot beloppet (#732).
         await linkFinalInvoice(tx, invoice.id, work, [], ctx);
