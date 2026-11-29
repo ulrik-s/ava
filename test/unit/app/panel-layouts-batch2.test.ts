@@ -14,7 +14,7 @@ function record(layout: DefaultLayout, screen: "laptop" | "large") {
 }
 
 const CASES: Array<[string, DefaultLayout, string[]]> = [
-  ["inställningar", settingsLayout, ["atgarder", "backup", "datasource", "devices", "external", "ledger", "matter-types", "offices", "org", "tags", "views", "watchlist"]],
+  ["inställningar", settingsLayout, ["atgarder", "backup", "datasource", "devices", "external", "ledger", "matter-types", "offices", "org", "resor", "tags", "views", "watchlist"]],
   ["rapporter", reportsLayout, ["ar", "chart", "matters", "summary", "unbilled", "weekly"]],
   ["jobbkö", jobsLayout, ["active", "history"]],
   ["profil", profileLayout, ["basics", "integrations"]],
@@ -35,5 +35,12 @@ describe("standardlayouter, batch 2", () => {
   it.each(["laptop", "large"] as const)("inställningar (%s): Frister står direkt efter Standardåtgärder (#1912)", (screen) => {
     const ids = record(settingsLayout, screen).map((c) => c.id);
     expect(ids.indexOf("watchlist")).toBe(ids.indexOf("atgarder") + 1);
+  });
+
+  it.each(["laptop", "large"] as const)("inställningar (%s): Resor står i samma grupp som Standardåtgärder (#2294)", (screen) => {
+    const calls = record(settingsLayout, screen);
+    const ids = calls.map((c) => c.id);
+    expect(ids.indexOf("resor")).toBe(ids.indexOf("watchlist") + 1);
+    expect(calls.find((c) => c.id === "resor")?.opts).toEqual(calls.find((c) => c.id === "watchlist")?.opts);
   });
 });

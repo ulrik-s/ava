@@ -295,6 +295,12 @@ export function buildSeed(opts: BuildSeedOpts = {}): SeedDataset {
           paymentMethods: [], billable: true, active: true,
         },
       ],
+      // Byråns reseplatser (#2294), så att Inställningar → Resor inte står tom.
+      // Påhittade, allmänna platser; restid och mil tur och retur från kontoret.
+      travelPlaces: [
+        { id: "resa-tingsratten", name: "Tingsrätten", keywords: ["tingsrätt"], minutes: 90, mil: 4, text: null },
+        { id: "resa-haktet", name: "Häktet", keywords: ["häkte"], minutes: 60, mil: 3, text: "Besök hos klienten på häktet" },
+      ],
       // Etiketterna dokument kan taggas med (Inställningar → Dokument-etiketter).
       documentKinds: [...DOCUMENT_KINDS],
       // Ärendetyperna (#1656): de som demons ärenden redan har, så att valet

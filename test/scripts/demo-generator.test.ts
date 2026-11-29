@@ -75,6 +75,16 @@ describe("demo-generator — populate (org/users/contacts via tRPC)", () => {
     expect(new Date(m.createdAt).getTime()).toBe(now.getTime()); // historiskt datum bevarat
   });
 
+  it("byråns reseplatser i seeden sparas på byrån (#2294)", async () => {
+    const place = { id: "resa-test", name: "Tingsrätten", keywords: ["tingsrätt"], minutes: 90, mil: 4, text: null };
+    const seed: SeedDataset = { ...tinySeed, organizations: tinySeed.organizations.map((o) => ({ ...o, travelPlaces: [place] })) };
+    const target = createGitTarget({ principal: ADMIN, writeBack: async () => {} });
+    await populate(target.caller, seed);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const settings = await (target.caller as any).organization.getSettings();
+    expect(settings.travelPlaces).toEqual([place]);
+  });
+
   it("läsbar via samma caller (org-scopad list ser kontakten)", async () => {
     const target = createGitTarget({ principal: ADMIN, writeBack: async () => {} });
     await populate(target.caller, tinySeed);
