@@ -5,6 +5,7 @@
 import { describe, it, expect } from "vitest-compat";
 import {
   MILEAGE_RATE_ORE_PER_MIL_BY_VEHICLE,
+  expenseTripSchema,
   mileageAmountOre,
   mileageExpensePayload,
   mileageRateFromFormValue,
@@ -14,6 +15,7 @@ import {
   mileageRateToFormValue,
   standardMileageKrPerMil,
 } from "@/lib/shared/mileage-rate";
+import { expenseSchema } from "@/lib/shared/schemas/billing";
 import { VEHICLE_TYPE_LABELS, vehicleTypeSchema } from "@/lib/shared/schemas/enums";
 import { userSchema } from "@/lib/shared/schemas/user";
 
@@ -118,6 +120,7 @@ describe("mileageExpensePayload (#1529)", () => {
       vatRate: 0,
       vatIncluded: false,
       passThrough: false,
+      trip: { from: "A", to: "B", mil: 3.5, krPerMil: 25 },
     });
   });
 
@@ -129,5 +132,33 @@ describe("mileageExpensePayload (#1529)", () => {
 
   it("mileageAmountOre räknar mil × kr/mil i öre", () => {
     expect(mileageAmountOre(2, 18.5)).toBe(3700);
+  });
+});
+
+describe("expenseTripSchema (#2292)", () => {
+  const trip = { from: "Kontoret", to: "Tingsrätten", mil: 2.5, krPerMil: 25 };
+
+  it("godtar en resa med från, till, mil och kr/mil", () => {
+    expect(expenseTripSchema.parse(trip)).toEqual(trip);
+  });
+
+  it.each([
+    ["tom från", { from: "" }],
+    ["tom till", { to: "" }],
+    ["noll mil", { mil: 0 }],
+    ["negativa mil", { mil: -1 }],
+    ["noll kr/mil", { krPerMil: 0 }],
+    ["oändliga mil", { mil: Number.POSITIVE_INFINITY }],
+  ])("avvisar %s", (_label, change) => {
+    expect(expenseTripSchema.safeParse({ ...trip, ...change }).success).toBe(false);
+  });
+
+  it("expenseSchema tar en resa, null eller ingen alls", () => {
+    const at = new Date("2026-01-01");
+    const base = { id: "e1", userId: "u1", matterId: "m1", date: at, amount: 100, description: "X", createdAt: at, updatedAt: at };
+    expect(expenseSchema.parse({ ...base, trip }).trip).toEqual(trip);
+    expect(expenseSchema.parse({ ...base, trip: null }).trip).toBeNull();
+    expect(expenseSchema.parse(base).trip).toBeUndefined();
+    expect(expenseSchema.safeParse({ ...base, trip: { ...trip, mil: 0 } }).success).toBe(false);
   });
 });

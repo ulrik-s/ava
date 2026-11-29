@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { expenseTripSchema } from "@/lib/shared/mileage-rate";
 import { omitUndefined } from "@/lib/shared/omit-undefined";
 import type { Expense } from "@/lib/shared/schemas/billing";
 import {
@@ -64,6 +65,8 @@ export const expenseRouter = router({
         vatIncluded: z.boolean().default(false),
         /** Äkta utlägg — faktura ställd till klienten → utan moms (#975). */
         passThrough: z.boolean().default(false),
+        /** Resan utlägget ersätter (#2292) — valfri, så äldre köposter gäller. */
+        trip: expenseTripSchema.optional(),
         /** Klientens id (köade anrop) — annars skapar storen ett. */
         id: expenseIdSchema.optional(),
         // Setup-fält (demo-generator/fixtures, ADR 0003) — bara ADMIN, aldrig
@@ -93,6 +96,7 @@ export const expenseRouter = router({
         vatRate: input.vatRate,
         vatIncluded: input.vatIncluded,
         passThrough: input.passThrough,
+        trip: input.trip ?? null,
         invoiceId: input.invoiceId ?? null,
         ...(input.createdAt ? { createdAt: new Date(input.createdAt) } : {}),
       }) satisfies Partial<Expense>);

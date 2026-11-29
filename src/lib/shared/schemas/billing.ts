@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { kostnadsrakningStatusSchema } from "../billing/kostnadsrakning-flow";
+import { expenseTripSchema } from "../mileage-rate";
 import { baseFields, orgScopedFields, dateLike, optionalDateLike } from "./common";
 import {
   amountRoundingSchema,
@@ -105,13 +106,13 @@ export const expenseSchema = z.object({
    * Äkta utlägg är undantaget och kräver att någon aktivt intygar det.
    */
   passThrough: z.boolean().default(false),
-  /** Skiljer vanligt utlägg (EXPENSE) från PRUTNING (domstols-justering).
-   *  PRUTNING har negativt amount, vatRate=0, vatIncluded=false. Default
-   *  EXPENSE för bakåtkompatibilitet med befintliga rader. */
+  /** Vanligt utlägg (EXPENSE) eller PRUTNING (domstols-justering: negativt amount, vatRate=0,
+   *  vatIncluded=false). Default EXPENSE för bakåtkompatibilitet med befintliga rader. */
   kind: expenseKindSchema.default("EXPENSE"),
   /** Samma frozen-mekanism som timeEntry. */
   frozenAt: optionalDateLike,
   frozenByBillingRunId: billingRunIdSchema.nullish(),
+  trip: expenseTripSchema.nullish(),
 }).passthrough();
 
 export type Expense = z.infer<typeof expenseSchema>;

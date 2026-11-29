@@ -84,6 +84,7 @@ describe("Milersättning i ExpenseSection", () => {
       matterId: "m1", date: "2026-03-15", amount: 8750,
       description: "Milersättning A – B, 3,5 mil à 25 kr",
       billable: true, vatRate: 0, vatIncluded: false, passThrough: false,
+      trip: { from: "A", to: "B", mil: 3.5, krPerMil: 25 },
     }]));
   });
 
@@ -93,7 +94,9 @@ describe("Milersättning i ExpenseSection", () => {
     fireEvent.change(screen.getByLabelText("Kr/mil *"), { target: { value: "18,5" } });
     fireEvent.click(screen.getByText("Spara"));
     await waitFor(() => expect(created()).toEqual([
-      expect.objectContaining({ amount: 3700, description: "Milersättning A – B, 2 mil à 18,5 kr" }),
+      expect.objectContaining({
+        amount: 3700, description: "Milersättning A – B, 2 mil à 18,5 kr", trip: { from: "A", to: "B", mil: 2, krPerMil: 18.5 },
+      }),
     ]));
   });
 

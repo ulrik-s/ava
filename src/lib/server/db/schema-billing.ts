@@ -7,6 +7,7 @@
 import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import type { KostnadsrakningStatus } from "@/lib/shared/billing/kostnadsrakning-flow";
 import type { SettlementView } from "@/lib/shared/billing/settlement-view";
+import type { ExpenseTrip } from "@/lib/shared/mileage-rate";
 import type { DispatchChannel, DispatchStatus, ExpectedReceivableStatus } from "@/lib/shared/schemas/billing";
 import type {
   AmountRounding, BillingRunRecipient, BillingRunStatus, BillingRunType, ExpenseKind, ForordnandeAvslut, InvoiceStatus,
@@ -63,6 +64,8 @@ export const expenses = pgTable("expenses", {
   kind: text("kind").notNull().default("EXPENSE").$type<ExpenseKind>(),
   frozenAt: timestamp("frozen_at", { withTimezone: true }),
   frozenByBillingRunId: uuid("frozen_by_billing_run_id").$type<BillingRunId>(),
+  /** Resan utlägget ersätter (#2292); null = ingen resa. */
+  trip: jsonb("trip").$type<ExpenseTrip>(),
 }, (t) => [index("expenses_matter_idx").on(t.matterId)]);
 
 export const invoices = pgTable("invoices", {

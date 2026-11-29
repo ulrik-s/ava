@@ -12,6 +12,9 @@ import { asId } from "@/lib/shared/schemas/ids";
 import { uuidv7 } from "@/lib/shared/uuid";
 import { createTestDb, type TestDbHandle } from "../db/pg-test-db";
 
+/** Resan ett utlägg ersätter (#2292), påhittade orter. */
+const TRIP = { from: "Kontoret", to: "Tingsrätten", mil: 2.5, krPerMil: 25 };
+
 describe("ExpenseRepository — in-memory", () => {
   it("listUnbilled + flagBilled kopplar till faktura", async () => {
     const matterId = uuidv7();
@@ -143,7 +146,7 @@ describe("ExpenseRepository — frysning + perLawyer-period (in-memory)", () => 
       matterContacts: [{ id: uuidv7(), matterId: mId, contactId: cKli, role: "KLIENT" }],
       expenses: [
         { id: eLate, userId: uId, matterId: mId, amount: 200, date: new Date("2026-06-10"), description: "sen", frozenByBillingRunId: null },
-        { id: eEarly, userId: uId, matterId: mId, amount: 100, date: new Date("2026-06-01"), description: "tidig", frozenByBillingRunId: null },
+        { id: eEarly, userId: uId, matterId: mId, amount: 100, date: new Date("2026-06-01"), description: "tidig", frozenByBillingRunId: null, trip: TRIP },
         { id: eFrozen, userId: uId, matterId: mId, amount: 300, date: new Date("2026-06-05"), description: "fryst", frozenByBillingRunId: uuidv7() },
         { id: eOutside, userId: uId, matterId: mId, amount: 400, date: new Date("2026-05-01"), description: "utanför period", frozenByBillingRunId: null },
       ],
@@ -162,6 +165,7 @@ describe("ExpenseRepository — frysning + perLawyer-period (in-memory)", () => 
     const rows = await repo.listForLawyerInPeriod(asId<"OrganizationId">("org-1"), asId<"UserId">(uId), new Date("2026-06-01"), new Date("2026-06-30"));
     expect(rows.map((e) => e.id)).toEqual([eEarly, eFrozen, eLate]); // eOutside (maj) exkluderas
     expect(rows[0]!.matter?.contacts[0]?.contact.name).toBe("Klient AB");
+    expect(rows.map((e) => e.trip ?? null)).toEqual([TRIP, null, null]); // resan följer med (#2292)
   });
 });
 
@@ -202,7 +206,7 @@ describe("ExpenseRepository — frysning + perLawyer-period (Drizzle/pglite)", (
     await db.insert(contacts).values(v({ id: cKli, organizationId: org, name: "Klient AB", contactType: "COMPANY" }));
     await db.insert(matterContacts).values(v({ id: uuidv7(), matterId: mId, contactId: cKli, role: "KLIENT" }));
     await db.insert(expenses).values(v({ id: eLate, userId: uId, matterId: mId, amount: 200, date: new Date("2026-06-10"), description: "sen" }));
-    await db.insert(expenses).values(v({ id: eEarly, userId: uId, matterId: mId, amount: 100, date: new Date("2026-06-01"), description: "tidig" }));
+    await db.insert(expenses).values(v({ id: eEarly, userId: uId, matterId: mId, amount: 100, date: new Date("2026-06-01"), description: "tidig", trip: TRIP }));
     await db.insert(expenses).values(v({ id: eFrozen, userId: uId, matterId: mId, amount: 300, date: new Date("2026-06-05"), description: "fryst", frozenByBillingRunId: uuidv7() }));
     await db.insert(expenses).values(v({ id: eOutside, userId: uId, matterId: mId, amount: 400, date: new Date("2026-05-01"), description: "utanför" }));
     const repo = new DrizzleExpenseRepository(db);
@@ -219,5 +223,6 @@ describe("ExpenseRepository — frysning + perLawyer-period (Drizzle/pglite)", (
     expect(rows.map((e) => e.id)).toEqual([eEarly, eFrozen, eLate]);
     expect(rows[0]!.matter?.contacts[0]?.contact.name).toBe("Klient AB");
     expect(rows[0]!.matter?.paymentMethod).toBe("PRIVAT");
+    expect(rows.map((e) => e.trip)).toEqual([TRIP, null, null]); // jsonb-kolumnen (#2292)
   });
 });
