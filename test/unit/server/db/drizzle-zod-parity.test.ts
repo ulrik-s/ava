@@ -182,12 +182,7 @@ const noGoneEnumDrift: [GoneEnumDrift] extends [never] ? true : GoneEnumDrift = 
 // ─── Kodens reservvärden (`?? true` / `?? false`) ────────────────────────────
 
 /** Kända reservvärden som motsäger databasen: `fil: fält ?? värde (antal)`. */
-const KNOWN_FALLBACKS: Readonly<Record<string, KnownDeviation>> = {
-  "src/lib/shared/billing/kostnadsrakning.ts: isTaxeArende ?? true (4)": {
-    why: "Kostnadsräkningen antar taxa när uppgiften saknas; ärendets standardvärde är false.",
-    issue: 1695,
-  },
-};
+const KNOWN_FALLBACKS: Readonly<Record<string, KnownDeviation>> = {};
 
 const FALLBACK = /\.(\w+)\s*\?\?\s*(true|false)\b/g;
 
@@ -208,15 +203,20 @@ function sourceFiles(dir: string): string[] {
     .map((path) => join(dir, path));
 }
 
-/** Reservvärden i en fil som motsäger kolumnens standardvärde, räknade per fält. */
-function fileFallbacks(file: string, defaults: ReadonlyMap<string, boolean>): string[] {
+/** Reservvärden i en text som motsäger kolumnens standardvärde, räknade per fält (ren del). */
+function textFallbacks(file: string, text: string, defaults: ReadonlyMap<string, boolean>): string[] {
   const counts = new Map<string, number>();
-  for (const [, field = "", value = ""] of readFileSync(file, "utf8").matchAll(FALLBACK)) {
+  for (const [, field = "", value = ""] of text.matchAll(FALLBACK)) {
     const inDb = defaults.get(field);
     const what = `${field} ?? ${value}`;
     if (inDb !== undefined && inDb !== (value === "true")) counts.set(what, (counts.get(what) ?? 0) + 1);
   }
   return [...counts].map(([what, n]) => `${file}: ${what} (${n})`);
+}
+
+/** Reservvärden i en fil som motsäger kolumnens standardvärde, räknade per fält. */
+function fileFallbacks(file: string, defaults: ReadonlyMap<string, boolean>): string[] {
+  return textFallbacks(file, readFileSync(file, "utf8"), defaults);
 }
 
 function fallbackDeviations(): string[] {
@@ -263,8 +263,25 @@ describe("Drizzle ↔ zod-paritet (#1678)", () => {
     expect(defaultDeviates(isTaxeArende, fSkattFeletsForm)).toBe(true);
     expect(nullDeviates(isTaxeArende, fSkattFeletsForm)).toBe(true);
     expect(fieldDeviations("matters.isTaxeArende", isTaxeArende, matterSchema.shape.isTaxeArende)).toEqual([]);
-    expect(fileFallbacks("src/lib/shared/billing/kostnadsrakning.ts", new Map([["isTaxeArende", false]]))).toContain(
-      "src/lib/shared/billing/kostnadsrakning.ts: isTaxeArende ?? true (4)",
-    );
+    // Före #1920 läste kostnadsräkningen `input.isTaxeArende ?? true` mot kolumnens DEFAULT false.
+    const fixture = "const a = input.isTaxeArende ?? true;\nif (input.isTaxeArende ?? true) {}";
+    expect(textFallbacks("fixtur.ts", fixture, new Map([["isTaxeArende", false]]))).toEqual([
+      "fixtur.ts: isTaxeArende ?? true (2)",
+    ]);
+  });
+
+  it("mönstret: bara reservvärden som motsäger ett känt standardvärde räknas (#1920)", () => {
+    const defaults = new Map([["hasFTax", true], ["isTaxeArende", false]]);
+    const text = "x.hasFTax ?? true; x.isTaxeArende ?? false; x.okant ?? true; x.isTaxeArende ?? true; x.hasFTax ?? false";
+    expect(textFallbacks("f.ts", text, defaults)).toEqual(["f.ts: isTaxeArende ?? true (1)", "f.ts: hasFTax ?? false (1)"]);
+    expect(textFallbacks("f.ts", "inget här", defaults)).toEqual([]);
+  });
+
+  it("filläsningen: fileFallbacks läser filen och räknar dess reservvärden (#1920)", () => {
+    const file = "src/lib/shared/billing/kostnadsrakning.ts";
+    expect(fileFallbacks(file, new Map([["isTaxeArende", false]]))).toEqual([]);
+    const [found, ...rest] = fileFallbacks(file, new Map([["hasFTax", false]]));
+    expect(rest).toEqual([]);
+    expect(found).toStartWith(`${file}: hasFTax ?? true (`);
   });
 });

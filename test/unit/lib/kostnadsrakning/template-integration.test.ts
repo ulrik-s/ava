@@ -18,6 +18,7 @@ const BASE = {
   defender: { name: "Anna Advokat", email: "anna@ava.demo" },
   organization: { name: "Demo Advokatbyrå AB", orgNumber: "556-1", address: "Storgatan 1" },
   courtName: "Stockholms tingsrätt",
+  isTaxeArende: true,
   expenses: [
     { id: "e1", date: "2026-05-01", description: "Tåg", amount: 4500, vatRate: 600, vatIncluded: true, billable: true },
     { id: "e2", date: "2026-05-02", description: "Översättning", amount: 28000, vatRate: 2500, vatIncluded: true, billable: true },
