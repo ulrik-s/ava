@@ -99,3 +99,72 @@ describe("rättshjälp: två slutregleringar drar av acontot en gång (#1892)", 
     expect(await frozenIds(caller)).toEqual(["te-1", "te-2"]);
   });
 });
+
+/** Rättshjälp med två väntande, beslutade kostnadsräkningar: A på te-1, B på te-2 (#2297). */
+const KR_A = asId<"BillingRunId">("kr-a");
+const KR_B = asId<"BillingRunId">("kr-b");
+const AWARD = { [KR_A]: 300_000, [KR_B]: 200_000 };
+
+function setupTwoWaiting() {
+  const entry = { organizationId: "org-1", userId: "u-1", matterId: MATTER, billable: true, hourlyRate: 250_000, kind: "ARBETE", invoiceId: null };
+  const frozen = (id: BillingRunId) => ({ frozenAt: new Date("2026-10-02T10:00:00.000Z"), frozenByBillingRunId: id });
+  const kr = (id: BillingRunId, reference: string) => ({
+    id, matterId: MATTER, type: "KOSTNADSRAKNING", recipient: "DOMSTOL", status: "PENDING_VERDICT",
+    kostnadsrakningStatus: "BESLUTAD", beslutSlutgiltigt: false, reference, invoiceId: null, deductedBillingRunIds: [],
+    workValueOreAtRun: AWARD[id], proposedAmountOre: AWARD[id], amountOre: AWARD[id], awardedOre: AWARD[id],
+    periodTo: new Date("2026-10-02T10:00:00.000Z"), createdAt: new Date("2026-10-02T10:00:00.000Z"),
+  });
+  const ds = new DemoDataStore({
+    organizations: [{ id: "org-1", name: "X" }],
+    matters: [{
+      id: MATTER, organizationId: "org-1", matterNumber: "2026-0042", title: "Mål", status: "ACTIVE",
+      paymentMethod: "RATTSHJALP", isTaxeArende: false, taxaLevel: 1, clientShareBips: 1000, createdAt: new Date(),
+    }],
+    users: [{ id: "u-1", organizationId: "org-1", email: "a@x", name: "Anna", role: "ADMIN" }],
+    timeEntries: [
+      { ...entry, ...frozen(KR_A), id: "te-1", date: new Date("2026-09-01T10:00:00.000Z"), minutes: 120, description: "Inläsning" },
+      { ...entry, ...frozen(KR_B), id: "te-2", date: new Date("2026-10-01T10:00:00.000Z"), minutes: 90, description: "Möte" },
+    ],
+    expenses: [],
+    billingRuns: [kr(KR_A, "KR-2026-0001"), kr(KR_B, "KR-2026-0002")],
+  }, async () => { /* writable: noop write-back */ });
+  return appRouter.createCaller(buildContext({ dataStore: ds, ports: noopPorts, principal: PRINCIPAL }));
+}
+
+async function runById(caller: Caller, id: BillingRunId) {
+  const { runs } = await caller.billingRun.list({ matterId: MATTER });
+  return runs.find((r) => r.id === id);
+}
+
+describe("rättshjälp: slutregleringen gäller en vald kostnadsräkning (#2297)", () => {
+  it("den andra slutregleras med sina poster och sitt beslut; den första väntar kvar", async () => {
+    const caller = setupTwoWaiting();
+    const preview = await caller.billingRun.coverageSplit({ matterId: MATTER, billingRunId: KR_B, awardedOre: AWARD[KR_B] });
+    const s = await caller.billingRun.settleCoverage({ matterId: MATTER, payerRecipient: "DOMSTOL", billingRunId: KR_B });
+    expect(s.clientRun.workValueOreAtRun + s.payerInvoice.amount).toBe(AWARD[KR_B]);
+    // Förhandsvisningen räknade på exakt den körning som bokades (#950).
+    expect([preview.clientGrossOre, preview.payerGrossOre]).toEqual([s.clientInvoice.amount, s.payerInvoice.amount]);
+    expect(await runById(caller, KR_B)).toMatchObject({ status: "SENT", kostnadsrakningStatus: "FAKTURERAD" });
+    expect(await runById(caller, KR_A)).toMatchObject({ status: "PENDING_VERDICT", kostnadsrakningStatus: "BESLUTAD" });
+    const { entries } = await caller.timeEntry.list({ matterId: MATTER, pageSize: 100 });
+    const byId = Object.fromEntries(entries.map((e) => [e.id, e]));
+    expect(byId["te-1"]).toMatchObject({ frozenByBillingRunId: KR_A, invoiceId: null });
+    expect(byId["te-2"]?.invoiceId).toBe(s.payerInvoice.id);
+  });
+
+  it("utan vald körning när flera väntar: BAD_REQUEST, och inget bokas", async () => {
+    const caller = setupTwoWaiting();
+    const several = { code: "BAD_REQUEST", message: "Flera kostnadsräkningar väntar på beslut. Använd Skapa faktura på kostnadsräkningens kort." };
+    await expect(caller.billingRun.settleCoverage({ matterId: MATTER, payerRecipient: "DOMSTOL" })).rejects.toMatchObject(several);
+    await expect(caller.billingRun.coverageSplit({ matterId: MATTER })).rejects.toMatchObject(several);
+    expect((await caller.invoice.list({ matterId: MATTER })).total).toBe(0);
+    expect((await runById(caller, KR_B))?.kostnadsrakningStatus).toBe("BESLUTAD");
+  });
+
+  it("en vald körning som inte väntar i ärendet avvisas", async () => {
+    const caller = setupTwoWaiting();
+    await caller.billingRun.settleCoverage({ matterId: MATTER, payerRecipient: "DOMSTOL", billingRunId: KR_B });
+    await expect(caller.billingRun.settleCoverage({ matterId: MATTER, payerRecipient: "DOMSTOL", billingRunId: KR_B }))
+      .rejects.toMatchObject({ code: "BAD_REQUEST", message: "Kostnadsräkningen väntar inte på slutreglering i det här ärendet." });
+  });
+});
