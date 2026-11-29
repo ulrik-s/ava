@@ -2,43 +2,45 @@
  * Test för SettingsPage — logga/sidfotsmärke, WebDAV, kontor, kontaktuppgifter.
  */
 
-import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest-compat";
+import { screen, fireEvent, waitFor, waitForElementToBeRemoved } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest-compat";
 import SettingsPage from "@/app/settings/page";
 import { SECTION_CARD_CLASS } from "@/components/ui/section-tone";
 import { requestUrl } from "@/lib/shared/request-url";
 import { TINY_PNG, TINY_PNG_BYTES } from "../../../helpers/tiny-images";
+import { invalidatedPaths, never } from "../../../helpers/trpc-fake";
+import { renderWithSeededTrpc, seedDataTable, seedQuery, type SeededTrpcRender } from "../../../helpers/trpc-seeded";
 
-const settingsQuery = {
-  data: undefined as null | Record<string, unknown> | undefined,
-  isLoading: false,
-};
-const officesQuery = {
-  data: [] as Array<Record<string, unknown>>,
-  isLoading: false,
-};
-const utilsMock = {
-  organization: {
-    getSettings: { invalidate: vi.fn() },
-    listOffices: { invalidate: vi.fn() },
-  },
-};
-const updateSettingsMutate = vi.fn();
-const updateSettingsState = { isPending: false, error: null as null | { message: string } };
-const addOfficeMutate = vi.fn();
-const addOfficeState = { isPending: false };
-const updateOfficeMutate = vi.fn();
-const updateOfficeState = { isPending: false };
-const deleteOfficeMutate = vi.fn();
-/**
- * Mutationernas onSuccess, så att testerna kan svara som servern (#1907). Den
- * första registreringen vinner: sidans egen `updateSettings` registreras före
- * sektionernas (Standardåtgärder, ordlistorna), som delar samma mock.
- */
-type OnSuccess = { onSuccess?: () => void } | undefined;
-const onSuccess: Record<"updateSettings" | "addOffice" | "updateOffice" | "deleteOffice", (() => void) | undefined> = {
-  updateSettings: undefined, addOffice: undefined, updateOffice: undefined, deleteOffice: undefined,
-};
+/** Byråns inställningar i cachen; `undefined` = frågan laddar fortfarande. */
+let settingsData: Record<string, unknown> | undefined;
+let officesData: Array<Record<string, unknown>> = [];
+/** Svaret på `organization.updateSettings` (kastar = felet visas). */
+let updateSettingsReply: (input: unknown) => unknown = () => ({});
+let view: SeededTrpcRender | undefined;
+
+/** Renderar sidan under den nya tRPC-bindningen, med inställningar och kontor i cachen. */
+function render(ui: React.ReactElement): SeededTrpcRender {
+  view = renderWithSeededTrpc(ui, {
+    "organization.getSettings": never,
+    "organization.updateSettings": (input) => updateSettingsReply(input),
+    "organization.addOffice": () => ({}),
+    "organization.updateOffice": () => ({}),
+    "organization.deleteOffice": () => ({}),
+  }, (t, qc) => {
+    // Standardåtgärdernas tabell (DataTable, #1146) läser vy-val och den inloggade.
+    seedDataTable("list.standard-atgarder", undefined, { id: "u1", role: "ADMIN" })(t, qc);
+    if (settingsData) seedQuery(qc, t.organization.getSettings.queryKey(), settingsData);
+    seedQuery(qc, t.organization.listOffices.queryKey(), officesData);
+  });
+  return view;
+}
+
+/** Indata till en procedur, i ordning. */
+function inputs(path: string): Array<Record<string, unknown>> {
+  return (view?.fake.calls ?? []).filter((c) => c.path === path).map((c) => c.input as Record<string, unknown>);
+}
+const lastSettingsUpdate = (): Record<string, unknown> | undefined => inputs("organization.updateSettings").at(-1);
+const invalidated = (): string[] => (view ? invalidatedPaths(view.invalidate) : []);
 
 // DatasourceSection har egna tester (firma-settings-panel.test.tsx).
 // Stubba ut den här så vi inte krockar med dess Spara-knapp + checkbox.
@@ -83,47 +85,8 @@ vi.mock("@/components/sync/sync-devices-section", () => ({
 const backupVisible = { value: false };
 vi.mock("@/lib/client/backend/server-backup", () => ({ useCanSeeBackup: () => backupVisible.value }));
 vi.mock("@/components/settings/backup-section", () => ({ BackupSection: () => <div data-testid="backup-section" /> }));
-vi.mock("@/lib/client/trpc", () => ({
-  trpc: {
-    useUtils: () => utilsMock,
-    organization: {
-      getSettings: { useQuery: () => settingsQuery },
-      updateSettings: {
-        useMutation: (opts: OnSuccess) => {
-          onSuccess.updateSettings ??= opts?.onSuccess;
-          return { mutate: updateSettingsMutate, isPending: updateSettingsState.isPending, error: updateSettingsState.error };
-        },
-      },
-      listOffices: { useQuery: () => officesQuery },
-      addOffice: {
-        useMutation: (opts: OnSuccess) => {
-          onSuccess.addOffice ??= opts?.onSuccess;
-          return { mutate: addOfficeMutate, isPending: addOfficeState.isPending };
-        },
-      },
-      updateOffice: {
-        useMutation: (opts: OnSuccess) => {
-          onSuccess.updateOffice ??= opts?.onSuccess;
-          return { mutate: updateOfficeMutate, isPending: updateOfficeState.isPending };
-        },
-      },
-      deleteOffice: {
-        useMutation: (opts: OnSuccess) => {
-          onSuccess.deleteOffice ??= opts?.onSuccess;
-          return { mutate: deleteOfficeMutate };
-        },
-      },
-    },
-  },
-}));
-
 beforeEach(() => {
-  vi.clearAllMocks();
-  onSuccess.updateSettings = undefined;
-  onSuccess.addOffice = undefined;
-  onSuccess.updateOffice = undefined;
-  onSuccess.deleteOffice = undefined;
-  settingsQuery.data = {
+  settingsData = {
     name: "Byrå AB",
     orgNumber: "556677-8899",
     address: "Storgatan 1",
@@ -131,13 +94,9 @@ beforeEach(() => {
     email: "info@byra.se",
     bankgiro: "123-4567",
   };
-  settingsQuery.isLoading = false;
-  officesQuery.data = [];
-  officesQuery.isLoading = false;
-  updateSettingsState.isPending = false;
-  updateSettingsState.error = null;
-  addOfficeState.isPending = false;
-  updateOfficeState.isPending = false;
+  officesData = [];
+  updateSettingsReply = () => ({});
+  view = undefined;
   backupVisible.value = false;
 
   // Inga riktiga nätverksanrop från sidans sektioner i enhetstestet.
@@ -148,11 +107,11 @@ beforeEach(() => {
     clipboard: { writeText: vi.fn(() => Promise.resolve()) },
   });
 });
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe("SettingsPage", () => {
   it("visar laddartext under fetch", () => {
-    settingsQuery.isLoading = true;
-    settingsQuery.data = undefined;
+    settingsData = undefined;
     render(<SettingsPage />);
     expect(screen.getByText(/Laddar inställningar/i)).toBeInTheDocument();
   });
@@ -214,12 +173,11 @@ describe("SettingsPage", () => {
     render(<SettingsPage />);
     const nameInput = screen.getByDisplayValue<HTMLInputElement>("Byrå AB");
     fireEvent.change(nameInput, { target: { value: "Byrå AB" } });
-    await waitFor(() => expect(updateSettingsMutate).toHaveBeenCalled(), { timeout: 2000 });
-    expect(updateSettingsMutate.mock.calls.at(-1)![0]).toMatchObject({ name: "Byrå AB" });
+    await waitFor(() => expect(lastSettingsUpdate()).toMatchObject({ name: "Byrå AB" }), { timeout: 2000 });
   });
 
   it("timpriser: sparat öre-pris visas i kr/h per kategori; tomt ärver timarvodet (#1206)", () => {
-    settingsQuery.data = { ...settingsQuery.data, hourlyRates: { ARBETE: 250000, TIDSSPILLAN: 150000 } };
+    settingsData = { ...settingsData, hourlyRates: { ARBETE: 250000, TIDSSPILLAN: 150000 } };
     render(<SettingsPage />);
     expect(screen.getByLabelText(/^Timarvode \(kr/)).toHaveProperty("value", "2500");
     expect(screen.getByLabelText(/^Tidsspillan \(kr/)).toHaveProperty("value", "1500");
@@ -230,9 +188,9 @@ describe("SettingsPage", () => {
     render(<SettingsPage />);
     const tidsspillan = screen.getByLabelText(/^Tidsspillan \(kr/);
     fireEvent.change(tidsspillan, { target: { value: "1500" } });
-    await waitFor(() => expect(updateSettingsMutate.mock.calls.at(-1)?.[0]).toMatchObject({ hourlyRates: { TIDSSPILLAN: 150000 } }), { timeout: 2000 });
+    await waitFor(() => expect(lastSettingsUpdate()).toMatchObject({ hourlyRates: { TIDSSPILLAN: 150000 } }), { timeout: 2000 });
     fireEvent.change(tidsspillan, { target: { value: "" } });
-    await waitFor(() => expect(updateSettingsMutate.mock.calls.at(-1)?.[0].hourlyRates).toEqual({}), { timeout: 2000 });
+    await waitFor(() => expect(lastSettingsUpdate()?.hourlyRates).toEqual({}), { timeout: 2000 });
   });
 
   it("öppnar formuläret för att lägga till kontor och sparar", async () => {
@@ -244,12 +202,12 @@ describe("SettingsPage", () => {
     // Office-formuläret renderas först → välj första.
     const saveButtons = screen.getAllByRole("button", { name: /^Spara/i });
     fireEvent.click(saveButtons[0]!);
-    await waitFor(() => expect(addOfficeMutate).toHaveBeenCalled());
-    expect(addOfficeMutate.mock.calls[0]![0]).toMatchObject({ name: "Göteborg" });
+    await waitFor(() => expect(inputs("organization.addOffice")).toHaveLength(1));
+    expect(inputs("organization.addOffice")[0]).toMatchObject({ name: "Göteborg" });
   });
 
   it("listar existerande kontor", () => {
-    officesQuery.data = [
+    officesData = [
       {
         id: "o1",
         name: "Stockholm",
@@ -265,21 +223,19 @@ describe("SettingsPage", () => {
     expect(screen.getAllByText(/Huvudkontor/i).length).toBeGreaterThan(0);
   });
 
-  it("visar fetcher-fel från updateSettings", () => {
-    updateSettingsState.error = { message: "Något fel" };
+  it("visar fetcher-fel från updateSettings", async () => {
+    settingsData = { ...settingsData, footerSeal: TINY_PNG };
+    updateSettingsReply = () => { throw new Error("Något fel"); };
     render(<SettingsPage />);
-    // getAllByText: mocken delar ut SAMMA mutation-state till varje
-    // `useMutation`-anrop, så alla sektioner som lyssnar på updateSettings visar
-    // felet samtidigt. I drift har de separata instanser och bara den som
-    // faktiskt misslyckades visar sitt fel.
-    expect(screen.getAllByText(/Något fel/i).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: /Ta bort/ }));
+    expect(await screen.findByText(/Något fel/i)).toBeInTheDocument();
   });
 
   it("uppdaterar byråns namn-input och auto-sparar med nytt värde", async () => {
     render(<SettingsPage />);
     const nameInput = screen.getByDisplayValue<HTMLInputElement>("Byrå AB");
     fireEvent.change(nameInput, { target: { value: "Ny Byrå AB" } });
-    await waitFor(() => expect(updateSettingsMutate.mock.calls.at(-1)?.[0]?.name).toBe("Ny Byrå AB"), { timeout: 2000 });
+    await waitFor(() => expect(lastSettingsUpdate()?.name).toBe("Ny Byrå AB"), { timeout: 2000 });
   });
 
   it("uppdaterar bankgiro-input", () => {
@@ -290,7 +246,7 @@ describe("SettingsPage", () => {
   });
 
   it("startar redigering av befintligt kontor och anropar updateOffice", async () => {
-    officesQuery.data = [
+    officesData = [
       {
         id: "o1",
         name: "Stockholm",
@@ -306,17 +262,17 @@ describe("SettingsPage", () => {
     // Edit-formulär nu öppen — spara-knapp finns
     const saveBtn = screen.getAllByRole("button", { name: /^Spara/i })[0]!;
     fireEvent.click(saveBtn);
-    await waitFor(() => expect(updateOfficeMutate).toHaveBeenCalled());
-    expect(updateOfficeMutate.mock.calls[0]![0]).toMatchObject({ id: "o1", name: "Stockholm" });
+    await waitFor(() => expect(inputs("organization.updateOffice")).toHaveLength(1));
+    expect(inputs("organization.updateOffice")[0]).toMatchObject({ id: "o1", name: "Stockholm" });
   });
 
-  it("anropar deleteOffice när Ta bort klickas", () => {
-    officesQuery.data = [
+  it("anropar deleteOffice när Ta bort klickas", async () => {
+    officesData = [
       { id: "o2", name: "Malmö", address: null, phone: null, email: null, isMain: false },
     ];
     render(<SettingsPage />);
     fireEvent.click(screen.getByRole("button", { name: /Ta bort/i }));
-    expect(deleteOfficeMutate).toHaveBeenCalledWith({ id: "o2" });
+    await waitFor(() => expect(inputs("organization.deleteOffice")).toEqual([{ id: "o2" }]));
   });
 
   it("Avbryt i nytt kontor-formulär stänger formuläret", () => {
@@ -356,7 +312,7 @@ describe("SettingsPage", () => {
     fireEvent.change(addressInput, { target: { value: "Lillgatan 2" } });
     // Debounce coalescar de tre ändringarna → sista mutate har alla värden.
     await waitFor(() => {
-      const arg = updateSettingsMutate.mock.calls.at(-1)?.[0];
+      const arg = lastSettingsUpdate();
       expect(arg?.email).toBe("ny@byra.se");
       expect(arg?.phone).toBe("08-999");
       expect(arg?.address).toBe("Lillgatan 2");
@@ -364,7 +320,7 @@ describe("SettingsPage", () => {
   });
 
   it("renderar adress, telefon och e-post i kontor-listrad", () => {
-    officesQuery.data = [
+    officesData = [
       {
         id: "o1",
         name: "Stockholm",
@@ -382,7 +338,7 @@ describe("SettingsPage", () => {
   });
 
   it("ändrar adress i edit-formulär för kontor", () => {
-    officesQuery.data = [
+    officesData = [
       {
         id: "o1",
         name: "Stockholm",
@@ -403,21 +359,21 @@ describe("SettingsPage", () => {
     render(<SettingsPage />);
     const input = screen.getByLabelText("Logotyp — välj fil");
     fireEvent.change(input, { target: { files: [new File([TINY_PNG_BYTES], "logo.png", { type: "image/png" })] } });
-    await waitFor(() => expect(updateSettingsMutate).toHaveBeenCalledWith({ logo: TINY_PNG }));
+    await waitFor(() => expect(inputs("organization.updateSettings")).toEqual([{ logo: TINY_PNG }]));
   });
 
-  it("sidfotsmärket visas och kan tas bort", () => {
-    settingsQuery.data = { ...settingsQuery.data, footerSeal: TINY_PNG };
+  it("sidfotsmärket visas och kan tas bort", async () => {
+    settingsData = { ...settingsData, footerSeal: TINY_PNG };
     render(<SettingsPage />);
     expect(screen.getByRole("img", { name: "Sidfotsmärke" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Ta bort/ }));
-    expect(updateSettingsMutate).toHaveBeenCalledWith({ footerSeal: null });
+    await waitFor(() => expect(inputs("organization.updateSettings")).toEqual([{ footerSeal: null }]));
   });
 
   it("webbplatsen auto-sparas med kontaktuppgifterna", async () => {
     render(<SettingsPage />);
     fireEvent.change(screen.getByLabelText("Webbplats"), { target: { value: "https://www.byra.se" } });
-    await waitFor(() => expect(updateSettingsMutate.mock.calls.at(-1)?.[0]).toMatchObject({ website: "https://www.byra.se" }), { timeout: 2000 });
+    await waitFor(() => expect(lastSettingsUpdate()).toMatchObject({ website: "https://www.byra.se" }), { timeout: 2000 });
   });
 
 
@@ -427,51 +383,47 @@ describe("SettingsPage", () => {
     render(<SettingsPage />);
     fireEvent.change(screen.getByLabelText("Organisationsnummer"), { target: { value: "559999-0000" } });
     fireEvent.change(screen.getByLabelText("Gränsbelopp aconto (kr)"), { target: { value: "2000" } });
-    await waitFor(() => expect(updateSettingsMutate.mock.calls.at(-1)?.[0]).toMatchObject({ orgNumber: "559999-0000", accontoThresholdOre: 200000 }), { timeout: 2000 });
+    await waitFor(() => expect(lastSettingsUpdate()).toMatchObject({ orgNumber: "559999-0000", accontoThresholdOre: 200000 }), { timeout: 2000 });
   });
 
-  it("när sparningen lyckas visas ✓ Sparat, som försvinner efter 2,5 s", () => {
-    vi.useFakeTimers();
-    try {
-      render(<SettingsPage />);
-      expect(screen.queryByText("✓ Sparat")).toBeNull();
-      act(() => onSuccess.updateSettings?.());
-      expect(screen.getByText("✓ Sparat")).toBeInTheDocument();
-      expect(utilsMock.organization.getSettings.invalidate).toHaveBeenCalled();
-      act(() => { vi.advanceTimersByTime(2500); });
-      expect(screen.queryByText("✓ Sparat")).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+  it("när sparningen lyckas visas ✓ Sparat, som försvinner efter 2,5 s", async () => {
+    render(<SettingsPage />);
+    expect(screen.queryByText("✓ Sparat")).toBeNull();
+    // Formuläret sparas av sig självt (debounce 800 ms) när inställningarna lästs in.
+    expect(await screen.findByText("✓ Sparat", {}, { timeout: 2000 })).toBeInTheDocument();
+    expect(inputs("organization.updateSettings")).toHaveLength(1);
+    expect(invalidated()).toEqual(["organization.getSettings"]);
+    await waitForElementToBeRemoved(() => screen.queryByText("✓ Sparat"), { timeout: 4000 });
+  }, 10000);
 
-  it("ett sparat nytt kontor stänger formuläret och hämtar om kontoren", () => {
+  it("ett sparat nytt kontor stänger formuläret och hämtar om kontoren", async () => {
     render(<SettingsPage />);
     fireEvent.click(screen.getByRole("button", { name: /Lägg till kontor/i }));
-    expect(screen.getByPlaceholderText(/t\.ex\. Stockholm/i)).toBeInTheDocument();
-    act(() => onSuccess.addOffice?.());
-    expect(screen.queryByPlaceholderText(/t\.ex\. Stockholm/i)).toBeNull();
-    expect(utilsMock.organization.listOffices.invalidate).toHaveBeenCalled();
+    fireEvent.change(screen.getByPlaceholderText(/t\.ex\. Stockholm/i), { target: { value: "Göteborg" } });
+    fireEvent.click(screen.getAllByRole("button", { name: /^Spara/i })[0]!);
+    await waitForElementToBeRemoved(() => screen.queryByPlaceholderText(/t\.ex\. Stockholm/i));
+    await waitFor(() => expect(invalidated()).toContain("organization.listOffices"));
   });
 
-  it("ett ändrat kontor stänger redigeringen när det sparats, och Avbryt stänger den utan att spara", () => {
-    officesQuery.data = [{ id: "o1", name: "Stockholm", address: null, phone: null, email: null, isMain: false }];
+  it("ett ändrat kontor stänger redigeringen när det sparats, och Avbryt stänger den utan att spara", async () => {
+    officesData = [{ id: "o1", name: "Stockholm", address: null, phone: null, email: null, isMain: false }];
     render(<SettingsPage />);
     fireEvent.click(screen.getByRole("button", { name: /Redigera/i }));
     expect(screen.getByDisplayValue("Stockholm")).toBeInTheDocument();
-    act(() => onSuccess.updateOffice?.());
-    expect(screen.queryByDisplayValue("Stockholm")).toBeNull();
-    expect(utilsMock.organization.listOffices.invalidate).toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole("button", { name: /^Spara/i })[0]!);
+    await waitForElementToBeRemoved(() => screen.queryByDisplayValue("Stockholm"));
+    await waitFor(() => expect(invalidated()).toContain("organization.listOffices"));
 
     fireEvent.click(screen.getByRole("button", { name: /Redigera/i }));
     fireEvent.click(screen.getByRole("button", { name: /Avbryt/i }));
     expect(screen.queryByDisplayValue("Stockholm")).toBeNull();
-    expect(updateOfficeMutate).not.toHaveBeenCalled();
+    expect(inputs("organization.updateOffice")).toHaveLength(1);
   });
 
-  it("ett borttaget kontor hämtar om kontoren", () => {
+  it("ett borttaget kontor hämtar om kontoren", async () => {
+    officesData = [{ id: "o2", name: "Malmö", address: null, phone: null, email: null, isMain: false }];
     render(<SettingsPage />);
-    act(() => onSuccess.deleteOffice?.());
-    expect(utilsMock.organization.listOffices.invalidate).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Ta bort/i }));
+    await waitFor(() => expect(invalidated()).toContain("organization.listOffices"));
   });
 });

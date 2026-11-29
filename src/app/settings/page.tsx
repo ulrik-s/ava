@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2, Plus, Pencil, X, Check } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { HourlyRatesFields } from "@/components/billing/hourly-rates-fields";
@@ -16,7 +17,7 @@ import { OrgImagesSection } from "@/components/settings/org-image-section";
 import { SyncDevicesSection } from "@/components/sync/sync-devices-section";
 import { SECTION_CARD_CLASS } from "@/components/ui/section-tone";
 import { useCanSeeBackup } from "@/lib/client/backend/server-backup";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import type { HourlyRates } from "@/lib/shared/schemas/hourly-rates";
 import { PaymentTermSection } from "./_payment-term-section";
 import { settingsLayout } from "./_settings-layout";
@@ -37,18 +38,17 @@ interface OfficeFormState {
 const emptyOffice = (): OfficeFormState => ({ name: "", address: "", phone: "", email: "", isMain: false });
 
 function OfficesSection() {
-  const utils = trpc.useUtils();
-  const { data: offices = [], isLoading } = trpc.organization.listOffices.useQuery();
-
-  const addOffice = trpc.organization.addOffice.useMutation({
-    onSuccess: () => { void utils.organization.listOffices.invalidate(); setAdding(false); setForm(emptyOffice()); },
-  });
-  const updateOffice = trpc.organization.updateOffice.useMutation({
-    onSuccess: () => { void utils.organization.listOffices.invalidate(); setEditingId(null); },
-  });
-  const deleteOffice = trpc.organization.deleteOffice.useMutation({
-    onSuccess: () => utils.organization.listOffices.invalidate(),
-  });
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const { data: offices = [], isLoading } = useQuery(t.organization.listOffices.queryOptions());
+  const invalidateOffices = () => queryClient.invalidateQueries(t.organization.listOffices.queryFilter());
+  const addOffice = useMutation(t.organization.addOffice.mutationOptions({
+    onSuccess: () => { void invalidateOffices(); setAdding(false); setForm(emptyOffice()); },
+  }));
+  const updateOffice = useMutation(t.organization.updateOffice.mutationOptions({
+    onSuccess: () => { void invalidateOffices(); setEditingId(null); },
+  }));
+  const deleteOffice = useMutation(t.organization.deleteOffice.mutationOptions({ onSuccess: invalidateOffices }));
 
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState<OfficeFormState>(emptyOffice());
@@ -266,19 +266,19 @@ function krToOre(kr: string): number | undefined {
 /** Byrå-inställningar: query + auto-save (debounce 800ms) + form-state.
  *  Populerar formuläret i render-fasen när data anlänt (samma som förr). */
 function useOrgSettings() {
-  const settings = trpc.organization.getSettings.useQuery();
-  const utils = trpc.useUtils();
+  const t = useTRPC(), queryClient = useQueryClient();
+  const settings = useQuery(t.organization.getSettings.queryOptions());
   const [form, setForm] = useState<OrgForm>({ name: "", orgNumber: "", address: "", phone: "", email: "", bankgiro: "", website: "", accontoThresholdKr: "", hourlyRates: {} });
   const [formReady, setFormReady] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  const updateSettings = trpc.organization.updateSettings.useMutation({
+  const updateSettings = useMutation(t.organization.updateSettings.mutationOptions({
     onSuccess: () => {
-      void utils.organization.getSettings.invalidate();
+      void queryClient.invalidateQueries(t.organization.getSettings.queryFilter());
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     },
-  });
+  }));
 
   if (settings.data && !formReady) {
     setForm(toOrgForm(settings.data));

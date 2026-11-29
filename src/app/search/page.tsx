@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ListPage } from "@/components/layout/list-page";
 import { DataTable, type Column } from "@/components/ui/data-table";
@@ -8,7 +9,7 @@ import { EntityLink } from "@/lib/client/demo/entity-link";
 import { searchScope, searchScopeLabel, type SearchScope } from "@/lib/client/search/search-scope";
 import { useDocumentSearch } from "@/lib/client/search/use-document-search";
 import { useOnlineStatus } from "@/lib/client/sync/use-online-status";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { kindLabel } from "@/lib/shared/document-kind";
 import { omitUndefined } from "@/lib/shared/omit-undefined";
 import type { DocumentId, MatterId } from "@/lib/shared/schemas/ids";
@@ -232,7 +233,8 @@ export default function DocumentSearchPage() {
   const online = useOnlineStatus();
   const scope = searchScope(sync, online);
 
-  const docTypes = trpc.document.listDocumentTypes.useQuery();
+  const t = useTRPC();
+  const docTypes = useQuery(t.document.listDocumentTypes.queryOptions());
 
   const results = useDocumentSearch(
     { query: searchTerm, ...(searchedTypes.length > 0 ? { documentTypes: searchedTypes } : {}) },

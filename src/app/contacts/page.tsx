@@ -1,5 +1,7 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { inferRouterInputs } from "@trpc/server";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { contactInput, EMPTY_CONTACT_FORM, type ContactForm } from "@/components/contacts/contact-fields";
@@ -10,7 +12,8 @@ import { Pager } from "@/components/ui/pager";
 import { useIsReadOnly } from "@/lib/client/demo/demo-mode-context";
 import { EntityLink } from "@/lib/client/demo/entity-link";
 import { labelForContactType, contactTypeOptions } from "@/lib/client/labels";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
+import type { AppRouter } from "@/lib/server/routers/_app";
 
 interface ContactRow {
   id: string;
@@ -47,21 +50,22 @@ function ContactsContent() {
   const [page, setPage] = useState(1);
   const [showForm, setShowForm] = useState(searchParams.get("new") === "1");
 
-  const contacts = trpc.contacts.list.useQuery({
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const contacts = useQuery(t.contacts.list.queryOptions({
     search,
     contactType: typeFilter || undefined,
     page,
     pageSize: 20,
-  } as Parameters<typeof trpc.contacts.list.useQuery>[0]);
-  const utils = trpc.useUtils();
+  } as inferRouterInputs<AppRouter>["contacts"]["list"]));
 
-  const createContact = trpc.contacts.create.useMutation({
+  const createContact = useMutation(t.contacts.create.mutationOptions({
     onSuccess: () => {
-      void utils.contacts.list.invalidate();
+      void queryClient.invalidateQueries(t.contacts.list.queryFilter());
       setShowForm(false);
       setForm(EMPTY_CONTACT_FORM);
     },
-  });
+  }));
 
   const [form, setForm] = useState<ContactForm>(EMPTY_CONTACT_FORM);
 

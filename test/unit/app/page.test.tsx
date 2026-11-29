@@ -3,20 +3,40 @@
  * dagsväxlare (#1167). Kalendern är borttagen (#1623).
  */
 
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { screen, fireEvent, within, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest-compat";
 import Dashboard from "@/app/page";
+import { callsTo, renderWithFakeTrpc, settled, type FakeTrpcRender } from "../../helpers/trpc-both-fake";
+import { invalidatedPaths, never } from "../../helpers/trpc-fake";
 
-const timeQuery: { data: unknown; isLoading: boolean } = { data: undefined, isLoading: false };
-const meQuery: { data: unknown } = { data: { id: "u1", name: "Anna" } };
-/** Det Stapeldiagrammet frågades efter (#2112). */
-const chartCalls: Array<{ userId: string; from: string; to: string; granularity: string }> = [];
+/** Svaret på `timeEntry.list` (båda korten). */
+let timeData: unknown = { entries: [], totalMinutes: 0 };
+/** Den inloggade; `undefined` = `user.current` svarar aldrig. */
+let meData: unknown = { id: "u1", name: "Anna" };
 /** "Frister" (#1062, #1735) — tom lista → panelen säger att det är lugnt (#1184). */
-const watchlistQuery: { data: unknown; isLoading: boolean } = { data: { items: [] }, isLoading: false };
+let watchlistData: unknown = { items: [] };
 
-const completeMutate = vi.fn();
-/** Det tidslistan senast frågades efter: den valda dagens gränser (#2095). */
-const timeListInput = vi.fn((_input: { from?: Date; to?: Date }) => timeQuery);
+/**
+ * Renderar startsidan under båda bindningarna (Stapeldiagrammet och
+ * `useCompleteWatch` är fortfarande klassiska) och väntar in frågorna.
+ */
+async function renderDashboard(): Promise<FakeTrpcRender> {
+  const view = renderWithFakeTrpc(<Dashboard />, {
+    "user.current": () => (meData === undefined ? never() : meData),
+    "timeEntry.list": () => timeData,
+    "timeEntry.chart": () => ({ totalMinutes: 0, billableMinutes: 0, bars: [] }),
+    "watchlist.list": () => watchlistData,
+    "prefs.get": () => null,
+    "task.complete": () => ({ ok: true }),
+  });
+  if (meData !== undefined) await settled(view);
+  return view;
+}
+
+/** Det Stapeldiagrammet frågades efter (#2112). */
+function chartCalls(view: FakeTrpcRender): Array<{ from: string; to: string }> {
+  return callsTo(view.fake, "timeEntry.chart") as Array<{ from: string; to: string }>;
+}
 
 /** Sidhuvudets pil — Stapeldiagrammet har egna pilar med samma namn (#2112). */
 function headerArrow(name: "Föregående dag" | "Nästa dag"): HTMLElement {
@@ -33,43 +53,15 @@ vi.mock("@/components/layout/panel-page", () => ({
   ),
 }));
 
-vi.mock("@/lib/client/trpc", () => ({
-  trpc: {
-    useUtils: () => ({ watchlist: { list: { invalidate: vi.fn() } }, task: { listForMatter: { invalidate: vi.fn() } }, prefs: { get: { invalidate: vi.fn() } } }),
-    timeEntry: {
-      list: { useQuery: (input: { from?: Date; to?: Date }) => timeListInput(input) },
-      chart: {
-        useQuery: (input: (typeof chartCalls)[number]) => {
-          chartCalls.push(input);
-          return { data: { totalMinutes: 0, billableMinutes: 0, bars: [] } };
-        },
-      },
-    },
-    prefs: {
-      get: { useQuery: () => ({ data: undefined, isLoading: false }) },
-      save: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-    },
-    user: { current: { useQuery: () => meQuery } },
-    watchlist: { list: { useQuery: () => watchlistQuery } },
-    task: {
-      // Frister-kortet: bocka av tidsfrister direkt (#1167).
-      complete: { useMutation: () => ({ mutate: completeMutate, isPending: false }) },
-    },
-  },
-}));
-
 beforeEach(() => {
-  vi.clearAllMocks();
-  chartCalls.length = 0;
-  meQuery.data = { id: "u1", name: "Anna" };
-  timeQuery.data = undefined;
-  timeQuery.isLoading = false;
-  watchlistQuery.data = { items: [] };
+  meData = { id: "u1", name: "Anna" };
+  timeData = { entries: [], totalMinutes: 0 };
+  watchlistData = { items: [] };
 });
 
 describe("Dashboard", () => {
-  it("renderar rubrik + panelerna", () => {
-    render(<Dashboard />);
+  it("renderar rubrik + panelerna", async () => {
+    await renderDashboard();
     expect(screen.getByRole("heading", { name: /Startsida/i })).toBeInTheDocument();
     expect(screen.queryByText(/Att göra/)).not.toBeInTheDocument(); // samma lista som Frister, borttagen
     expect(screen.getByText(/Tidrapportering/i)).toBeInTheDocument();
@@ -78,20 +70,20 @@ describe("Dashboard", () => {
     expect(screen.queryByText(/Att bevaka/)).not.toBeInTheDocument();
   });
 
-  it("varje ruta är en avdelning ut till kanten (fill, #1844)", () => {
-    const { container } = render(<Dashboard />);
+  it("varje ruta är en avdelning ut till kanten (fill, #1844)", async () => {
+    const { container } = await renderDashboard();
     const fills = [...container.querySelectorAll("[data-panel]")].map((el) => el.getAttribute("data-fill"));
     expect(fills).toEqual(["true", "true", "true", "true"]);
   });
 
-  it("har ingen Kalender-ruta (#1623)", () => {
-    const { container } = render(<Dashboard />);
+  it("har ingen Kalender-ruta (#1623)", async () => {
+    const { container } = await renderDashboard();
     expect([...container.querySelectorAll("[data-panel]")].map((e) => e.getAttribute("data-panel"))).toEqual(["watch", "time", "recent", "chart"]);
     expect(screen.queryByText(/Kalender/)).not.toBeInTheDocument();
   });
 
-  it("visar dagsväxlare och växlar valt datum", () => {
-    render(<Dashboard />);
+  it("visar dagsväxlare och växlar valt datum", async () => {
+    await renderDashboard();
     const group = screen.getByRole("group", { name: "Dag" });
     expect(group).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Idag" })).toHaveAttribute("aria-pressed", "true");
@@ -101,8 +93,8 @@ describe("Dashboard", () => {
     expect(screen.getByRole("button", { name: "Idag" })).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("dagsväxlaren: ett annat datum i fältet ger inget valt alternativ (#1805)", () => {
-    const { container } = render(<Dashboard />);
+  it("dagsväxlaren: ett annat datum i fältet ger inget valt alternativ (#1805)", async () => {
+    const { container } = await renderDashboard();
     const dateInput = container.querySelector('input[type="date"]');
     if (!(dateInput instanceof HTMLInputElement)) throw new Error("datumfältet saknas");
     fireEvent.change(dateInput, { target: { value: "2001-01-01" } });
@@ -112,48 +104,49 @@ describe("Dashboard", () => {
     }
   });
 
-  it("Frister: rutan heter Frister och tidsfrist kan bockas av direkt på startsidan", () => {
-    watchlistQuery.data = { items: [{ kind: "deadline", severity: "passed", title: "Tidsfrist passerad: Svaromål", detail: "d", matterId: "m1", matterNumber: "2026-0001", at: "2026-01-01", amountOre: null, link: { route: "matters", id: "m1" }, taskId: "t9" }] };
-    render(<Dashboard />);
+  it("Frister: rutan heter Frister och tidsfrist kan bockas av direkt på startsidan", async () => {
+    watchlistData = { items: [{ kind: "deadline", severity: "passed", title: "Tidsfrist passerad: Svaromål", detail: "d", matterId: "m1", matterNumber: "2026-0001", at: "2026-01-01", amountOre: null, link: { route: "matters", id: "m1" }, taskId: "t9" }] };
+    const view = await renderDashboard();
     expect(screen.getByRole("heading", { name: /🔔 Frister/ })).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(/FÖRSENAD/);
     fireEvent.click(screen.getByRole("checkbox", { name: "Markera klar: Tidsfrist passerad: Svaromål" }));
-    expect(completeMutate).toHaveBeenCalledWith({ id: "t9" });
+    await waitFor(() => expect(callsTo(view.fake, "task.complete")).toEqual([{ id: "t9" }]));
+    await waitFor(() => expect(invalidatedPaths(view.invalidate)).toEqual(["task.listForMatter", "watchlist.list"]));
   });
 
-  it("visar tomt-läge för tidrapportering när inga entries", () => {
-    timeQuery.data = { entries: [], totalMinutes: 0 };
-    render(<Dashboard />);
+  it("visar tomt-läge för tidrapportering när inga entries", async () => {
+    timeData = { entries: [], totalMinutes: 0 };
+    await renderDashboard();
     expect(screen.getByText(/Ingen tid registrerad idag/i)).toBeInTheDocument();
   });
 
-  it("listar tidsposter och total", () => {
-    timeQuery.data = {
+  it("listar tidsposter och total", async () => {
+    timeData = {
       entries: [
         { id: "te1", minutes: 60, description: "Möte med klient", billable: true,
           matter: { id: "m1", matterNumber: "2026-0001", title: "Tvist" }, date: new Date() },
       ],
       totalMinutes: 60,
     };
-    render(<Dashboard />);
+    await renderDashboard();
     expect(screen.getByText("Möte med klient")).toBeInTheDocument();
     // Decimaltimmar (#1542): raden "1 h" och totalen i headern "(1 h)".
     expect(screen.getByText("1 h")).toBeInTheDocument();
     expect(screen.getByText("(1 h)")).toBeInTheDocument();
   });
 
-  it("tidsumman ärver rubrikens utseende, Fristers räknare är oförändrad (#1673)", () => {
-    timeQuery.data = { entries: [], totalMinutes: 60 };
-    watchlistQuery.data = { items: [{ kind: "deadline", severity: "passed", title: "Tidsfrist passerad: Svaromål", detail: "d", matterId: "m1", matterNumber: "2026-0001", at: "2026-01-01", amountOre: null, link: { route: "matters", id: "m1" }, taskId: "t9" }] };
-    render(<Dashboard />);
+  it("tidsumman ärver rubrikens utseende, Fristers räknare är oförändrad (#1673)", async () => {
+    timeData = { entries: [], totalMinutes: 60 };
+    watchlistData = { items: [{ kind: "deadline", severity: "passed", title: "Tidsfrist passerad: Svaromål", detail: "d", matterId: "m1", matterNumber: "2026-0001", at: "2026-01-01", amountOre: null, link: { route: "matters", id: "m1" }, taskId: "t9" }] };
+    await renderDashboard();
     const sum = screen.getByText("(1 h)");
     expect(sum.className).toBe("");
     expect(sum.closest("h2")?.className).toContain("font-semibold text-gray-900");
     expect(screen.getByText("(1, 1 passerade)").className).toBe("text-xs font-normal text-gray-600");
   });
 
-  it("dedupar 'Senaste ärenden' från timeEntries", () => {
-    timeQuery.data = {
+  it("dedupar 'Senaste ärenden' från timeEntries", async () => {
+    timeData = {
       entries: [
         { id: "te1", minutes: 30, description: "X", billable: true,
           matter: { id: "m1", matterNumber: "2026-0001", title: "Tvist" }, date: new Date() },
@@ -164,7 +157,7 @@ describe("Dashboard", () => {
       ],
       totalMinutes: 180,
     };
-    render(<Dashboard />);
+    await renderDashboard();
     // "Senaste ärenden"-listan ska visa varje matter en gång (oavsett dubbletter i entries)
     expect(screen.getAllByText(/2026-0001 — Tvist/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/2026-0002 — Annat/).length).toBeGreaterThan(0);
@@ -195,23 +188,25 @@ describe("Dashboard — pilarna stegar en dag i taget (#2095)", () => {
     ["Igår", "Idag", "Imorgon"].filter((name) => screen.getByRole("button", { name }).getAttribute("aria-pressed") === "true");
   const follows = (a: Node, b: Node): boolean => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-  it("‹ står före dagsvalet och › efter datumfältet", () => {
-    const { container } = render(<Dashboard />);
+  it("‹ står före dagsvalet och › efter datumfältet", async () => {
+    const { container } = await renderDashboard();
     expect(follows(prev(), screen.getByRole("group", { name: "Dag" }))).toBe(true);
     expect(follows(dateInput(container), next())).toBe(true);
     expect(heading()).toHaveTextContent("Idag");
     expect(heading()).toHaveClass("capitalize");
   });
 
-  it("‹ ger Igår, sedan veckodagen; › tre gånger därifrån ger Imorgon", () => {
-    const { container } = render(<Dashboard />);
+  it("‹ ger Igår, sedan veckodagen; › tre gånger därifrån ger Imorgon", async () => {
+    const { container, fake } = await renderDashboard();
     fireEvent.click(prev());
     expect(heading()).toHaveTextContent("Igår");
     expect(pressed()).toEqual(["Igår"]);
     expect(dateInput(container).value).toBe("2026-11-23");
-    const inputs: Array<{ from?: Date }> = timeListInput.mock.calls.map((call: [{ from?: Date }]) => call[0]);
-    const dayQueries = inputs.map((input) => input.from).filter((from) => from !== undefined);
-    expect(dayQueries.at(-1)).toEqual(new Date("2026-11-23T00:00:00"));
+    await waitFor(() => {
+      const inputs = callsTo(fake, "timeEntry.list") as Array<{ from?: Date }>;
+      const dayQueries = inputs.map((input) => input.from).filter((from) => from !== undefined);
+      expect(dayQueries.at(-1)).toEqual(new Date("2026-11-23T00:00:00"));
+    });
     fireEvent.click(prev());
     expect(heading()).toHaveTextContent("söndag 22 november 2026");
     expect(pressed()).toEqual([]);
@@ -221,15 +216,15 @@ describe("Dashboard — pilarna stegar en dag i taget (#2095)", () => {
     expect(pressed()).toEqual(["Imorgon"]);
   });
 
-  it("pilarna stegar från ett datum som valts i fältet", () => {
-    const { container } = render(<Dashboard />);
+  it("pilarna stegar från ett datum som valts i fältet", async () => {
+    const { container } = await renderDashboard();
     fireEvent.change(dateInput(container), { target: { value: "2001-01-01" } });
     fireEvent.click(next());
     expect(dateInput(container).value).toBe("2001-01-02");
   });
 
-  it("ett tömt datumfält stänger av pilarna och lämnar dagnamnet tomt", () => {
-    const { container } = render(<Dashboard />);
+  it("ett tömt datumfält stänger av pilarna och lämnar dagnamnet tomt", async () => {
+    const { container } = await renderDashboard();
     fireEvent.change(dateInput(container), { target: { value: "" } });
     expect(prev()).toBeDisabled();
     expect(next()).toBeDisabled();
@@ -245,24 +240,25 @@ describe("Dashboard — Stapeldiagram med egna tider från i dag (#2112)", () =>
     vi.setSystemTime();
   });
 
-  it("rutan finns och frågar efter den inloggades vecka som innehåller i dag", () => {
-    const { container } = render(<Dashboard />);
-    expect(container.querySelector('[data-panel="chart"]')).not.toBeNull();
-    expect(chartCalls.at(-1)).toEqual({ userId: "u1", from: "2026-11-23", to: "2026-11-29", granularity: "day" });
+  it("rutan finns och frågar efter den inloggades vecka som innehåller i dag", async () => {
+    const view = await renderDashboard();
+    expect(view.container.querySelector('[data-panel="chart"]')).not.toBeNull();
+    expect(chartCalls(view).at(-1)).toEqual({ userId: "u1", from: "2026-11-23", to: "2026-11-29", granularity: "day" });
   });
 
-  it("ingen fråga innan user.current har svarat — rutan säger Laddar...", () => {
-    meQuery.data = undefined;
-    const { container } = render(<Dashboard />);
-    expect(chartCalls).toHaveLength(0);
-    expect(container.querySelector('[data-panel="chart"]')).toHaveTextContent("Laddar...");
+  it("ingen fråga innan user.current har svarat — rutan säger Laddar...", async () => {
+    meData = undefined;
+    const view = await renderDashboard();
+    expect(chartCalls(view)).toHaveLength(0);
+    expect(view.container.querySelector('[data-panel="chart"]')).toHaveTextContent("Laddar...");
   });
 
-  it("dagväljaren i sidhuvudet ändrar inte diagrammets fråga", () => {
-    render(<Dashboard />);
+  it("dagväljaren i sidhuvudet ändrar inte diagrammets fråga", async () => {
+    const view = await renderDashboard();
     fireEvent.click(screen.getByRole("button", { name: "Igår" }));
     fireEvent.click(headerArrow("Föregående dag"));
-    const periods = new Set(chartCalls.map((c) => `${c.from}..${c.to}`));
+    await settled(view);
+    const periods = new Set(chartCalls(view).map((c) => `${c.from}..${c.to}`));
     expect([...periods]).toEqual(["2026-11-23..2026-11-29"]);
   });
 });

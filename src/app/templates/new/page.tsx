@@ -1,19 +1,21 @@
 "use client";
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { TemplateEditor } from "@/components/settings/template-editor";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 
 export default function NewTemplatePage() {
   const router = useRouter();
-  const utils = trpc.useUtils();
+  const t = useTRPC();
+  const queryClient = useQueryClient();
 
-  const create = trpc.documentTemplate.create.useMutation({
+  const create = useMutation(t.documentTemplate.create.mutationOptions({
     onSuccess: () => {
-      void utils.documentTemplate.list.invalidate();
+      void queryClient.invalidateQueries(t.documentTemplate.list.queryFilter());
       router.push("/templates");
     },
-  });
+  }));
 
   return (
     <div className="p-6 flex flex-col h-full">

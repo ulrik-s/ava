@@ -1,11 +1,12 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 import { useRouteId } from "@/lib/client/demo/use-route-id";
 import { labelForUserRole } from "@/lib/client/labels";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { mileageRateFromFormValue, mileageRateToFormValue } from "@/lib/shared/mileage-rate";
 import { UserForm, type UserFormState } from "../_user-form";
 
@@ -17,8 +18,9 @@ const EMPTY_FORM: UserFormState = {
 /** Datalager + handlers för redigera-användare (utbrutet → komponenten ≤ max-lines/#6). */
 function useEditUser(id: string) {
   const router = useRouter();
-  const utils = trpc.useUtils();
-  const user = trpc.user.getById.useQuery({ id });
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const user = useQuery(t.user.getById.queryOptions({ id }));
 
   const [form, setForm] = useState<UserFormState>(EMPTY_FORM);
   const [passwordError, setPasswordError] = useState("");
@@ -43,20 +45,20 @@ function useEditUser(id: string) {
   }, [user.data, initialized]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  const updateUser = trpc.user.update.useMutation({
+  const updateUser = useMutation(t.user.update.mutationOptions({
     onSuccess: () => {
-      void utils.user.list.invalidate();
-      void utils.user.getById.invalidate({ id });
+      void queryClient.invalidateQueries(t.user.list.queryFilter());
+      void queryClient.invalidateQueries(t.user.getById.queryFilter({ id }));
       router.push("/users");
     },
-  });
+  }));
 
-  const deleteUser = trpc.user.delete.useMutation({
+  const deleteUser = useMutation(t.user.delete.mutationOptions({
     onSuccess: () => {
-      void utils.user.list.invalidate();
+      void queryClient.invalidateQueries(t.user.list.queryFilter());
       router.push("/users");
     },
-  });
+  }));
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

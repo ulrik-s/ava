@@ -2,45 +2,59 @@
  * Test för NewUserPage — formulär för att skapa användare.
  */
 
-import { render, screen, fireEvent, within } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest-compat";
+import { screen, fireEvent, within, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest-compat";
 import NewUserPage from "@/app/users/new/page";
 import { USER_ROLE_LABELS } from "@/lib/shared/schemas/enums";
+import { invalidatedPaths, never } from "../../../../helpers/trpc-fake";
+import { renderWithSeededTrpc, seedQuery, type SeededTrpcRender } from "../../../../helpers/trpc-seeded";
 
 const routerPush = vi.fn();
-const utilsMock = { user: { list: { invalidate: vi.fn() } } };
-const createMutate = vi.fn();
-const createState = { isPending: false, error: null as null | { message: string } };
+/** Svaret på `user.create` (kastar = serverns fel). */
+let createReply: (input: unknown) => unknown = () => ({ id: "ny" });
+let view: SeededTrpcRender | undefined;
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: routerPush }),
 }));
 
-vi.mock("@/lib/client/trpc", () => ({
-  trpc: {
-    useUtils: () => utilsMock,
-    user: {
-      create: {
-        useMutation: () => ({
-          mutate: createMutate,
-          isPending: createState.isPending,
-          error: createState.error,
-        }),
-      },
-    },
-    organization: {
-      getSettings: { useQuery: () => ({ data: undefined }) },
-    },
-  },
-}));
+/** Renderar sidan under den nya tRPC-bindningen; byrån har inga egna timpriser. */
+function render(ui: React.ReactElement): SeededTrpcRender {
+  view = renderWithSeededTrpc(ui, { "user.create": (input) => createReply(input) }, (t, qc) => {
+    seedQuery(qc, t.organization.getSettings.queryKey(), {});
+  });
+  return view;
+}
+
+/** Indata till `user.create`, i ordning. */
+function creates(): Array<Record<string, unknown>> {
+  return (view?.fake.calls ?? []).filter((c) => c.path === "user.create").map((c) => c.input as Record<string, unknown>);
+}
+
+/** Väntar in det första `user.create`. */
+async function firstCreate(): Promise<Record<string, unknown>> {
+  await waitFor(() => expect(creates()).toHaveLength(1));
+  return creates()[0] ?? {};
+}
+
+/** Fyller i namn, e-post och (i demon) lösenorden, och skickar formuläret. */
+function submitValid(container: HTMLElement): void {
+  fireEvent.change(container.querySelectorAll("input")[0]!, { target: { value: "Anna" } });
+  fireEvent.change(container.querySelector('input[type="email"]')!, { target: { value: "anna@x.se" } });
+  const passwordInputs = container.querySelectorAll('input[type="password"]');
+  fireEvent.change(passwordInputs[0]!, { target: { value: "secret" } });
+  fireEvent.change(passwordInputs[1]!, { target: { value: "secret" } });
+  fireEvent.click(screen.getByRole("button", { name: /Skapa användare/i }));
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
   // Lösenordsfälten finns bara utan OIDC (#1109) → dessa tester gäller demon.
   localStorage.setItem("ava.firma", JSON.stringify({ tier: "demo" }));
-  createState.isPending = false;
-  createState.error = null;
+  createReply = () => ({ id: "ny" });
+  view = undefined;
 });
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe("NewUserPage", () => {
   it("renderar rubrik och formulär", () => {
@@ -60,19 +74,13 @@ describe("NewUserPage", () => {
     fireEvent.change(passwordInputs[1]!, { target: { value: "different" } });
     fireEvent.click(screen.getByRole("button", { name: /Skapa användare/i }));
     expect(screen.getByText(/matchar inte/i)).toBeInTheDocument();
-    expect(createMutate).not.toHaveBeenCalled();
+    expect(creates()).toEqual([]);
   });
 
-  it("anropar create-mutation med formdata vid submit", () => {
+  it("anropar create-mutation med formdata vid submit", async () => {
     const { container } = render(<NewUserPage />);
-    fireEvent.change(container.querySelectorAll("input")[0]!, { target: { value: "Anna" } });
-    fireEvent.change(container.querySelector('input[type="email"]')!, { target: { value: "anna@x.se" } });
-    const passwordInputs = container.querySelectorAll('input[type="password"]');
-    fireEvent.change(passwordInputs[0]!, { target: { value: "secret" } });
-    fireEvent.change(passwordInputs[1]!, { target: { value: "secret" } });
-    fireEvent.click(screen.getByRole("button", { name: /Skapa användare/i }));
-    expect(createMutate).toHaveBeenCalledTimes(1);
-    expect(createMutate.mock.calls[0]![0]).toMatchObject({
+    submitValid(container);
+    expect(await firstCreate()).toMatchObject({
       name: "Anna",
       email: "anna@x.se",
       role: "LAWYER",
@@ -81,16 +89,25 @@ describe("NewUserPage", () => {
     });
   });
 
-  it("visar 'Sparar...' när mutation pending", () => {
-    createState.isPending = true;
-    render(<NewUserPage />);
-    expect(screen.getByRole("button", { name: /Sparar/i })).toBeDisabled();
+  it("visar 'Sparar...' när mutation pending", async () => {
+    createReply = never;
+    const { container } = render(<NewUserPage />);
+    submitValid(container);
+    expect(await screen.findByRole("button", { name: /Sparar/i })).toBeDisabled();
   });
 
-  it("visar felmeddelande från servern", () => {
-    createState.error = { message: "E-post finns redan" };
-    render(<NewUserPage />);
-    expect(screen.getByText("E-post finns redan")).toBeInTheDocument();
+  it("visar felmeddelande från servern", async () => {
+    createReply = () => { throw new Error("E-post finns redan"); };
+    const { container } = render(<NewUserPage />);
+    submitValid(container);
+    expect(await screen.findByText("E-post finns redan")).toBeInTheDocument();
+  });
+
+  it("en skapad användare hämtar om listan och går till /users", async () => {
+    const { container } = render(<NewUserPage />);
+    submitValid(container);
+    await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/users"));
+    if (view) expect(invalidatedPaths(view.invalidate)).toEqual(["user.list"]);
   });
 
   it("rollvalet listar exakt rollerna i USER_ROLE_LABELS, i samma ordning (#1990)", () => {
@@ -100,7 +117,7 @@ describe("NewUserPage", () => {
     expect(options.map((o) => o.textContent)).toEqual(["Admin", "Advokat", "Assistent"]);
   });
 
-  it("byter roll till ADMIN och submittar", () => {
+  it("byter roll till ADMIN och submittar", async () => {
     const { container } = render(<NewUserPage />);
     fireEvent.change(container.querySelectorAll("input")[0]!, { target: { value: "B" } });
     fireEvent.change(container.querySelector('input[type="email"]')!, { target: { value: "b@x.se" } });
@@ -110,10 +127,10 @@ describe("NewUserPage", () => {
     fireEvent.change(passwords[0]!, { target: { value: "pp" } });
     fireEvent.change(passwords[1]!, { target: { value: "pp" } });
     fireEvent.click(screen.getByRole("button", { name: /Skapa användare/i }));
-    expect(createMutate.mock.calls[0]![0].role).toBe("ADMIN");
+    expect((await firstCreate()).role).toBe("ADMIN");
   });
 
-  it("ändrar timpriser och milersättning", () => {
+  it("ändrar timpriser och milersättning", async () => {
     const { container } = render(<NewUserPage />);
     fireEvent.change(screen.getByLabelText(/^Timarvode \(kr/), { target: { value: "3500" } });
     fireEvent.change(screen.getByLabelText(/^Tidsspillan \(kr/), { target: { value: "1487" } });
@@ -124,7 +141,7 @@ describe("NewUserPage", () => {
     fireEvent.change(passwords[0]!, { target: { value: "pp" } });
     fireEvent.change(passwords[1]!, { target: { value: "pp" } });
     fireEvent.click(screen.getByRole("button", { name: /Skapa användare/i }));
-    const arg = createMutate.mock.calls[0]![0];
+    const arg = await firstCreate();
     // kr/h lagras i öre, som tidsposterna — en karta per kategori (#1206).
     expect(arg.hourlyRates).toEqual({ ARBETE: 350000, TIDSSPILLAN: 148700 });
     // Inmatat i kr/mil, lagras i öre/km (#1527): 25 kr/mil = 250 öre/km.
@@ -142,13 +159,13 @@ describe("NewUserPage — OIDC (#1109)", () => {
     expect(container.querySelectorAll('input[type="password"]')).toHaveLength(0);
   });
 
-  it("skapar användare med bara namn + e-post, utan lösenord", () => {
+  it("skapar användare med bara namn + e-post, utan lösenord", async () => {
     const { container } = render(<NewUserPage />);
     fireEvent.change(container.querySelectorAll("input")[0]!, { target: { value: "Cecilia" } });
     fireEvent.change(container.querySelector('input[type="email"]')!, { target: { value: "cecilia@byra.se" } });
     fireEvent.click(screen.getByRole("button", { name: /Skapa användare/i }));
-    expect(createMutate).toHaveBeenCalledTimes(1);
-    const arg = createMutate.mock.calls[0]![0];
+    const arg = await firstCreate();
+    expect(creates()).toHaveLength(1);
     expect(arg).toMatchObject({ name: "Cecilia", email: "cecilia@byra.se" });
     expect(arg.password).toBeUndefined();
   });

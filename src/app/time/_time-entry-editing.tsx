@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useActiveMatterOptions } from "@/components/matter/use-active-matter-options";
 import {
@@ -13,7 +14,8 @@ import { useSaveTimeEntry } from "@/components/time/use-save-time-entry";
 import type { Column } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/modal";
 import { invalidateUnbilledWork } from "@/lib/client/billing/invalidate-billing-side-effects";
-import { trpc } from "@/lib/client/trpc";
+import { useBillingQueryUtils } from "@/lib/client/billing/use-billing-query-utils";
+import { useTRPC } from "@/lib/client/trpc";
 import { asId, type MatterId } from "@/lib/shared/schemas/ids";
 import { isLockedEntry, LOCKED_ENTRY_HINT, type LockableEntry } from "@/lib/shared/time-entry-lock";
 
@@ -33,15 +35,25 @@ interface Editing {
   matterId: MatterId;
 }
 
+/**
+ * Omläsningen efter en ändring på /time: tidslistan och fakturaförslaget.
+ * /time listar alla ärendens poster, så en omläsning täcker båda ärendena vid
+ * en flytt, och förslaget hämtas om för alla ärenden (#2201), som listan.
+ */
+export function useRefreshTimeList(): () => void {
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const billing = useBillingQueryUtils();
+  return () => { void queryClient.invalidateQueries(t.timeEntry.list.queryFilter()); invalidateUnbilledWork(billing); };
+}
+
 /** Ändra + ta bort på /time, med samma formulär som ärendets tidsektion. */
 export function useTimeEntryEditing() {
-  const utils = trpc.useUtils();
+  const t = useTRPC();
   const [editing, setEditing] = useState<Editing | null>(null);
-  // /time listar alla ärendens poster: en omläsning täcker båda ärendena vid en flytt.
-  // Fakturaförslaget hämtas om för alla ärenden (#2201), som listan.
-  const refresh = () => { void utils.timeEntry.list.invalidate(); invalidateUnbilledWork(utils); };
+  const refresh = useRefreshTimeList();
   const saver = useSaveTimeEntry({ refresh, done: () => setEditing(null) });
-  const remove = trpc.timeEntry.delete.useMutation({ onSuccess: refresh });
+  const remove = useMutation(t.timeEntry.delete.mutationOptions({ onSuccess: refresh }));
 
   return {
     editing,

@@ -12,11 +12,12 @@
  * domstolen frågar.
  */
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { HoursInput } from "@/components/ui/hours-input";
 import { SECTION_CARD_CLASS } from "@/components/ui/section-tone";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { formatDecimalHours } from "@/lib/shared/kr-format";
 import { TIME_ENTRY_KIND_LABELS, type TimeEntryKind } from "@/lib/shared/schemas/enums";
 import {
@@ -47,11 +48,12 @@ function slugId(description: string, taken: ReadonlySet<string>): string {
 }
 
 export function StandardAtgarderSection() {
-  const utils = trpc.useUtils();
-  const settings = trpc.organization.getSettings.useQuery();
-  const update = trpc.organization.updateSettings.useMutation({
-    onSuccess: () => void utils.organization.getSettings.invalidate(),
-  });
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const settings = useQuery(t.organization.getSettings.queryOptions());
+  const update = useMutation(t.organization.updateSettings.mutationOptions({
+    onSuccess: () => void queryClient.invalidateQueries(t.organization.getSettings.queryFilter()),
+  }));
 
   const list = settings.data?.standardAtgarder ?? [];
   const save = (next: StandardAtgard[]): void => update.mutate({ standardAtgarder: next });

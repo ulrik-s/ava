@@ -8,17 +8,19 @@
  * Samma uppbyggnad som sidan Att bevaka (`@/app/watchlist/page`).
  */
 
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ListPage } from "@/components/layout/list-page";
 import { useMatterStatusActions } from "@/components/matter/use-matter-status-actions";
 import { RejectedChangesNotice } from "@/components/sync/rejected-changes-notice";
 import { StaleDevicesNotice } from "@/components/sync/stale-devices-notice";
 import { WatchlistList } from "@/components/watchlist/watchlist-list";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 
 export default function ActionItemsPage() {
   const [mine, setMine] = useState(true);
-  const q = trpc.watchlist.actionItems.useQuery({ mine });
+  const t = useTRPC();
+  const q = useQuery(t.watchlist.actionItems.queryOptions({ mine }));
   const items = q.data?.items ?? [];
   const closeActions = useMatterStatusActions();
 
