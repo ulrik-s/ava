@@ -19,9 +19,11 @@ import { SECTION_CARD_CLASS } from "@/components/ui/section-tone";
 import { useCanSeeBackup } from "@/lib/client/backend/server-backup";
 import { useTRPC } from "@/lib/client/trpc";
 import type { HourlyRates } from "@/lib/shared/schemas/hourly-rates";
+import { PanelIntro } from "./_panel-intro";
 import { PaymentTermSection } from "./_payment-term-section";
 import { settingsLayout } from "./_settings-layout";
 import { StandardAtgarderSection } from "./_standard-atgarder-section";
+import { TravelPlacesSection } from "./_travel-places-section";
 import { DocumentKindsSection, MatterTypesSection } from "./_vocabulary-sections";
 import { WatchlistThresholdsSection } from "./_watchlist-thresholds-section";
 
@@ -462,6 +464,7 @@ export default function SettingsPage() {
     { id: "tags", title: "Dokumenttyper", render: () => <><PanelIntro text="Byråns egna dokumenttyper utöver de inbyggda — ett dokument kan ha flera." /><DocumentKindsSection /></> },
     { id: "matter-types", title: "Ärendetyper", render: () => <><PanelIntro text="Typerna ett ärende kategoriseras efter när det läggs upp (admin)." /><MatterTypesSection /></> },
     { id: "atgarder", title: "Standardåtgärder", render: () => <><PanelIntro text="Åtgärder som förekommer i varje ärende — samma beskrivning och tidsåtgång för alla (admin)." /><StandardAtgarderSection /></> },
+    { id: "resor", title: "Resor", render: () => <><PanelIntro text="Platser som juristerna reser till, med restid och mil tur och retur från kontoret. Står platsen i beskrivningen av en ny arbetspost föreslår AVA tidsspillan och milersättning (admin)." /><TravelPlacesSection /></> },
     { id: "watchlist", title: "Frister", render: () => <><PanelIntro text="När ett ärende hamnar under Bör faktureras i Frister (admin)." /><WatchlistThresholdsSection /></> },
     ...(canSeeBackup ? [BACKUP_PANEL] : []),
   ];
@@ -479,10 +482,5 @@ export default function SettingsPage() {
       )}
     />
   );
-}
-
-/** Panelens korta förklaring överst. */
-function PanelIntro({ text }: { text: string }) {
-  return <p className="mb-2 text-xs text-gray-500">{text}</p>;
 }
 

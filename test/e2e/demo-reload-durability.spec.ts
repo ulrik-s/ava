@@ -153,3 +153,22 @@ test("Ändra ärende: ärendetyp, målnummer och betalningssätt sparas och stå
   await expect(header.getByTestId("matter-court-case-number")).toHaveText(`Målnummer: ${caseNumber}`);
   await expect(page.getByTestId("matter-payment-line")).toContainText("Klient betalar allt själv");
 });
+
+// #2294: admin lägger in en plats under Inställningar → Resor, och platsen
+// finns kvar efter omladdning (byråinställningen sparas i det lokala lagret).
+test("Inställningar → Resor: en ny plats finns kvar efter omladdning", async ({ page }) => {
+  await seedDemoLogin(page, BASE);
+  const name = `Påhittad ort ${Date.now()}`;
+  await page.goto(`${BASE}/settings/`);
+  await showPanel(page, "Resor");
+  await page.getByLabel("Namn", { exact: true }).fill(name);
+  await page.getByLabel("Mil t/r").fill("7,5");
+  await page.getByRole("button", { name: "Lägg till" }).click();
+  await expect(page.getByRole("row").filter({ hasText: name })).toBeVisible({ timeout: 25_000 });
+
+  await page.reload();
+  await showPanel(page, "Resor");
+  const row = page.getByRole("row").filter({ hasText: name });
+  await expect(row).toBeVisible({ timeout: 25_000 });
+  await expect(row).toContainText("7,5");
+});

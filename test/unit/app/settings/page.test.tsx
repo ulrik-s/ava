@@ -57,6 +57,10 @@ vi.mock("@/components/layout/panel-page", () => ({
 vi.mock("@/app/settings/_watchlist-thresholds-section", () => ({
   WatchlistThresholdsSection: () => <div data-testid="watchlist-thresholds" />,
 }));
+// Resor (#2294) likaså (travel-places-section.test.tsx).
+vi.mock("@/app/settings/_travel-places-section", () => ({
+  TravelPlacesSection: () => <div data-testid="travel-places" />,
+}));
 // Betalningsvillkoret (#2265) likaså (payment-term-section.test.tsx).
 vi.mock("@/app/settings/_payment-term-section", () => ({
   PaymentTermSection: () => <div data-testid="payment-term" />,
@@ -122,6 +126,13 @@ describe("SettingsPage", () => {
     expect(panel).not.toBeNull();
     expect(panel?.textContent).toContain("När ett ärende hamnar under Bör faktureras i Frister (admin).");
     expect(screen.getByTestId("watchlist-thresholds")).toBeInTheDocument();
+  });
+
+  it("panelen Resor har sin inledning och platslistan (#2294)", () => {
+    const { container } = render(<SettingsPage />);
+    const panel = container.querySelector('[data-panel="resor"]');
+    expect(panel?.textContent).toContain("Platser som juristerna reser till, med restid och mil tur och retur från kontoret.");
+    expect(panel?.querySelector('[data-testid="travel-places"]')).not.toBeNull();
   });
 
   it("betalningsvillkoret står i panelen Byråns uppgifter (#2265)", () => {

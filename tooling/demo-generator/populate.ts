@@ -152,11 +152,13 @@ async function createOffices(c: AnyCaller, rows: Row[]): Promise<void> {
 /** Byråns egna dokument- och ärendetyper — inställningar på organisationen, inga egna rader. */
 async function applyDocumentKinds(c: AnyCaller, orgs: Row[]): Promise<void> {
   for (const o of orgs) {
-    // Byråns egna dokumenttyper (ADR 0038) och ärendetyper (#1656, #2013).
+    // Byråns egna dokumenttyper (ADR 0038), ärendetyper (#1656, #2013) och reseplatser (#2294).
     const kinds = Array.isArray(o.documentKinds) ? o.documentKinds : [];
     if (kinds.length > 0) await c.organization.updateSettings({ documentKinds: kinds });
     const matterTypes = Array.isArray(o.matterTypes) ? o.matterTypes : [];
     if (matterTypes.length > 0) await c.organization.updateSettings({ matterTypes });
+    const travelPlaces = Array.isArray(o.travelPlaces) ? o.travelPlaces : [];
+    if (travelPlaces.length > 0) await c.organization.updateSettings({ travelPlaces });
   }
 }
 

@@ -296,4 +296,9 @@ describe("Seed-data smoke — varje meny-sida körs mot riktig DemoDataStore", (
     const trpc = makeCaller();
     await expect(trpc.organization.getSettings()).resolves.toBeDefined();
   });
+
+  it("/settings — byrån har reseplatser i demon, så panelen Resor inte står tom (#2294)", async () => {
+    const settings = await makeCaller().organization.getSettings();
+    expect(settings.travelPlaces.map((p) => p.name)).toEqual(["Tingsrätten", "Häktet"]);
+  });
 });
