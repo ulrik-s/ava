@@ -114,7 +114,7 @@ export function renderDocs(flow: Flow): string {
     "(`.github/workflows/agent-flow.yml`) stoppar otillåtna övergångar, tar bort det",
     "gamla tillståndet och sköter timeouterna. Flaggor läggs ovanpå tillståndet.",
     `CI som hänger mer än ${flow.ci.hang_minutes} minuter avbryts. Står en sak längre än ${flow.nudge.after}`,
-    `i ett tillstånd med en agent startas agenten igen (knuffen, högst rutinens \`parallel\` starter per körning), utom med ${flow.nudge.skip_flags.map((f) => `\`${f}\``).join(" eller ") || "—"}.`,
+    `i ett tillstånd med en agent startas agenten igen (knuffen, högst rutinens \`parallel\` starter per körning), utom i tillstånd som väntar på en annan sak (\`waits\`) och med ${flow.nudge.skip_flags.map((f) => `\`${f}\``).join(" eller ") || "—"}.`,
     "Klockan stänger också dubblett-PR:er: två körningar som byggt samma issue (den mergade eller äldsta behålls).",
     "",
     ...Object.entries(flow.machines).flatMap(([name, m]) => [machineSection(name, m), ""]),

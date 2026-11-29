@@ -5,7 +5,7 @@ Varje sak har exakt ett tillstånd (en etikett). Flödesvakten
 (`.github/workflows/agent-flow.yml`) stoppar otillåtna övergångar, tar bort det
 gamla tillståndet och sköter timeouterna. Flaggor läggs ovanpå tillståndet.
 CI som hänger mer än 60 minuter avbryts. Står en sak längre än 2h
-i ett tillstånd med en agent startas agenten igen (knuffen, högst rutinens `parallel` starter per körning), utom med `blockerad` eller `väntar-på-användaren` eller `auto-godkänn`.
+i ett tillstånd med en agent startas agenten igen (knuffen, högst rutinens `parallel` starter per körning), utom i tillstånd som väntar på en annan sak (`waits`) och med `blockerad` eller `väntar-på-användaren` eller `auto-godkänn`.
 Klockan stänger också dubblett-PR:er: två körningar som byggt samma issue (den mergade eller äldsta behålls).
 
 ## intake (`ulrik-s/ava-feedback`, issues)
