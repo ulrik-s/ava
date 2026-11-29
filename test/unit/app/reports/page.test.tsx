@@ -3,29 +3,36 @@
  * inloggade, en Advokat har bara sig själv, en Admin har Alla överst.
  */
 
-import { screen, fireEvent, within } from "@testing-library/react";
+import { screen, fireEvent, render, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest-compat";
 import ReportsPage from "@/app/reports/page";
+import { TrpcProviders } from "@/components/shell/trpc-providers";
+import { asId } from "@/lib/shared/schemas/ids";
+import { stockholmDay } from "@/lib/shared/stockholm-time";
 import { rowOrder, rowWith, sortColumn } from "../../../helpers/data-table";
-import { NEW_TRPC_BINDING, renderWithNewTrpc, type NewTrpcRender } from "../../../helpers/trpc-classic-mock";
-import { seedQuery } from "../../../helpers/trpc-seeded";
+import { callsTo, DATA_TABLE_HANDLERS } from "../../../helpers/trpc-both-fake";
+import { fakeTrpcClient, fakeTrpcLink, never, type FakeTrpcLink } from "../../../helpers/trpc-fake";
+import { seededQueryClient, seedQuery } from "../../../helpers/trpc-seeded";
 
-const usersQuery = {
-  data: undefined as Record<string, unknown> | undefined,
-};
-const reportQuery = {
-  data: undefined as Record<string, unknown> | null | undefined,
-  isLoading: false,
-  error: null as { message: string } | null,
-};
-const chartCalls: Array<{ userId?: string; from: string; to: string; granularity: string }> = [];
-const currentUser = { data: undefined as { id: string; role: string } | undefined };
-const reportCalls: Array<{ input: Record<string, unknown>; enabled: boolean }> = [];
-const arCalls: Array<Record<string, unknown>> = [];
-const billedQuery = {
-  data: undefined as Record<string, unknown> | undefined,
-  isLoading: false,
-};
+/** `user.list`; `undefined` = listan laddar fortfarande. */
+let usersData: Record<string, unknown> | undefined;
+/** Den inloggade (`user.current`); `undefined` = rollen är inte känd än. */
+let currentUser: { id: string; role: string } | undefined;
+/** `reports.perLawyer`; `undefined` = rapporten laddar fortfarande. */
+let reportData: Record<string, unknown> | null | undefined;
+/** Satt = `reports.perLawyer` svarar med felet. */
+let reportError: string | null;
+let fake: FakeTrpcLink | undefined;
+
+/** Rapportens svar: felet, eller datat (inget data = laddar). */
+function perLawyerReply(): unknown {
+  if (reportError) throw new Error(reportError);
+  return reportData === undefined ? never() : reportData;
+}
+
+/** Svar som laddar för evigt när datat saknas. */
+const orNever = (data: unknown): unknown => (data === undefined ? never() : data);
 
 // Dockytan (#1184) kräver en riktig webbläsarlayout — här renderas huvudet och
 // alla paneler efter varandra, synkront, så testerna kan granska innehållet.
@@ -35,67 +42,53 @@ vi.mock("@/components/layout/panel-page", () => ({
   ),
 }));
 
-vi.mock("@/lib/client/trpc", () => ({
-  ...NEW_TRPC_BINDING,
-  trpc: {
-    useUtils: () => ({ prefs: { get: { invalidate: vi.fn() } } }),
-    user: {
-      list: { useQuery: () => usersQuery },
-      current: { useQuery: () => currentUser },
-    },
-    timeEntry: {
-      chart: {
-        useQuery: (input: (typeof chartCalls)[number]) => {
-          chartCalls.push(input);
-          return { data: { totalMinutes: 0, billableMinutes: 0, bars: [] } };
-        },
-      },
-    },
-    reports: {
-      perLawyer: {
-        useQuery: (input: Record<string, unknown>, opts: { enabled: boolean }) => {
-          reportCalls.push({ input, enabled: opts.enabled });
-          return reportQuery;
-        },
-      },
-      billed: { useQuery: () => billedQuery },
-      arSummary: {
-        useQuery: (input: Record<string, unknown>) => {
-          arCalls.push(input);
-          return { data: undefined, isLoading: false };
-        },
-      },
-    },
-    prefs: {
-      get: { useQuery: () => ({ data: undefined, isLoading: false }) },
-      save: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clear: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      setOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clearOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-    },
-  },
-}));
-
-/** Renderar som den inloggade (`user.current`, som tittaren på rapporterna läser med den nya bindningen). */
-function renderAsViewer(ui: React.ReactElement): NewTrpcRender {
-  return renderWithNewTrpc(ui, {
-    handlers: { "user.current": () => currentUser.data },
-    seed: (t, qc) => { seedQuery(qc, t.user.current.queryKey(), currentUser.data); },
-  });
+/** Periodens första ritning: årets första dag till i dag, som sidan väljer. */
+function defaultPeriod(): { from: string; to: string } {
+  const to = stockholmDay(new Date());
+  return { from: `${to.slice(0, 4)}-01-01`, to };
 }
+
+/**
+ * Renderar som den inloggade under båda tRPC-bindningarna (diagrammet läser
+ * ännu den klassiska), med användarna, den inloggade och rapporten i cachen
+ * så att första ritningen visar dem (som den gamla mocken gav).
+ */
+function renderAsViewer(ui: React.ReactElement): ReturnType<typeof render> {
+  const link = fakeTrpcLink({
+    ...DATA_TABLE_HANDLERS,
+    "user.current": () => orNever(currentUser),
+    "user.list": () => orNever(usersData),
+    "reports.perLawyer": perLawyerReply,
+    // Kundfordringarna saknas (null): sektionen ritar bara rubriken.
+    "reports.arSummary": () => null,
+    "timeEntry.chart": () => ({ totalMinutes: 0, billableMinutes: 0, bars: [] }),
+  });
+  fake = link;
+  const queryClient = seededQueryClient(link, (t, qc) => {
+    if (currentUser) seedQuery(qc, t.user.current.queryKey(), currentUser);
+    if (usersData) seedQuery(qc, t.user.list.queryKey({}), usersData);
+    if (currentUser && reportData !== undefined) {
+      seedQuery(qc, t.reports.perLawyer.queryKey({ ...defaultPeriod(), userId: asId<"UserId">(currentUser.id) }), reportData);
+    }
+  });
+  const trpcClient = fakeTrpcClient(link.link);
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <TrpcProviders trpcClient={trpcClient} queryClient={queryClient}>{children}</TrpcProviders>
+  );
+  return render(ui, { wrapper });
+}
+
+/** Indata till en procedur, i ordning. */
+const inputsTo = (path: string): unknown[] => (fake ? callsTo(fake, path) : []);
+const lastInput = (path: string): unknown => inputsTo(path).at(-1);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  chartCalls.length = 0;
-  reportCalls.length = 0;
-  arCalls.length = 0;
-  currentUser.data = { id: "u1", role: "ADMIN" };
-  usersQuery.data = { users: [{ id: "u1", name: "Anna" }, { id: "u2", name: "Bo" }] };
-  reportQuery.data = undefined;
-  reportQuery.isLoading = false;
-  reportQuery.error = null;
-  billedQuery.data = undefined;
-  billedQuery.isLoading = false;
+  fake = undefined;
+  currentUser = { id: "u1", role: "ADMIN" };
+  usersData = { users: [{ id: "u1", name: "Anna" }, { id: "u2", name: "Bo" }] };
+  reportData = undefined;
+  reportError = null;
 });
 
 const sampleReport = {
@@ -157,10 +150,11 @@ describe("ReportsPage", () => {
     expect(screen.getByText(/Advokat/i)).toBeInTheDocument();
   });
 
-  it("visar Laddar... i select när users inte är laddade", () => {
-    usersQuery.data = undefined;
+  it("visar Laddar... i select när users inte är laddade", async () => {
+    usersData = undefined;
     renderAsViewer(<ReportsPage />);
-    expect(screen.getByText(/Laddar\.\.\./i)).toBeInTheDocument();
+    // Diagrammet (egen fråga) visar också "Laddar..." tills dess svar kommit.
+    await waitFor(() => expect(screen.getByText(/Laddar\.\.\./i)).toBeInTheDocument());
   });
 
   it("listar advokater i select", () => {
@@ -172,77 +166,81 @@ describe("ReportsPage", () => {
   });
 
   it("visar Laddar rapport... när report.isLoading", () => {
-    reportQuery.isLoading = true;
+    // Utan rapportdata svarar servern aldrig: frågan står kvar som laddande.
     renderAsViewer(<ReportsPage />);
     expect(screen.getAllByText(/Laddar rapport/i).length).toBeGreaterThan(0); // en per rapportpanel (#1184)
   });
 
-  it("rapporten felar → panelerna visar felet, inte \"Välj jurist och period.\" (#1303)", () => {
-    reportQuery.error = { message: "w.getUTCFullYear is not a function" };
+  it("rapporten felar → panelerna visar felet, inte \"Välj jurist och period.\" (#1303)", async () => {
+    reportError = "w.getUTCFullYear is not a function";
     renderAsViewer(<ReportsPage />);
-    expect(screen.getAllByText(/Rapporten kunde inte hämtas: w.getUTCFullYear is not a function/).length).toBe(4);
+    await waitFor(() => expect(screen.getAllByText(/Rapporten kunde inte hämtas: w.getUTCFullYear is not a function/).length).toBe(4));
     expect(screen.queryByText("Välj jurist och period.")).toBeNull();
   });
 
   it("advokaten finns inte (null) → säger det (#1303)", () => {
-    reportQuery.data = null;
+    reportData = null;
     renderAsViewer(<ReportsPage />);
     expect(screen.getAllByText("Advokaten hittades inte.").length).toBe(4);
     expect(screen.queryByText("Välj jurist och period.")).toBeNull();
   });
 
   it("innan rollen är känd: Laddar... och ingen rapport, inga kundfordringar och inget diagram (#2116)", () => {
-    currentUser.data = undefined;
+    currentUser = undefined;
     renderAsViewer(<ReportsPage />);
     expect(screen.getByRole("option", { name: "Laddar..." })).toBeInTheDocument();
-    expect(reportCalls.every((c) => !c.enabled)).toBe(true);
-    expect(arCalls).toHaveLength(0);
-    expect(chartCalls).toHaveLength(0);
+    // Avstängd fråga (enabled: false) når aldrig servern.
+    expect(inputsTo("reports.perLawyer")).toHaveLength(0);
+    expect(inputsTo("reports.arSummary")).toHaveLength(0);
+    expect(inputsTo("timeEntry.chart")).toHaveLength(0);
     // Rapportpanelerna, kundfordringarna och diagrammet väntar.
     expect(screen.getAllByText("Välj jurist och period.").length).toBe(6);
   });
 
-  it("förvald är den inloggade, också när den inte står först i listan (#2116)", () => {
-    currentUser.data = { id: "u2", role: "ADMIN" };
+  it("förvald är den inloggade, också när den inte står först i listan (#2116)", async () => {
+    currentUser = { id: "u2", role: "ADMIN" };
     renderAsViewer(<ReportsPage />);
     expect(screen.getByRole<HTMLSelectElement>("combobox").value).toBe("u2");
-    expect(reportCalls[reportCalls.length - 1]).toMatchObject({ input: { userId: "u2" }, enabled: true });
+    await waitFor(() => expect(lastInput("reports.perLawyer")).toMatchObject({ userId: "u2" }));
   });
 
-  it("en Advokat har bara sig själv i listan (#2116)", () => {
-    currentUser.data = { id: "u2", role: "LAWYER" };
+  it("en Advokat har bara sig själv i listan (#2116)", async () => {
+    currentUser = { id: "u2", role: "LAWYER" };
     renderAsViewer(<ReportsPage />);
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Bo"]);
-    expect(reportCalls[reportCalls.length - 1]?.input).toMatchObject({ userId: "u2" });
+    await waitFor(() => expect(lastInput("reports.perLawyer")).toMatchObject({ userId: "u2" }));
   });
 
-  it("en Admin har Alla överst; med Alla gäller allt hela byrån (#2116)", () => {
-    reportQuery.data = {
+  it("en Admin har Alla överst; med Alla gäller allt hela byrån (#2116)", async () => {
+    reportData = {
       ...sampleReport, scope: "firm", user: null,
     };
     renderAsViewer(<ReportsPage />);
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Alla", "Anna", "Bo"]);
     fireEvent.change(screen.getByRole<HTMLSelectElement>("combobox"), { target: { value: "ALLA" } });
 
-    expect(reportCalls[reportCalls.length - 1]?.input).not.toHaveProperty("userId");
-    expect(arCalls[arCalls.length - 1]).not.toHaveProperty("userId");
-    expect(chartCalls[chartCalls.length - 1]).not.toHaveProperty("userId");
+    // Byråns rapport hämtas på nytt (ny nyckel utan userId).
+    expect(await screen.findByText("Alla", { selector: "div" })).toBeInTheDocument();
+    expect(lastInput("reports.perLawyer")).not.toHaveProperty("userId");
+    await waitFor(() => expect(inputsTo("reports.arSummary").length).toBeGreaterThan(1));
+    expect(lastInput("reports.arSummary")).not.toHaveProperty("userId");
+    await waitFor(() => expect(inputsTo("timeEntry.chart").length).toBeGreaterThan(1));
+    expect(lastInput("timeEntry.chart")).not.toHaveProperty("userId");
     expect(screen.queryByText(/andel för/)).toBeNull();
-    expect(screen.getByText("Alla", { selector: "div" })).toBeInTheDocument();
     expect(screen.getByText("Ärenden där någon på byrån har registrerat tid eller utlägg.")).toBeInTheDocument();
     expect(screen.getByText(/Debiterbar tid och utlägg för hela byrån inom perioden som/)).toBeInTheDocument();
   });
 
-  it("för en vald advokat: namnet i texterna och kundfordringarna för advokaten", () => {
-    reportQuery.data = sampleReport;
+  it("för en vald advokat: namnet i texterna och kundfordringarna för advokaten", async () => {
+    reportData = sampleReport;
     renderAsViewer(<ReportsPage />);
     expect(screen.getByText("Ärenden där Anna har registrerat tid eller utlägg.")).toBeInTheDocument();
     expect(screen.getByText(/Debiterbar tid och utlägg för Anna inom perioden/)).toBeInTheDocument();
-    expect(arCalls[arCalls.length - 1]).toMatchObject({ userId: "u1" });
+    await waitFor(() => expect(lastInput("reports.arSummary")).toMatchObject({ userId: "u1" }));
   });
 
   it("renderar SummaryCard, MattersTable, WeeklyTable och UnbilledTable när data finns", () => {
-    reportQuery.data = sampleReport;
+    reportData = sampleReport;
     renderAsViewer(<ReportsPage />);
     expect(screen.getByText(/Ärenden under perioden/)).toBeInTheDocument();
     expect(screen.getByText(/Timdebitering per vecka/)).toBeInTheDocument();
@@ -252,7 +250,7 @@ describe("ReportsPage", () => {
   });
 
   it("tid visas i decimaltimmar med enhet i rubrikerna (#1542)", () => {
-    reportQuery.data = sampleReport;
+    reportData = sampleReport;
     renderAsViewer(<ReportsPage />);
     expect(screen.getByText("10 h")).toBeInTheDocument(); // totalt 600 min
     expect(screen.getByText("8 h")).toBeInTheDocument(); // debiterbart 480 min
@@ -262,7 +260,7 @@ describe("ReportsPage", () => {
   });
 
   it("visar tomtmeddelande när matters är tom lista", () => {
-    reportQuery.data = {
+    reportData = {
       ...sampleReport,
       matters: [],
       weeklyRows: [
@@ -299,7 +297,7 @@ describe("ReportsPage", () => {
   });
 
   it("Exportera Excel laddar ner rapporten som CSV byggd i klienten, utan nätverksanrop (#1793)", async () => {
-    reportQuery.data = sampleReport;
+    reportData = sampleReport;
     const fetchMock = vi.fn();
     global.fetch = fetchMock; // fetch får aldrig anropas
     const blobs: Blob[] = [];
@@ -330,15 +328,15 @@ describe("ReportsPage", () => {
     click.mockRestore();
   });
 
-  it("rutan Stapeldiagram visar veckan som innehåller Till för vald advokat, och ett nytt Till flyttar den (#2110)", () => {
+  it("rutan Stapeldiagram visar veckan som innehåller Till för vald advokat, och ett nytt Till flyttar den (#2110)", async () => {
     const { container } = renderAsViewer(<ReportsPage />);
     expect(container.querySelector('[data-panel="chart"]')).not.toBeNull();
     fireEvent.change(screen.getByLabelText("Till"), { target: { value: "2026-04-01" } });
-    expect(chartCalls[chartCalls.length - 1]).toEqual({ userId: "u1", from: "2026-03-30", to: "2026-04-05", granularity: "day" });
+    await waitFor(() => expect(lastInput("timeEntry.chart")).toEqual({ userId: "u1", from: "2026-03-30", to: "2026-04-05", granularity: "day" }));
     expect(screen.getByRole("heading", { name: /^Vecka 14 2026/ })).toBeInTheDocument();
 
     fireEvent.change(screen.getByRole<HTMLSelectElement>("combobox"), { target: { value: "u2" } });
-    expect(chartCalls[chartCalls.length - 1]).toMatchObject({ userId: "u2", from: "2026-03-30" });
+    await waitFor(() => expect(lastInput("timeEntry.chart")).toMatchObject({ userId: "u2", from: "2026-03-30" }));
   });
 });
 
@@ -357,7 +355,7 @@ const ALL_SORTS = ["asc", "desc"] as const;
 
 describe("ReportsPage — sortering per kolumn (#1907)", () => {
   it("Ärenden under perioden sorterar på varje kolumn", () => {
-    reportQuery.data = sortableReport({
+    reportData = sortableReport({
       matters: [
         { matterId: "m1", matterNumber: "2026-0001", title: "Alfa", client: null, paymentMethod: "PRIVAT",
           totalMinutes: 60, billableMinutes: 120, workValueOre: 300, expenseOre: 0 },
@@ -386,7 +384,7 @@ describe("ReportsPage — sortering per kolumn (#1907)", () => {
   });
 
   it("Timdebitering per vecka sorterar på varje kolumn", () => {
-    reportQuery.data = sortableReport({
+    reportData = sortableReport({
       weeklyRows: [
         { isoYear: 2026, week: 2, start: "2026-01-05", end: "2026-01-11", totalMinutes: 60, billableMinutes: 0, workValueOre: 0 },
         { isoYear: 2026, week: 10, start: "2026-03-02", end: "2026-03-08", totalMinutes: 0, billableMinutes: 0, workValueOre: 0 },
@@ -410,7 +408,7 @@ describe("ReportsPage — sortering per kolumn (#1907)", () => {
   });
 
   it("Upparbetat, icke fakturerat sorterar på varje kolumn och varnar för hög risk", () => {
-    reportQuery.data = sortableReport({
+    reportData = sortableReport({
       unbilled: {
         rows: [
           { matterId: "m1", matterNumber: "2026-0001", title: "Alfa", client: "Klient A", paymentMethod: "RATTSHJALP",

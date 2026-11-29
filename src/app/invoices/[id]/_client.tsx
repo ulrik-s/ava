@@ -5,16 +5,18 @@
  * Detaljerad UI är extraherad till _underscore-prefixade child-moduler.
  */
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { inferRouterOutputs } from "@trpc/server";
 import { useState } from "react";
 import { PanelPage } from "@/components/layout/panel-page";
 import { Money } from "@/components/ui/money";
 import { SECTION_CARD_CLASS } from "@/components/ui/section-tone";
 import { invalidateBillingSideEffects } from "@/lib/client/billing/invalidate-billing-side-effects";
+import { useBillingQueryUtils } from "@/lib/client/billing/use-billing-query-utils";
 import { EntityLink } from "@/lib/client/demo/entity-link";
 import { useRouteId } from "@/lib/client/demo/use-route-id";
 import { settlementRowText } from "@/lib/client/kostnadsrakning/faktura-avrakning";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import type { AppRouter } from "@/lib/server/routers/_app";
 import { specCardTotals, specLineOre } from "@/lib/shared/billing/invoice-specification";
 import { computeMatterSettlement, computeRadgivningsavgift, isRadgivningInvoiced, type MatterSettlement } from "@/lib/shared/billing/rattshjalp";
@@ -24,7 +26,7 @@ import { computeInvoiceLedger } from "@/lib/shared/billing/write-off-calc";
 import { formatDecimalHoursWithUnit, formatKr } from "@/lib/shared/kr-format";
 import { ledgerRefOf } from "@/lib/shared/ledger-ref";
 import { INVOICE_STATUS_LABELS, type AmountRounding, type PaymentMethod } from "@/lib/shared/schemas/enums";
-import { asId } from "@/lib/shared/schemas/ids";
+import { asId, type InvoiceId } from "@/lib/shared/schemas/ids";
 import { AmountHeading } from "./_amount-heading";
 import { DispatchHistory } from "./_dispatch-history";
 import { InvoiceActions } from "./_invoice-actions";
@@ -40,8 +42,8 @@ import { SendInvoiceModal } from "./_send-invoice-modal";
 import { WriteOffModal } from "./_write-off-modal";
 
 /** All state + mutationer för fakturadetaljsidan (sätter/öppnar modals, fel). */
-function useInvoiceDetail(id: string) {
-  const utils = trpc.useUtils();
+function useInvoiceDetail(id: InvoiceId) {
+  const t = useTRPC(), queryClient = useQueryClient(), billing = useBillingQueryUtils();
   const [showPayment, setShowPayment] = useState(false);
   const [showPlan, setShowPlan] = useState(false);
   const [showRedo, setShowRedo] = useState(false);
@@ -49,31 +51,32 @@ function useInvoiceDetail(id: string) {
   const [showSend, setShowSend] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const refetchAll = () => {
-    invalidateBillingSideEffects(utils);
-    void utils.invoice.getById.invalidate({ id });
-    void utils.invoice.list.invalidate();
+  const invalidateInvoice = (invoiceId: InvoiceId) => {
+    void queryClient.invalidateQueries(t.invoice.getById.queryFilter({ id: invoiceId }));
+    void queryClient.invalidateQueries(t.invoice.list.queryFilter());
   };
-  const recordPayment = trpc.invoice.recordPayment.useMutation({
-    onSuccess: () => { refetchAll(); setShowPayment(false); setError(null); },
-    onError: (e) => setError(e.message),
+  const refetchAll = () => { invalidateBillingSideEffects(billing); invalidateInvoice(id); };
+  /** Efter ett utskick: historiken, och fakturan (#392: utskick flippar DRAFT→SENT). */
+  const onDispatchRecorded = (invoiceId: InvoiceId) => {
+    void queryClient.invalidateQueries(t.invoiceDispatch.list.queryFilter({ invoiceId }));
+    invalidateInvoice(invoiceId);
+  };
+  /** Lyckat svar: hämta om, stäng modalen (`close`) och nollställ felet; fel visas. */
+  const closing = (close: () => void) => ({
+    onSuccess: () => { refetchAll(); close(); setError(null); },
+    onError: (e: { message: string }) => setError(e.message),
   });
-  const createPlan = trpc.invoice.createPaymentPlan.useMutation({
-    onSuccess: () => { refetchAll(); setShowPlan(false); setError(null); },
-    onError: (e) => setError(e.message),
-  });
-  const cancelPlan = trpc.invoice.cancelPaymentPlan.useMutation({ onSuccess: refetchAll });
-  const setStatus = trpc.invoice.setStatus.useMutation({ onSuccess: refetchAll });
-  const writeOff = trpc.invoice.writeOff.useMutation({
-    onSuccess: () => { refetchAll(); setShowWriteOff(false); setError(null); },
-    onError: (e) => setError(e.message),
-  });
+  const recordPayment = useMutation(t.invoice.recordPayment.mutationOptions(closing(() => setShowPayment(false))));
+  const createPlan = useMutation(t.invoice.createPaymentPlan.mutationOptions(closing(() => setShowPlan(false))));
+  const cancelPlan = useMutation(t.invoice.cancelPaymentPlan.mutationOptions({ onSuccess: refetchAll }));
+  const setStatus = useMutation(t.invoice.setStatus.mutationOptions({ onSuccess: refetchAll }));
+  const writeOff = useMutation(t.invoice.writeOff.mutationOptions(closing(() => setShowWriteOff(false))));
   // "Fel på fakturan?" (#2260): makulera stänger dialogen; kreditera och gör om navigerar vidare.
-  const voidDraft = trpc.invoice.voidDraft.useMutation({ onSuccess: () => { refetchAll(); setShowRedo(false); setError(null); }, onError: (e) => setError(e.message) });
-  const creditAndRedo = trpc.invoice.creditAndRedo.useMutation({ onSuccess: () => { refetchAll(); setError(null); }, onError: (e) => setError(e.message) });
+  const voidDraft = useMutation(t.invoice.voidDraft.mutationOptions(closing(() => setShowRedo(false))));
+  const creditAndRedo = useMutation(t.invoice.creditAndRedo.mutationOptions(closing(() => {})));
 
   return {
-    utils, error, setError,
+    onDispatchRecorded, error, setError,
     show: { payment: showPayment, plan: showPlan, redo: showRedo, writeOff: showWriteOff, send: showSend },
     setShowPayment, setShowPlan, setShowRedo, setShowWriteOff, setShowSend,
     recordPayment, createPlan, cancelPlan, setStatus, writeOff, voidDraft, creditAndRedo,
@@ -102,7 +105,8 @@ function invoiceLedger(inv: Inv): LedgerView {
 export default function InvoiceDetailClient({ id: paramId }: { id: string }) {
   // Static export: sentinel-shell för nya id:n → läs riktiga id:t ur URL:en.
   const id = asId<"InvoiceId">(useRouteId() ?? paramId);
-  const invoice = trpc.invoice.getById.useQuery({ id });
+  const t = useTRPC();
+  const invoice = useQuery(t.invoice.getById.queryOptions({ id }));
   const s = useInvoiceDetail(id);
 
   if (invoice.isLoading) return <p className="p-6 text-sm text-gray-400">Laddar…</p>;
@@ -270,12 +274,7 @@ function InvoiceModals({ inv, ledger, s }: { inv: Inv; ledger: LedgerView; s: In
           settlementBreakdown={invoiceBreakdown(inv)}
           matterNumber={inv.matter.matterNumber}
           matterTitle={inv.matter.title}
-          onRecorded={() => {
-            void s.utils.invoiceDispatch.list.invalidate({ invoiceId: inv.id });
-            // #392: utskick (auto/manuellt) flippar DRAFT→SENT → ladda om fakturan.
-            void s.utils.invoice.getById.invalidate({ id: inv.id });
-            void s.utils.invoice.list.invalidate();
-          }}
+          onRecorded={() => s.onDispatchRecorded(inv.id)}
           onClose={() => s.setShowSend(false)}
         />
       )}

@@ -6,9 +6,10 @@
  * delade (`@/lib/shared/invoice-overdue`), samma som "Att bevaka" använder.
  */
 
+import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { MARK_CLASS, OverdueMark } from "@/components/billing/overdue-mark";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { invoiceAttention, type InvoiceAttention, type OverdueCandidate } from "@/lib/shared/billing/invoice-overdue";
 
 /** De röda markeringarna efter statusmärket. En faktura kan ha båda. */
@@ -41,7 +42,8 @@ export function AttentionFilterButton({ active, onToggle }: { active: boolean; o
 export function useInvoiceAttention<T extends OverdueCandidate & { id: string }>(
   invoices: readonly T[],
 ): Array<T & { attention: InvoiceAttention }> {
-  const failed = trpc.invoiceDispatch.listFailed.useQuery();
+  const t = useTRPC();
+  const failed = useQuery(t.invoiceDispatch.listFailed.queryOptions());
   const failedIds = useMemo(() => new Set((failed.data ?? []).map((d) => String(d.invoiceId))), [failed.data]);
   const now = new Date();
   return invoices.map((inv) => ({ ...inv, attention: invoiceAttention(inv, failedIds, now) }));

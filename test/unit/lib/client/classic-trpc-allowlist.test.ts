@@ -23,19 +23,6 @@ const SCAN_DIR = "src";
 
 /** Filerna som fortfarande använder den klassiska `trpc`. Får bara krympa. */
 const KNOWN: readonly string[] = [
-  "src/app/invoices/[id]/_client.tsx",
-  "src/app/invoices/[id]/_dispatch-history.tsx",
-  "src/app/invoices/[id]/_invoice-documents.tsx",
-  "src/app/invoices/[id]/_ledger-booking.tsx",
-  "src/app/invoices/[id]/_send-invoice-modal.tsx",
-  "src/app/invoices/_attention.tsx",
-  "src/app/invoices/_sie-export-button.tsx",
-  "src/app/invoices/page.tsx",
-  "src/app/payment-plans/[id]/_client.tsx",
-  "src/app/payment-plans/page.tsx",
-  "src/app/payments/import/page.tsx",
-  "src/app/reports/_ar-summary.tsx",
-  "src/app/reports/page.tsx",
   "src/components/documents/_document-details-dialog.tsx",
   "src/components/documents/_document-parts.tsx",
   "src/components/documents/_documents-list-view.tsx",

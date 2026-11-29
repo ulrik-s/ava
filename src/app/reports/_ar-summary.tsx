@@ -6,11 +6,12 @@
  * kundförlust). Fristående komponent så reports/page.tsx hålls hanterbar.
  */
 
+import { useQuery } from "@tanstack/react-query";
 import type { inferRouterOutputs } from "@trpc/server";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { SECTION_FILL_CLASS } from "@/components/ui/section-tone";
 import { EntityLink } from "@/lib/client/demo/entity-link";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import type { AppRouter } from "@/lib/server/routers/_app";
 import { formatKr } from "@/lib/shared/kr-format";
 import { asId, type MatterId, type UserId } from "@/lib/shared/schemas/ids";
@@ -32,7 +33,8 @@ function Row({ label, value, kind = "normal" }: { label: string; value: number; 
 type ArData = NonNullable<inferRouterOutputs<AppRouter>["reports"]["arSummary"]>;
 
 export function ArSummarySection({ from, to, userId, lawyerName }: { from: string; to: string; userId?: UserId; lawyerName?: string }) {
-  const q = trpc.reports.arSummary.useQuery({ from, to, ...(userId ? { userId } : {}) });
+  const t = useTRPC();
+  const q = useQuery(t.reports.arSummary.queryOptions({ from, to, ...(userId ? { userId } : {}) }));
   const suffix = userId && lawyerName ? ` — andel för ${lawyerName}` : "";
 
   return (

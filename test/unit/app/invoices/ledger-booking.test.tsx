@@ -1,15 +1,21 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render as rtlRender, screen, type RenderResult } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest-compat";
 import { LedgerBooking } from "@/app/invoices/[id]/_ledger-booking";
+import { fakeTrpcWrapper, invalidatedPaths, type InvalidateSpy } from "../../../helpers/trpc-fake";
 
 const status: { data: { configured: boolean; connected: boolean; reconnectRequired?: boolean } | undefined } = { data: undefined };
 const book = { mutate: vi.fn(), isPending: false, error: null as { message: string } | null };
-const invalidate = vi.fn();
 let onSettled: (() => void) | undefined;
+/** Spion på QueryClientens invalideringar i senaste renderingen. */
+let invalidate: InvalidateSpy = { mock: { calls: [] } };
 
-vi.mock("@/lib/client/trpc", () => ({
-  trpc: { useUtils: () => ({ invoice: { getById: { invalidate } } }) },
-}));
+/** Renderar under den nya tRPC-bindningen (inga anrop väntas: bokningen är mockad). */
+function render(ui: ReactElement): RenderResult {
+  const { wrapper, queryClient } = fakeTrpcWrapper({});
+  invalidate = vi.spyOn(queryClient, "invalidateQueries");
+  return rtlRender(ui, { wrapper });
+}
 vi.mock("@/lib/client/backend/server-ledger", () => ({
   useLedgerStatus: () => status,
   useBookInvoice: (_id: string, onDone: () => void) => { onSettled = onDone; return book; },
@@ -52,7 +58,7 @@ describe("LedgerBooking", () => {
     fireEvent.click(screen.getByRole("button", { name: "Bokför i Fortnox" }));
     expect(book.mutate).toHaveBeenCalled();
     onSettled?.();
-    expect(invalidate).toHaveBeenCalledWith({ id: ID });
+    expect(invalidatedPaths(invalidate)).toEqual([`invoice.getById {"id":"${ID}"}`]);
   });
 
   it("pågående och fel visas", () => {
