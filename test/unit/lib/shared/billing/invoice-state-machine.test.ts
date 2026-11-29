@@ -6,6 +6,7 @@
 
 import { describe, it, expect } from "vitest-compat";
 import {
+  isCancellation,
   isIssued,
   isLive,
   isSendable,
@@ -108,5 +109,17 @@ describe("statusmängderna (#2003)", () => {
   it.each(cases)("%s är sann exakt för sin mängd; okänd status ger false", (_name, pred, members) => {
     for (const status of ALL) expect(pred(status)).toBe(members.includes(status));
     expect(pred("OKÄND")).toBe(false);
+  });
+});
+
+describe("isCancellation (#2005)", () => {
+  it("till CANCELLED från varje annat tillstånd är en annullering", () => {
+    for (const from of ALL) expect(isCancellation(from, "CANCELLED")).toBe(from !== "CANCELLED");
+  });
+
+  it("en övergång till något annat än CANCELLED är ingen annullering", () => {
+    for (const from of ALL) {
+      for (const to of ALL.filter((s) => s !== "CANCELLED")) expect(isCancellation(from, to)).toBe(false);
+    }
   });
 });

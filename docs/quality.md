@@ -243,6 +243,21 @@ UTC-dygn stänger av regeln på raden med `-- UTC med avsikt: <varför>`.
 Tester använder absoluta tidpunkter (`Z`/offset), inte `new Date(år, mån, dag)`:
 CI kör i UTC och utvecklarna i Stockholm.
 
+#### Statusmängder bor hos sin enum (#2005)
+
+En mängd statusar (utställd, avslutad, levande …) skrivs en gång, bredvid sin
+enum, som `Record<Status, boolean>` + predikat: fakturans i
+`src/lib/shared/billing/invoice-state-machine.ts` (`isIssued`, `isTerminal`,
+`isLive`, `isSendable`, och övergången `isCancellation`) och ärendets i
+`src/lib/shared/matter-status.ts` (ADR 0015). Kompilatorn kräver då att en ny
+status tas ställning till. `no-restricted-syntax` (`RESTRICTED_STATUS_SETS`)
+spärrar i hela `src/` en `new Set` med minst två statuslitteraler i versaler
+(typargumentet eller variabelns `Set`-typ slutar på `Status`, eller variabelns
+namn innehåller `STATUS`) och en `||`/`&&`-kedja där båda leden jämför `status`
+med en litteral i versaler. **Gränsen:** selektorerna ser bara syntax, så "samma
+fält" betyder "fältet heter `status` på båda sidor". Kedjor på andra fält som
+slutar på `Status` (t.ex. `kostnadsrakningStatus`) fångas inte.
+
 #### Byggflaggan är inte runtime-läget (#1914)
 
 `NEXT_PUBLIC_DEMO_BUILD` betyder bara "statisk export" och är sann även i

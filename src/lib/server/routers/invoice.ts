@@ -19,7 +19,7 @@ import { z } from "zod";
 import { creditCreatedNote, invoiceStatusNote, radgivningInvoicedNote } from "@/lib/shared/billing/billing-notes";
 import { isPaymentPlanSettled } from "@/lib/shared/billing/invoice-calc";
 import { ISSUED_CANCEL_REASON } from "@/lib/shared/billing/invoice-redo";
-import { canTransition, transitionErrorMessage } from "@/lib/shared/billing/invoice-state-machine";
+import { canTransition, isCancellation, isIssued, transitionErrorMessage } from "@/lib/shared/billing/invoice-state-machine";
 import { computeRadgivningsavgift, RADGIVNING_DESCRIPTION, type Radgivningsavgift } from "@/lib/shared/billing/rattshjalp";
 import { computeInvoiceLedger, deriveInvoiceStatus, invoicePartitionViolation } from "@/lib/shared/billing/write-off-calc";
 import { ledgerRefOf } from "@/lib/shared/ledger-ref";
@@ -65,7 +65,7 @@ const creditInputSchema = z.object({
 /** Avvisa avskrivning av en faktura som inte är utställd. Returnerar den smala fakturan. */
 function ensureWritableOff<T extends { status?: string } | null>(inv: T): NonNullable<T> {
   if (!inv) throw new TRPCError({ code: "NOT_FOUND" });
-  if (inv.status === "DRAFT" || inv.status === "CANCELLED") {
+  if (inv.status !== undefined && !isIssued(inv.status)) {
     throw new TRPCError({
       code: "BAD_REQUEST",
       message: "Endast utställda fakturor kan skrivas av (ej DRAFT/CANCELLED).",
@@ -441,7 +441,7 @@ export const invoiceRouter = router({
       if (!canTransition(inv.status, input.status)) {
         throw new TRPCError({ code: "BAD_REQUEST", message: transitionErrorMessage(inv.status, input.status) });
       }
-      if (input.status === "CANCELLED" && inv.status !== "CANCELLED") {
+      if (isCancellation(inv.status, input.status)) {
         // Bara ett utkast makuleras; en utställd faktura krediteras (#2260).
         if (inv.status !== "DRAFT") throw new TRPCError({ code: "BAD_REQUEST", message: ISSUED_CANCEL_REASON });
         return ctx.repos.transaction((repos) => voidDraftInvoice(repos, ctx, inv.id));
