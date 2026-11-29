@@ -50,8 +50,8 @@ En **enda deklarativ sanningskälla**: `src/lib/shared/billing/billing-flow.ts`.
 |---|---|
 | **PRIVAT / MIX** | `ARBETE`: Faktura till klient (FINAL). Löpande, ingen besluts-/domslivscykel. |
 | **RÄTTSSKYDD** | `ARBETE`: Aconto · Faktura till försäkring (FINAL→`SLUTREGLERAD`) · Slutreglera (försäkringsbesked, SETTLE→`SLUTREGLERAD`). `NEKAD` (avslagsdatum satt): inga åtgärder — banner föreslår rättshjälp. |
-| **RÄTTSHJÄLP** | `ARBETE`: Aconto · Kostnadsräkning till domstol (KOSTNADSRAKNING→`VANTAR_DOM`) · Slutreglera (dom, SETTLE→`SLUTREGLERAD`). `VANTAR_DOM`: Slutreglera (dom). `SLUTREGLERAD`: Kostnadsräkning till domstol (→`VANTAR_DOM`, se tillägget). |
-| **OFFENTLIGT_UPPDRAG** | `ARBETE`: Kostnadsräkning till domstol (→`VANTAR_DOM`) · Faktura till klient (återbetalningsskyldighet). `VANTAR_DOM`: klient-FINAL; domstolsfakturan skapas ur KR-maskinen, ej coverage-split. `SLUTREGLERAD`: Kostnadsräkning till domstol (→`VANTAR_DOM`, se tillägget). |
+| **RÄTTSHJÄLP** | `ARBETE`: Aconto · Kostnadsräkning till domstol (KOSTNADSRAKNING→`VANTAR_DOM`) · Slutreglera (dom, SETTLE→`SLUTREGLERAD`). `VANTAR_DOM`: Slutreglera (dom) · Kostnadsräkning till domstol (→`VANTAR_DOM`, se tillägget). `SLUTREGLERAD`: Kostnadsräkning till domstol (→`VANTAR_DOM`, se tillägget). |
+| **OFFENTLIGT_UPPDRAG** | `ARBETE`: Kostnadsräkning till domstol (→`VANTAR_DOM`) · Faktura till klient (återbetalningsskyldighet). `VANTAR_DOM`: klient-FINAL · Kostnadsräkning till domstol (→`VANTAR_DOM`, se tillägget); domstolsfakturan skapas ur KR-maskinen, ej coverage-split. `SLUTREGLERAD`: Kostnadsräkning till domstol (→`VANTAR_DOM`, se tillägget). |
 | **PENDING** | Som PRIVAT/MIX (aconto och faktura till klient) medan beslut om rättsskydd/rättshjälp väntar. |
 
 ### Två maskiner: fas per ärende, status per körning
@@ -183,6 +183,7 @@ Ett mål kan behöva flera kostnadsräkningar. Ett exempel är en till hovrätte
 - En kostnadsräkning yrkar och fryser bara sina valda poster, eller alla ofrysta när inget val görs. Beslutet och fakturan ur kostnadsräkningen fryser inget mer. Arbete som registreras efter inskicket ligger kvar ofakturerat till nästa kostnadsräkning eller faktura.
 - Slutregleringen drar automatiskt av bara de skickade aconton som ingen tidigare slutfaktura i ärendet har dragit av. Ett aconto dras aldrig av två gånger.
 - Domstol och målnummer väljs per kostnadsräkning och gäller bara dokumentet och ärendeanteckningen. Valet mellan taxa och löpande räkning gäller körningen och skrivs inte till ärendet. Inget av det sparas på körningen: yrkandet lagras som förut i `workValueOreAtRun`.
+- Flera kostnadsräkningar kan vänta på beslut samtidigt (#2299). I `RATTSHJALP` och `OFFENTLIGT_UPPDRAG` har också `VANTAR_DOM` åtgärden Kostnadsräkning till domstol (→ `VANTAR_DOM`), och fasen är `VANTAR_DOM` så länge någon väntar. Beslut, överklagande, faktura och slutreglering gäller en körning i taget. Panelen har ett KR-kort per väntande kostnadsräkning, och slutregleringen (`settleCoverage`, med förhandsvisningen `coverageSplit`) får körningens `billingRunId`. Utan körning slutregleras den enda väntande som förut. Väntar flera avvisas anropet.
 
 **Alternativ.** `SLUTREGLERAD` bara när inget ofryst arbete finns kvar: fasen beror då på posterna, och rättsskyddet får nya åtgärder efter slutregleringen. Bara offentligt uppdrag. Ingen ändring, så att kostnadsräkningen skrivs utanför AVA.
 
