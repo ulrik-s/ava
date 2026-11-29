@@ -9,7 +9,6 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { settledNote } from "@/lib/shared/billing/billing-notes";
-import { krCanCreateInvoice } from "@/lib/shared/billing/billing-todo";
 import {
   expenseGrossOre, expenseNetOre, settlementArvodeNet, vatOreOf,
   type UnfrozenWork,
@@ -18,7 +17,7 @@ import { TIMKOSTNADSNORM_FTAX_ORE_PER_H } from "@/lib/shared/billing/brottmalsta
 import { rattsskyddCoverage } from "@/lib/shared/billing/coverage-billing";
 import { resolveHourlyRate, type LevelRates } from "@/lib/shared/billing/hourly-rate";
 import { arvodeInclVatOre } from "@/lib/shared/billing/invoice-calc";
-import { isActiveKr, krStateOf } from "@/lib/shared/billing/kostnadsrakning-flow";
+import { krStateOf } from "@/lib/shared/billing/kostnadsrakning-flow";
 import { isRadgivningInvoiced } from "@/lib/shared/billing/rattshjalp";
 import { allocateSettlement, type SettlementAllocation } from "@/lib/shared/billing/settlement-allocation";
 import { buildSettlementViews } from "@/lib/shared/billing/settlement-view";
@@ -27,9 +26,10 @@ import { isoDateOrDateTimeInput } from "@/lib/shared/schemas/common";
 import { BILLING_RUN_RECIPIENT_LABELS, billingRunRecipientSchema, type PaymentMethod } from "@/lib/shared/schemas/enums";
 import {
   asId, billingRunIdSchema, matterIdSchema,
-  type MatterId, type OrganizationId, type UserId,
+  type BillingRunId, type MatterId, type OrganizationId, type UserId,
 } from "@/lib/shared/schemas/ids";
 import { logMatterNote } from "../../billing/matter-note";
+import { resolveAwardedOre, settlementKrRun } from "../../billing/settlement-kr";
 import { emit } from "../../events/emit";
 import { callTime, dateOrCallTime, newRowId } from "../../queued-call";
 import type { BillingRunListRow } from "../../repositories/billing-run-repository";
@@ -45,13 +45,12 @@ import {
 /**
  * Underlag för slutreglering (#806): väntar en kostnadsräkning på dom använder
  * vi dess frysta rader (rättshjälp), annars allt ofryst (rättsskydd har ingen
- * kostnadsräkning). Returnerar även körningen så den kan konsumeras vid domen.
+ * kostnadsräkning). Vilken kostnadsräkning: `settlementKrRun` (#2297).
  */
 async function resolveSettlementWork(
-  repos: Repositories, orgId: OrganizationId, matterId: MatterId,
+  repos: Repositories, orgId: OrganizationId, matterId: MatterId, billingRunId: BillingRunId | undefined,
 ): Promise<{ work: UnfrozenWork; krRun: BillingRunListRow | undefined }> {
-  const runs = await repos.billingRuns.listForOrg(orgId, matterId);
-  const krRun = runs.find(isActiveKr);
+  const krRun = settlementKrRun(await repos.billingRuns.listForOrg(orgId, matterId), billingRunId);
   const work = krRun ? await fetchWorkByRun(repos, krRun.id) : await fetchUnfrozenWork(repos, matterId);
   return { work, krRun };
 }
@@ -81,17 +80,6 @@ function settlementLines(a: SettlementLinesInput): SettlementAllocation {
     insurerPrutningOre: a.insurerPrutningOre,
     coverage: rattsskyddCoverage(a.matter, a.work.timeEntries, a.settleDate),
   });
-}
-
-/** Domsbeloppet för slutregleringen (#828): finns en kostnadsräkning måste den
- *  vara BESLUTAD (beslutet registrerat) och beloppet läses därifrån; annars
- *  (rättsskydd, ingen KR) används det inmatade beloppet. */
-function resolveAwardedOre(krRun: BillingRunListRow | undefined, inputAwardedOre: number | undefined): number | null {
-  if (!krRun) return inputAwardedOre ?? null;
-  if (!krCanCreateInvoice(krRun)) {
-    throw new TRPCError({ code: "BAD_REQUEST", message: "Registrera domstolens beslut innan du skapar fakturan." });
-  }
-  return krRun.awardedOre ?? null;
 }
 
 /**
@@ -134,6 +122,8 @@ export const settlementProcedures = {
       awardedOre: z.number().int().nonnegative().optional(),
       /** Rättsskydd: försäkringsbolagets prutning (öre, ur brevet). */
       insurerPrutningOre: z.number().int().nonnegative().optional(),
+      /** Kostnadsräkningen som slutregleras (#2297); samma val som `settleCoverage`. */
+      billingRunId: billingRunIdSchema.optional(),
     }))
     .query(async ({ ctx, input }) => {
       const matter = await ctx.repos.matters.getByIdInOrg(input.matterId, ctx.orgId);
@@ -141,7 +131,7 @@ export const settlementProcedures = {
       // Använd SAMMA arbets-källa som settleCoverage (resolveSettlementWork): finns
       // en kostnadsräkning är raderna FRYSTA mot den → fetchUnfrozenWork ger 0 (#849).
       // Då matchar förhandsvisningen exakt det som bokas (arvode + utlägg).
-      const { work } = await resolveSettlementWork(ctx.repos, ctx.orgId, input.matterId);
+      const { work } = await resolveSettlementWork(ctx.repos, ctx.orgId, input.matterId, input.billingRunId);
       const billableMinutes = work.timeEntries.filter((t) => t.billable).reduce((s, t) => s + t.minutes, 0);
       const currentRateOre = await currentArvodeRateOre(ctx.repos, ctx.orgId, matter);
       // Förhandsvisningen måste räkna EXAKT som slutregleringen (#950) — annars
@@ -184,6 +174,8 @@ export const settlementProcedures = {
       awardedOre: z.number().int().nonnegative().optional(),
       insurerPrutningOre: z.number().int().nonnegative().optional(),
       deductedBillingRunIds: z.array(billingRunIdSchema).default([]),
+      /** Kostnadsräkningen som slutregleras (#2297) — valfri, så äldre köposter gäller. */
+      billingRunId: billingRunIdSchema.optional(),
       /** Fakturadatum (demo/fixtures) — annars idag. Även slutregleringsårets norm (#907). */
       invoiceDate: isoDateOrDateTimeInput.optional(),
       notes: z.string().nullish(),
@@ -196,7 +188,7 @@ export const settlementProcedures = {
         if (matter.paymentMethod !== "RATTSSKYDD" && matter.paymentMethod !== "RATTSHJALP") {
           throw new TRPCError({ code: "BAD_REQUEST", message: "Settlement gäller bara rättsskydd/rättshjälp." });
         }
-        const { work, krRun } = await resolveSettlementWork(tx, ctx.orgId, input.matterId);
+        const { work, krRun } = await resolveSettlementWork(tx, ctx.orgId, input.matterId, input.billingRunId);
         // Finns en kostnadsräkning måste den vara BESLUTAD först — fakturan skapas
         // EFTER domstolens beslut (#828). Domsbeloppet läses då från KR:n, inte input.
         const awardedOre = resolveAwardedOre(krRun, input.awardedOre);

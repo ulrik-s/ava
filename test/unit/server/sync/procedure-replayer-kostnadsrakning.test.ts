@@ -154,4 +154,37 @@ describe("kostnadsräkning och slutreglering i procedur-kön (#1276, steg 2d)", 
     const after = await repos.invoices.getById(asId<"InvoiceId">(derivedId(settle.mutationId, "payerInvoice")));
     expect(after?.amount).toBe((payerInvoice?.amount ?? 0) - 12_500);
   });
+  // Vald kostnadsräkning (#2297): det valfria fältet höjer inte köformatet. Utan
+  // körning när flera väntar avvisas anropet; med körning slutregleras just den.
+  it("slutreglering med och utan vald kostnadsräkning körs om", async () => {
+    const { matterId, entryId } = await matterWithWork("RATTSHJALP", { clientShareBips: 1000 });
+    const secondEntry = uuidv7();
+    await repos.timeEntries.create({ id: secondEntry, matterId, userId: USER, date: new Date("2025-12-02"), minutes: 60, description: "Möte", hourlyRate: 150_000, billable: true } as never);
+    const kr = async (entry: string, awardedOre: number): Promise<string> => {
+      const id = uuidv7();
+      await repos.billingRuns.create({
+        id, matterId, type: "KOSTNADSRAKNING", recipient: "DOMSTOL", status: "PENDING_VERDICT", kostnadsrakningStatus: "BESLUTAD",
+        workValueOreAtRun: awardedOre, proposedAmountOre: awardedOre, amountOre: awardedOre, awardedOre, deductedBillingRunIds: [],
+      } as never);
+      await repos.timeEntries.update(asId<"TimeEntryId">(entry), { frozenAt: new Date("2025-12-03"), frozenByBillingRunId: asId<"BillingRunId">(id) });
+      return id;
+    };
+    const first = await kr(entryId, 300_000);
+    const second = await kr(secondEntry, 150_000);
+
+    const legacy = await replayer.replay(call("billingRun.settleCoverage", { matterId, payerRecipient: "DOMSTOL" }), ctx);
+    expect(legacy).toMatchObject({ status: "rejected", code: "BAD_REQUEST" });
+
+    const chosen = call("billingRun.settleCoverage", { matterId, payerRecipient: "DOMSTOL", billingRunId: second });
+    await accepted(chosen);
+    const payerInvoice = await repos.invoices.getById(asId<"InvoiceId">(derivedId(chosen.mutationId, "payerInvoice")));
+    expect(await repos.billingRuns.getById(asId<"BillingRunId">(second))).toMatchObject({ kostnadsrakningStatus: "FAKTURERAD" });
+    expect(await repos.billingRuns.getById(asId<"BillingRunId">(first))).toMatchObject({ kostnadsrakningStatus: "BESLUTAD" });
+    expect((await repos.timeEntries.getById(asId<"TimeEntryId">(secondEntry)))?.invoiceId).toBe(payerInvoice?.id);
+    expect((await repos.timeEntries.getById(asId<"TimeEntryId">(entryId)))?.invoiceId ?? null).toBeNull();
+
+    // En väntande kvar: den äldre köposten utan körning slutreglerar den, som förut.
+    await accepted(call("billingRun.settleCoverage", { matterId, payerRecipient: "DOMSTOL" }));
+    expect(await repos.billingRuns.getById(asId<"BillingRunId">(first))).toMatchObject({ kostnadsrakningStatus: "FAKTURERAD" });
+  });
 });
