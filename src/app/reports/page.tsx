@@ -85,7 +85,8 @@ export default function ReportsPage() {
   const { subject, choices } = useReportSubject(explicit, users.data);
   // Utan userId gäller rapporten, kundfordringarna och diagrammet hela byrån.
   const userId = subject?.kind === "lawyer" ? subject.userId : undefined;
-  const lawyer = userId ? { userId, ...omitUndefined({ lawyerName: lawyerNameFor(users.data, userId) }) } : {};
+  const lawyerName = userId ? lawyerNameFor(users.data, userId) : undefined;
+  const lawyer = userId ? { userId, ...omitUndefined({ lawyerName }) } : {};
 
   const report = useQuery(t.reports.perLawyer.queryOptions(
     { from, to, ...omitUndefined({ userId }) },
@@ -114,6 +115,7 @@ export default function ReportsPage() {
           <ReportsFilterBar
             from={from} to={to} value={subject ? subjectValue(subject) : ""} choices={choices}
             canExport={!!report.data}
+            travelClaimLawyer={userId ? { userId, name: lawyerName ?? "" } : null}
             onFrom={setFrom} onTo={setTo} onSubject={setExplicit}
             onExport={() => exportReportCsv(r, from, to)}
           />

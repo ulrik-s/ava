@@ -35,6 +35,21 @@ export function mileageRateKrPerMil(orePerKm: number | null | undefined): number
   return orePerKm != null ? mileageRateOrePerMil(orePerKm) / 100 : null;
 }
 
+/** Avrundat till hundradelar, så att flyttalsfel (0,30000000000000004) inte syns. */
+function hundredths(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/** En resas längd i km ur mil (mil × 10), avrundad till hundradelar (#2296). */
+export function kmFromMil(mil: number): number {
+  return hundredths(mil * KM_PER_MIL);
+}
+
+/** Ersättningen i kr per km ur kr per mil (kr/mil ÷ 10), avrundad till hundradelar (#2296). */
+export function krPerKmFromKrPerMil(krPerMil: number): number {
+  return hundredths(krPerMil / KM_PER_MIL);
+}
+
 /** Kr/mil → lagrat värde (närmaste hela öre/km). */
 export function mileageRateFromKrPerMil(krPerMil: number): number {
   return Math.round((krPerMil * 100) / KM_PER_MIL);

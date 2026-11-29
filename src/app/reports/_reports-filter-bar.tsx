@@ -2,13 +2,14 @@
 
 /**
  * Rapporters filterrad: period, fältet Advokat och exporten. Utbruten ur
- * `page.tsx` (#2116), som `_ar-summary.tsx`. Alternativen i Advokat kommer ur
+ * `page.tsx` (#2116), som `_ar-summary.tsx`. Bredvid exporten står Reseräkning (#2296). Alternativen i Advokat kommer ur
  * `subjectChoices`: bara sig själv, eller för en Admin **Alla** och alla.
  */
 
 import { useId } from "react";
 import { FIRM_CHOICE, type SubjectChoice, type SubjectValue } from "@/lib/shared/report-subject";
 import { asId } from "@/lib/shared/schemas/ids";
+import { TravelClaimButton, type TravelClaimLawyer } from "./_travel-claim";
 
 /** Fältets värde ur `<select>`: **Alla** eller en användares id. */
 export function parseSubjectValue(value: string): SubjectValue {
@@ -23,14 +24,16 @@ interface FilterBarProps {
   /** `null` tills rollen och användarna är kända: då visas "Laddar...". */
   choices: readonly SubjectChoice[] | null;
   canExport: boolean;
+  /** Juristen för Reseräkning; null vid Alla och tills rollen är känd (#2296). */
+  travelClaimLawyer: TravelClaimLawyer | null;
   onFrom: (v: string) => void;
   onTo: (v: string) => void;
   onSubject: (v: SubjectValue) => void;
   onExport: () => void;
 }
 
-/** Period, Advokat och Exportera Excel. */
-export function ReportsFilterBar({ from, to, value, choices, canExport, onFrom, onTo, onSubject, onExport }: FilterBarProps) {
+/** Period, Advokat, Exportera Excel och Reseräkning. */
+export function ReportsFilterBar({ from, to, value, choices, canExport, travelClaimLawyer, onFrom, onTo, onSubject, onExport }: FilterBarProps) {
   const fromId = useId();
   const toId = useId();
   const lawyerId = useId();
@@ -61,6 +64,7 @@ export function ReportsFilterBar({ from, to, value, choices, canExport, onFrom, 
           className="px-4 py-2 border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 disabled:opacity-50">
           Exportera Excel
         </button>
+        <TravelClaimButton lawyer={travelClaimLawyer} />
       </div>
     </div>
   );

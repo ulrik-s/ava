@@ -205,6 +205,7 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   "reports.perLawyer": "Advokatrapport för en period: vilka ärenden advokaten arbetat i, timdebitering per vecka, och upparbetat men ofakturerat arbete. Utan `userId` gäller rapporten hela byrån (`scope: \"firm\"`, `user: null`).",
   "reports.billed": "Fakturerat per advokat och period, attribuerat mot advokatens andel av det frysta arbetsvärdet, netto efter avskrivningar.",
   "reports.arSummary": "Kundfordringar över byråns livstid: brygga och åldersanalys, byggd på de daterade avskrivningsposterna.",
+  "reports.travelClaim": "Reseräkning: en jurists bilresor i perioden (datum, ärende, från, till, mil, kr/mil och att erhålla i öre), ur milersättningarna som bär resan. `null` om juristen inte finns i byrån.",
 
   // ── Delgivningskvitton ───────────────────────────────────────────
   "serviceNote.list": "Delgivningsanteckningar, valfritt filtrerat på ärende.",
