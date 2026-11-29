@@ -5,6 +5,7 @@
  * Status-flikar + sortbar/justerbar kolumnvy via DataTable.
  */
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Wallet, Search, BellRing } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -15,7 +16,7 @@ import { Money } from "@/components/ui/money";
 import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control";
 import { shellPath } from "@/lib/client/demo/entity-href";
 import { labelForPaymentPlanStatus } from "@/lib/client/labels";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { computeInvoiceLedger } from "@/lib/shared/billing/write-off-calc";
 import { paymentPlanOverdue } from "@/lib/shared/payment-plan-overdue";
 import type { PaymentPlanStatus } from "@/lib/shared/schemas/enums";
@@ -134,21 +135,22 @@ const planColumns: Column<PlanRow>[] = [
 
 export default function PaymentPlansPage() {
   const router = useRouter();
-  const utils = trpc.useUtils();
+  const t = useTRPC();
+  const queryClient = useQueryClient();
   const [status, setStatus] = useState<PaymentPlanStatus>("ACTIVE");
   const [search, setSearch] = useState("");
   const [scanMsg, setScanMsg] = useState<string | null>(null);
-  const list = trpc.paymentPlan.list.useQuery({ status, search: search || undefined });
+  const list = useQuery(t.paymentPlan.list.queryOptions({ status, search: search || undefined }));
 
   // #71: manuell väg att köra scanDueReminders (förfallo-/försenings-
   // påminnelser). Knappen registrerar bara påminnelserna i planens logg;
   // AVA skickar ingenting till klienten (#2135).
-  const scan = trpc.paymentPlan.scanDueReminders.useMutation({
+  const scan = useMutation(t.paymentPlan.scanDueReminders.mutationOptions({
     onSuccess: (r) => {
       setScanMsg(formatScanResult(r));
-      void utils.paymentPlan.list.invalidate();
+      void queryClient.invalidateQueries(t.paymentPlan.list.queryFilter());
     },
-  });
+  }));
 
   return (
     <ListPage

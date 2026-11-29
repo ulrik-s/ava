@@ -8,6 +8,7 @@
  * (att öppna mailklienten ≠ skickat). Ingen backend kan verifiera leverans här.
  */
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Mail, Download, X } from "lucide-react";
 import { useState } from "react";
 
@@ -16,7 +17,7 @@ import { downloadBytes } from "@/lib/client/download-text";
 import { useHelper, composeMailViaHelper } from "@/lib/client/helper/use-helper";
 import { fakturaOrgMeta, type FakturaOrgMeta, type FakturaOrgSettings } from "@/lib/client/kostnadsrakning/faktura-org-meta";
 import type { FakturaBreakdown, InvoiceSpecification } from "@/lib/client/kostnadsrakning/faktura-template";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { formatKr } from "@/lib/shared/kr-format";
 import type { AmountRounding, InvoicePurpose, InvoiceType } from "@/lib/shared/schemas/enums";
 import type { InvoiceId, MatterId } from "@/lib/shared/schemas/ids";
@@ -128,21 +129,21 @@ function useSendInvoice(props: SendInvoiceModalProps): SendInvoiceState {
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const helper = useHelper();
-  const utils = trpc.useUtils();
+  const t = useTRPC(), queryClient = useQueryClient();
   const sources: PdfSources = {
-    spec: (a) => utils.billingRun.invoiceSpecification.fetch(a),
-    org: () => utils.organization.getSettings.fetch(),
+    spec: (a) => queryClient.query(t.billingRun.invoiceSpecification.queryOptions(a)),
+    org: () => queryClient.query(t.organization.getSettings.queryOptions()),
   };
 
-  const record = trpc.invoiceDispatch.recordManual.useMutation({
+  const record = useMutation(t.invoiceDispatch.recordManual.mutationOptions({
     onSuccess: () => { props.onRecorded(); props.onClose(); },
     onError: (e) => setError(e.message),
-  });
+  }));
   // Automatiskt utskick (#392): köa → server-runtime-workern skickar via SMTP.
-  const queue = trpc.invoiceDispatch.queue.useMutation({
+  const queue = useMutation(t.invoiceDispatch.queue.mutationOptions({
     onSuccess: () => { props.onRecorded(); props.onClose(); },
     onError: (e) => setError(e.message),
-  });
+  }));
 
   const onQueue = (): void => {
     const trimmed = recipient.trim();

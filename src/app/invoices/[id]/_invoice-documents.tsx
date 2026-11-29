@@ -8,7 +8,7 @@
 import { SECTION_FILL_CLASS } from "@/components/ui/section-tone";
 import type { DownloadClient } from "@/lib/client/backend/load-document-blob";
 import { DEMO_REPO, isDemoTier } from "@/lib/client/firma/firma-config";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPCClient } from "@/lib/client/trpc";
 import { kindLabel } from "@/lib/shared/document-kind";
 import { documentKinds, type KindsCarrier } from "@/lib/shared/document-kinds";
 import type { DocumentId } from "@/lib/shared/schemas/ids";
@@ -48,7 +48,7 @@ async function openInvoiceDoc(doc: InvoiceDocRow, client: DownloadClient): Promi
 }
 
 export function InvoiceDocumentsCard({ documents }: { documents: InvoiceDocRow[] }) {
-  const utils = trpc.useUtils();
+  const client = useTRPCClient();
   if (documents.length === 0) return null;
   return (
     <div className={`${SECTION_FILL_CLASS} p-2`}>
@@ -58,7 +58,7 @@ export function InvoiceDocumentsCard({ documents }: { documents: InvoiceDocRow[]
           <li key={d.id} className="py-2 flex items-center justify-between">
             <button
               type="button"
-              onClick={() => void openInvoiceDoc(d, utils.client)}
+              onClick={() => void openInvoiceDoc(d, client)}
               className="text-blue-600 hover:underline text-left"
             >
               {d.fileName}

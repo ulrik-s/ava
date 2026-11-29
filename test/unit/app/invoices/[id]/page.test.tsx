@@ -3,64 +3,45 @@
  */
 
 import { screen, fireEvent, waitFor, within } from "@testing-library/react";
-import { Suspense } from "react";
+import { Suspense, type ReactElement } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest-compat";
 import InvoiceDetailPage from "@/app/invoices/[id]/_client";
 import { VatDisplayProvider } from "@/lib/client/vat/vat-display-context";
 import { rowOrder, sortColumn } from "../../../../helpers/data-table";
-import { NEW_TRPC_BINDING, renderWithNewTrpc } from "../../../../helpers/trpc-classic-mock";
+import { callsTo, DATA_TABLE_HANDLERS, renderWithFakeTrpc, type FakeTrpcRender } from "../../../../helpers/trpc-both-fake";
+import { invalidatedPaths, never } from "../../../../helpers/trpc-fake";
 
-const invoiceQuery = {
-  data: undefined as Record<string, unknown> | undefined,
-  isLoading: false,
-  error: null as Error | null,
-};
+/** Fakturan som `invoice.getById` svarar med. */
+let invoiceData: Record<string, unknown> | undefined;
+/** Svaret på `invoice.getById` (kastar = fel, `never` = laddar). */
+let invoiceReply: () => unknown = () => invoiceData;
+/** Byråns användare (`user.list`): prefixen styr initialerna i länken till ärendet (#1728). */
+let users: Array<{ id: string; name: string; matterNumberPrefix?: string | null }> = [];
+let view: FakeTrpcRender | undefined;
 
-const utilsMock = {
-  // Faktureringshändelser loggas som anteckning och kan lösa en bevakning (#1221).
-  serviceNote: { list: { invalidate: vi.fn(async () => {}) } },
-  watchlist: { list: { invalidate: vi.fn(async () => {}) } },
-  invoice: {
-    getById: { invalidate: vi.fn() },
-    list: { invalidate: vi.fn() },
-  },
-  // Utskickshistoriken laddas om efter ett utskick (#392).
-  invoiceDispatch: { list: { invalidate: vi.fn() } },
-  // Fakturadokumentet hämtas från servern via tRPC-klienten (#518).
-  client: { document: { downloadContent: { query: vi.fn() } } },
-};
-let setStatusOpts: { onSuccess: () => void } | undefined;
-/** En mutationsstubbe; `mutateAsync` används av "Fel på fakturan?"-dialogen (#2260). */
-const stub = () => ({ mutate: vi.fn(), mutateAsync: vi.fn((_input: unknown) => Promise.resolve()), isPending: false });
-const stubs = {
-  recordPayment: stub(),
-  createPaymentPlan: stub(),
-  cancelPaymentPlan: stub(),
-  setStatus: stub(),
-  voidDraft: stub(),
-  creditAndRedo: stub(),
-  writeOff: stub(),
-};
+/** Fakturans mutationer (`invoice.<namn>`). */
+type MutationKey = "recordPayment" | "createPaymentPlan" | "cancelPaymentPlan" | "setStatus" | "voidDraft" | "creditAndRedo" | "writeOff";
+const MUTATIONS: readonly MutationKey[] = ["recordPayment", "createPaymentPlan", "cancelPaymentPlan", "setStatus", "voidDraft", "creditAndRedo", "writeOff"];
+/** Mutationer som servern nekar, med felmeddelandet; övriga lyckas. */
+const failures = new Map<MutationKey, string>();
+
+/** Låt mutationen svara som servern gör vid fel, med `error` som meddelande. */
+function failWith(key: MutationKey, error: string): void {
+  failures.set(key, error);
+}
+
+/** Svaret på en mutation: kastar om servern nekar, annars lyckas den. */
+function mutationReply(key: MutationKey): () => unknown {
+  return () => {
+    const error = failures.get(key);
+    if (error) throw new Error(error);
+    return {};
+  };
+}
+
 /** Navigeringen efter "Kreditera och gör om" (#2260). */
 const pushMock = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: pushMock }), usePathname: () => null, useSearchParams: () => null }));
-
-/** Callbacks som sidan ger useMutation — testerna spelar upp serverns svar genom dem. */
-interface MutationOpts { onSuccess?: () => void; onError?: (e: Error) => void }
-type StubKey = keyof typeof stubs;
-const mutationOpts: Partial<Record<StubKey, MutationOpts>> = {};
-const captured = (key: StubKey, o: MutationOpts) => { mutationOpts[key] = o; return stubs[key]; };
-
-/** Låt mutationen svara som servern: lyckas, eller fel med `error` som meddelande. */
-function respond(key: StubKey, error?: string): void {
-  const run = () => {
-    const o = mutationOpts[key];
-    if (error) o?.onError?.(new Error(error));
-    else o?.onSuccess?.();
-  };
-  stubs[key].mutate = vi.fn(run);
-  stubs[key].mutateAsync = vi.fn((_input: unknown) => { run(); return error ? Promise.reject(new Error(error)) : Promise.resolve(); });
-}
 
 // Dockytan (#1184) kräver en riktig webbläsarlayout — här renderas huvudet och
 // alla paneler efter varandra, synkront, så testerna kan granska innehållet.
@@ -68,46 +49,6 @@ vi.mock("@/components/layout/panel-page", () => ({
   PanelPage: ({ header, panels }: { header: React.ReactNode; panels: ReadonlyArray<{ id: string; render: () => React.ReactNode }> }) => (
     <>{header}{panels.map((p) => <div key={p.id} data-panel={p.id}>{p.render()}</div>)}</>
   ),
-}));
-
-/** Byråns användare (`user.list`): prefixen styr initialerna i länken till ärendet (#1728). */
-const usersQuery: { data: { users: Array<{ id: string; name: string; matterNumberPrefix?: string | null }> } } = {
-  data: { users: [] },
-};
-
-vi.mock("@/lib/client/trpc", () => ({
-  ...NEW_TRPC_BINDING,
-  trpc: {
-    // DataTable (#1146) läser/sparar vy-inställningar.
-    prefs: {
-      get: { useQuery: () => ({ data: undefined, isLoading: false }) },
-      save: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clear: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      setOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clearOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-    },
-    user: {
-      list: { useQuery: () => usersQuery },
-      current: { useQuery: () => ({ data: { id: "u1", role: "LAWYER" } }) },
-    },
-    useUtils: () => utilsMock,
-    invoice: {
-      getById: { useQuery: () => invoiceQuery },
-      recordPayment: { useMutation: (o: MutationOpts) => captured("recordPayment", o) },
-      createPaymentPlan: { useMutation: (o: MutationOpts) => captured("createPaymentPlan", o) },
-      cancelPaymentPlan: { useMutation: () => stubs.cancelPaymentPlan },
-      setStatus: { useMutation: (o: { onSuccess: () => void }) => { setStatusOpts = o; return stubs.setStatus; } },
-      voidDraft: { useMutation: (o: MutationOpts) => captured("voidDraft", o) },
-      creditAndRedo: { useMutation: (o: MutationOpts) => captured("creditAndRedo", o) },
-      writeOff: { useMutation: (o: MutationOpts) => captured("writeOff", o) },
-    },
-    invoiceDispatch: {
-      list: { useQuery: () => ({ data: [], isLoading: false }) },
-      // Utskicksmodalen (#392): köningen lyckas direkt.
-      queue: { useMutation: (o: MutationOpts) => ({ mutate: () => o.onSuccess?.(), isPending: false }) },
-      recordManual: { useMutation: (o: MutationOpts) => ({ mutate: () => o.onSuccess?.(), isPending: false }) },
-    },
-  },
 }));
 
 // Fortnox-bokföring (#1172): ingen integration i de här testerna.
@@ -135,12 +76,43 @@ vi.mock("@/lib/client/helper/use-helper", () => ({
 }));
 vi.mock("@/lib/client/fsa/read-from-fsa", () => ({ readFromFsa: vi.fn(async () => null) }));
 
+/** Renderar `ui` under båda tRPC-bindningarna (MatterNumber läser ännu den klassiska). */
+function renderWithTrpc(ui: ReactElement): FakeTrpcRender {
+  view = renderWithFakeTrpc(ui, {
+    ...DATA_TABLE_HANDLERS,
+    "user.list": () => ({ users }),
+    "invoice.getById": () => invoiceReply(),
+    ...Object.fromEntries(MUTATIONS.map((key) => [`invoice.${key}`, mutationReply(key)])),
+    "invoiceDispatch.list": () => [],
+    // Utskicksmodalen (#392): köningen lyckas direkt.
+    "invoiceDispatch.queue": () => ({}),
+    "invoiceDispatch.recordManual": () => ({}),
+    // Fakturadokumentet hämtas från servern via tRPC-klienten (#518).
+    "document.downloadContent": () => ({ contentBase64: "", mimeType: "application/pdf" }),
+  });
+  return view;
+}
+
 const renderPage = () =>
-  renderWithNewTrpc(
+  renderWithTrpc(
     <Suspense fallback={<div>laddar</div>}>
       <InvoiceDetailPage id="i1" />
     </Suspense>,
   );
+
+/** Ett värde som objekt (indata till en procedur); annat blir tomt. */
+const asRecord = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? Object.fromEntries(Object.entries(v)) : {});
+/** Indata till `invoice.<key>`, i ordning. */
+const inputsTo = (key: MutationKey): Array<Record<string, unknown>> => (view ? callsTo(view.fake, `invoice.${key}`).map(asRecord) : []);
+/** Väntar in första anropet till `invoice.<key>` och ger dess indata. */
+async function firstInput(key: MutationKey): Promise<Record<string, unknown>> {
+  await waitFor(() => expect(inputsTo(key).length).toBeGreaterThan(0));
+  return inputsTo(key)[0] ?? {};
+}
+/** Procedurvägarna som invaliderats (sorterade). */
+const invalidated = (): string[] => (view ? invalidatedPaths(view.invalidate) : []);
+/** Det en lyckad åtgärd hämtar om: Anteckningar och Frister (#1221) samt fakturan. */
+const REFETCH_ALL = ["invoice.getById {\"id\":\"i1\"}", "invoice.list", "serviceNote.list", "watchlist.list"];
 
 const baseInvoice = {
   id: "i1",
@@ -161,25 +133,19 @@ const baseInvoice = {
   expenses: [],
 };
 
+
 beforeEach(() => {
   vi.clearAllMocks();
-  invoiceQuery.data = baseInvoice;
-  usersQuery.data.users = [];
-  invoiceQuery.isLoading = false;
-  invoiceQuery.error = null;
-  stubs.recordPayment.mutate = vi.fn();
-  stubs.createPaymentPlan.mutate = vi.fn();
-  stubs.cancelPaymentPlan.mutate = vi.fn();
-  stubs.setStatus.mutate = vi.fn();
-  stubs.voidDraft.mutateAsync = vi.fn((_input: unknown) => Promise.resolve());
-  stubs.creditAndRedo.mutateAsync = vi.fn((_input: unknown) => Promise.resolve());
-  stubs.writeOff.mutate = vi.fn();
+  invoiceData = baseInvoice;
+  invoiceReply = () => invoiceData;
+  users = [];
+  view = undefined;
+  failures.clear();
 });
 
 describe("InvoiceDetailPage", () => {
   it("visar laddartext under loading", async () => {
-    invoiceQuery.isLoading = true;
-    invoiceQuery.data = undefined;
+    invoiceReply = never;
     renderPage();
     await waitFor(() =>
       expect(screen.getByText(/Laddar/i)).toBeInTheDocument(),
@@ -187,8 +153,7 @@ describe("InvoiceDetailPage", () => {
   });
 
   it("visar fel när data saknas", async () => {
-    invoiceQuery.data = undefined;
-    invoiceQuery.error = new Error("not found");
+    invoiceReply = () => { throw new Error("not found"); };
     renderPage();
     await waitFor(() =>
       expect(screen.getByText(/Kunde inte ladda/i)).toBeInTheDocument(),
@@ -204,8 +169,8 @@ describe("InvoiceDetailPage", () => {
   });
 
   it("länken tillbaka till ärendet visar ansvarig jurists initialer framför numret (#1728)", async () => {
-    usersQuery.data.users = [{ id: "u-cd", name: "Cecilia D", matterNumberPrefix: "CD" }];
-    invoiceQuery.data = { ...baseInvoice, matter: { id: "m1", matterNumber: "2026-0001", title: "X", responsibleLawyerId: "u-cd" } };
+    users = [{ id: "u-cd", name: "Cecilia D", matterNumberPrefix: "CD" }];
+    invoiceData = { ...baseInvoice, matter: { id: "m1", matterNumber: "2026-0001", title: "X", responsibleLawyerId: "u-cd" } };
     renderPage();
     const link = await screen.findByRole("link", { name: "← CD 2026-0001 X" });
     expect(within(link).getByText("CD").tagName).toBe("STRONG");
@@ -213,7 +178,7 @@ describe("InvoiceDetailPage", () => {
 
   it("beloppsrubriken följer momsväxlingen: inkl. → exkl. efter klick (#1726)", async () => {
     window.localStorage.clear();
-    renderWithNewTrpc(<VatDisplayProvider><Suspense fallback={<div>laddar</div>}><InvoiceDetailPage id="i1" /></Suspense></VatDisplayProvider>);
+    renderWithTrpc(<VatDisplayProvider><Suspense fallback={<div>laddar</div>}><InvoiceDetailPage id="i1" /></Suspense></VatDisplayProvider>);
     await waitFor(() => expect(screen.getByText("Belopp inkl. moms")).toBeInTheDocument());
     expect(screen.queryByText("Belopp (brutto)")).toBeNull();
     const amountBtn = screen.getByText("Belopp inkl. moms").nextElementSibling?.querySelector("button");
@@ -225,7 +190,7 @@ describe("InvoiceDetailPage", () => {
   });
 
   it("renderar Acconto-rubrik för ACCONTO-typ", async () => {
-    invoiceQuery.data = { ...baseInvoice, invoiceType: "ACCONTO" };
+    invoiceData = { ...baseInvoice, invoiceType: "ACCONTO" };
     renderPage();
     await waitFor(() =>
       expect(screen.getByRole("heading", { name: /Aconto-faktura/i })).toBeInTheDocument(),
@@ -233,7 +198,7 @@ describe("InvoiceDetailPage", () => {
   });
 
   it("renderar Kreditfaktura-rubrik för CREDIT-typ", async () => {
-    invoiceQuery.data = {
+    invoiceData = {
       ...baseInvoice,
       invoiceType: "CREDIT",
       amount: -500000,
@@ -261,7 +226,7 @@ describe("InvoiceDetailPage", () => {
   });
 
   it("visar 'krediterad'-banner när creditNote finns", async () => {
-    invoiceQuery.data = {
+    invoiceData = {
       ...baseInvoice,
       creditNote: {
         id: "c1",
@@ -299,10 +264,8 @@ describe("InvoiceDetailPage", () => {
       await waitFor(() => screen.getByRole("button", { name: /Registrera betalning/i })),
     );
     fireEvent.change(screen.getByLabelText("Belopp (kr)"), { target: { value: "5000" } });
-    const sparaBtns = screen.getAllByRole("button", { name: /^Spara$/i });
-    fireEvent.click(sparaBtns[sparaBtns.length - 1]!);
-    expect(stubs.recordPayment.mutate).toHaveBeenCalled();
-    expect(stubs.recordPayment.mutate.mock.calls[0]![0]).toMatchObject({
+    fireEvent.click(lastButton(/^Spara$/i));
+    expect(await firstInput("recordPayment")).toMatchObject({
       invoiceId: "i1",
       amount: 500000,
     });
@@ -313,8 +276,7 @@ describe("InvoiceDetailPage", () => {
     fireEvent.click(
       await waitFor(() => screen.getByRole("button", { name: /Registrera betalning/i })),
     );
-    const cancels = screen.getAllByRole("button", { name: /Avbryt/i });
-    fireEvent.click(cancels[0]!);
+    fireEvent.click(firstButton(/Avbryt/i));
     expect(screen.queryByRole("heading", { name: /Registrera betalning/i })).not.toBeInTheDocument();
   });
 
@@ -325,8 +287,7 @@ describe("InvoiceDetailPage", () => {
     );
     fireEvent.change(screen.getByLabelText("Månadsbelopp (kr)"), { target: { value: "1000" } });
     fireEvent.click(screen.getByRole("button", { name: /Skapa plan/i }));
-    expect(stubs.createPaymentPlan.mutate).toHaveBeenCalled();
-    expect(stubs.createPaymentPlan.mutate.mock.calls[0]![0]).toMatchObject({
+    expect(await firstInput("createPaymentPlan")).toMatchObject({
       invoiceId: "i1",
       monthlyAmount: 100000,
     });
@@ -342,30 +303,31 @@ describe("InvoiceDetailPage", () => {
   });
 
   it("Kreditera och gör om: anledningen skickas och faktureringen öppnas för ärendet (#2260)", async () => {
-    invoiceQuery.data = { ...baseInvoice, invoiceNumber: "F-2026-0007", matterId: "m1", invoiceType: "FINAL" };
+    invoiceData = { ...baseInvoice, invoiceNumber: "F-2026-0007", matterId: "m1", invoiceType: "FINAL" };
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: /Fel på fakturan\?/i }));
     expect(screen.getByText(/kan inte ändras eller makuleras/)).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText<HTMLTextAreaElement>(/fel timpris/i), { target: { value: "Felaktig fakturering" } });
     fireEvent.click(screen.getByRole("button", { name: "Kreditera faktura F-2026-0007 och gör om" }));
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/matters/__shell__/?id=m1&fakturera=FINAL"));
-    expect(stubs.creditAndRedo.mutateAsync).toHaveBeenCalledWith({ invoiceId: "i1", notes: "Felaktig fakturering" });
+    expect(inputsTo("creditAndRedo")).toEqual([{ invoiceId: "i1", notes: "Felaktig fakturering" }]);
+    expect(invalidated()).toEqual(REFETCH_ALL);
   });
 
   it("Makulera ett utkast: dialogen förklarar och makulerar, utan navigering (#2260)", async () => {
-    invoiceQuery.data = { ...baseInvoice, status: "DRAFT", invoiceNumber: "F-2026-0008", matterId: "m1" };
-    respond("voidDraft");
+    invoiceData = { ...baseInvoice, status: "DRAFT", invoiceNumber: "F-2026-0008", matterId: "m1" };
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: /Fel på fakturan\?/i }));
     expect(screen.getByText(/som inte används igen/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Makulera faktura F-2026-0008" }));
-    await waitFor(() => expect(stubs.voidDraft.mutateAsync).toHaveBeenCalledWith({ invoiceId: "i1" }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(inputsTo("voidDraft")).toEqual([{ invoiceId: "i1" }]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(invalidated()).toEqual(REFETCH_ALL);
     expect(pushMock).not.toHaveBeenCalled();
   });
 
   it("en betald faktura: dialogen förklarar varför den inte görs om och erbjuder ingen åtgärd (#2260)", async () => {
-    invoiceQuery.data = { ...baseInvoice, status: "PAID", payments: [{ id: "p1", amount: 1000000, paidAt: new Date("2026-04-10"), note: null, recordedBy: null }] };
+    invoiceData = { ...baseInvoice, status: "PAID", payments: [{ id: "p1", amount: 1000000, paidAt: new Date("2026-04-10"), note: null, recordedBy: null }] };
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: /Fel på fakturan\?/i }));
     expect(screen.getByText(/tillgodohavande/)).toBeInTheDocument();
@@ -375,7 +337,7 @@ describe("InvoiceDetailPage", () => {
   });
 
   it("Kreditera och gör om som servern nekar: felet visas, ingen navigering", async () => {
-    respond("creditAndRedo", "Servern nekade");
+    failWith("creditAndRedo", "Servern nekade");
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: /Fel på fakturan\?/i }));
     fireEvent.click(lastButton(/och gör om/));
@@ -384,12 +346,10 @@ describe("InvoiceDetailPage", () => {
   });
 
   it("efter statusändring hämtas ärendets Anteckningar och Frister om (#1221)", async () => {
-    invoiceQuery.data = { ...baseInvoice, status: "DRAFT" };
+    invoiceData = { ...baseInvoice, status: "DRAFT" };
     renderPage();
-    await waitFor(() => screen.getByRole("button", { name: /Markera som skickad/i }));
-    setStatusOpts?.onSuccess();
-    expect(utilsMock.serviceNote.list.invalidate).toHaveBeenCalled();
-    expect(utilsMock.watchlist.list.invalidate).toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: /Markera som skickad/i }));
+    await waitFor(() => expect(invalidated()).toEqual(expect.arrayContaining(["serviceNote.list", "watchlist.list"])));
   });
 
   it("Skriv av som kundförlust öppnar modal → writeOff-mutationen (ADR 0007)", async () => {
@@ -401,26 +361,25 @@ describe("InvoiceDetailPage", () => {
     // Modalens submit-knapp heter "Skriv av"; default-belopp = hela utestående.
     const submit = await waitFor(() => screen.getByRole("button", { name: "Skriv av" }));
     fireEvent.click(submit);
-    expect(stubs.writeOff.mutate).toHaveBeenCalled();
-    expect(stubs.writeOff.mutate.mock.calls[0]![0]).toMatchObject({ invoiceId: "i1", amount: 1000000 });
-    expect(stubs.setStatus.mutate).not.toHaveBeenCalledWith(expect.objectContaining({ status: "BAD_DEBT" }));
+    expect(await firstInput("writeOff")).toMatchObject({ invoiceId: "i1", amount: 1000000 });
+    expect(inputsTo("setStatus")).not.toContainEqual(expect.objectContaining({ status: "BAD_DEBT" }));
   });
 
   it("DRAFT-faktura visar Markera som skickad", async () => {
-    invoiceQuery.data = { ...baseInvoice, status: "DRAFT" };
+    invoiceData = { ...baseInvoice, status: "DRAFT" };
     renderPage();
     const btn = await waitFor(() =>
       screen.getByRole("button", { name: /Markera som skickad/i }),
     );
     fireEvent.click(btn);
-    expect(stubs.setStatus.mutate).toHaveBeenCalledWith({
+    await waitFor(() => expect(inputsTo("setStatus")).toEqual([{
       invoiceId: "i1",
       status: "SENT",
-    });
+    }]));
   });
 
   it("renderar betalningar i tabellen och totalt", async () => {
-    invoiceQuery.data = {
+    invoiceData = {
       ...baseInvoice,
       payments: [
         {
@@ -439,7 +398,7 @@ describe("InvoiceDetailPage", () => {
   });
 
   it("Avbryt planen anropar cancelPlan", async () => {
-    invoiceQuery.data = {
+    invoiceData = {
       ...baseInvoice,
       paymentPlan: {
         id: "pp1",
@@ -456,11 +415,12 @@ describe("InvoiceDetailPage", () => {
       screen.getByRole("button", { name: /Avbryt planen/i }),
     );
     fireEvent.click(btn);
-    expect(stubs.cancelPaymentPlan.mutate).toHaveBeenCalledWith({ planId: "pp1" });
+    await waitFor(() => expect(inputsTo("cancelPaymentPlan")).toEqual([{ planId: "pp1" }]));
+    await waitFor(() => expect(invalidated()).toEqual(REFETCH_ALL));
   });
 
   it("renderar accontoavdrag på FINAL-faktura", async () => {
-    invoiceQuery.data = {
+    invoiceData = {
       ...baseInvoice,
       invoiceType: "FINAL",
       accontoDeductions: [
@@ -484,14 +444,14 @@ describe("InvoiceDetailPage", () => {
   it("underlaget räknas som fakturan avrundades: hela kronor på nya, öre på äldre (#1438)", async () => {
     const entries = { timeEntries: [{ id: "t1", date: new Date("2026-03-01"), description: "Brev", minutes: 7, hourlyRate: 100_000 }],
       expenses: [{ id: "e1", date: new Date("2026-03-02"), description: "Porto", amount: 4_999, vatRate: 0, vatIncluded: false }] };
-    invoiceQuery.data = { ...baseInvoice, invoiceType: "FINAL", amountRounding: "KRONOR", ...entries };
+    invoiceData = { ...baseInvoice, invoiceType: "FINAL", amountRounding: "KRONOR", ...entries };
     const { unmount } = renderPage();
     await waitFor(() => expect(screen.getByRole("heading", { name: /Underlag/i })).toBeInTheDocument());
     // 117 kr arvode + 29 kr moms + 63 kr utlägg = 209 kr.
     const card = screen.getByRole("heading", { name: /Underlag/i }).parentElement!;
     expect(card.textContent?.replace(/\s/g, "")).toContain("209,00");
     unmount();
-    invoiceQuery.data = { ...baseInvoice, invoiceType: "FINAL", ...entries };
+    invoiceData = { ...baseInvoice, invoiceType: "FINAL", ...entries };
     renderPage();
     await waitFor(() => expect(screen.getByRole("heading", { name: /Underlag/i })).toBeInTheDocument());
     // 116,67 + 29,17 + 62,49 = 208,33 kr — den äldre fakturans öresavrundning.
@@ -500,7 +460,7 @@ describe("InvoiceDetailPage", () => {
   });
 
   it("tidsspecifikationen visar tiden i decimaltimmar (#1543)", async () => {
-    invoiceQuery.data = { ...baseInvoice, invoiceType: "FINAL", timeEntries: [
+    invoiceData = { ...baseInvoice, invoiceType: "FINAL", timeEntries: [
       { id: "t1", date: new Date("2026-03-01"), description: "Möte", minutes: 90, hourlyRate: 100_000 },
       { id: "t2", date: new Date("2026-03-02"), description: "Brev", minutes: 15, hourlyRate: 100_000 },
     ] };
@@ -515,7 +475,7 @@ describe("InvoiceDetailPage", () => {
       { date: "2026-03-01", description: "Möte", minutes: 90, amountOre: 150_000 },
       { date: "2026-03-02", description: "Brev", minutes: 15, amountOre: 25_000 },
     ], rows: [], totalLabel: "Att betala", totalOre: 175_000 };
-    invoiceQuery.data = { ...baseInvoice, invoiceType: "FINAL", settlementBreakdown };
+    invoiceData = { ...baseInvoice, invoiceType: "FINAL", settlementBreakdown };
     renderPage();
     await waitFor(() => expect(screen.getByText("Möte")).toBeInTheDocument());
     expect(screen.getByText("Möte").closest("tr")?.textContent).toContain("1,5 h");
@@ -526,7 +486,7 @@ describe("InvoiceDetailPage", () => {
   it("acontofakturan visar nedbrytningen ur sin egen kolumn (#2180)", async () => {
     const accontoBreakdown = { timeLines: [{ date: "2026-03-01", description: "Samtal", minutes: 60, amountOre: 100_000 }],
       rows: [], totalLabel: "Att betala", totalOre: 100_000 };
-    invoiceQuery.data = { ...baseInvoice, invoiceType: "ACCONTO", accontoBreakdown };
+    invoiceData = { ...baseInvoice, invoiceType: "ACCONTO", accontoBreakdown };
     renderPage();
     await waitFor(() => expect(screen.getByText("Samtal")).toBeInTheDocument());
     expect(screen.getByText("Samtal").closest("tr")?.textContent).toContain("1 h");
@@ -535,7 +495,7 @@ describe("InvoiceDetailPage", () => {
   it("en acontofaktura med bara settlementBreakdown visar ingen nedbrytning (#2192)", async () => {
     const settlementBreakdown = { timeLines: [{ date: "2026-03-01", description: "Gammalt samtal", minutes: 60, amountOre: 100_000 }],
       rows: [], totalLabel: "Att betala", totalOre: 100_000 };
-    invoiceQuery.data = { ...baseInvoice, invoiceType: "ACCONTO", settlementBreakdown };
+    invoiceData = { ...baseInvoice, invoiceType: "ACCONTO", settlementBreakdown };
     renderPage();
     await waitFor(() => expect(screen.getByRole("heading", { name: /Aconto-faktura/i })).toBeInTheDocument());
     expect(screen.queryByText("Gammalt samtal")).not.toBeInTheDocument();
@@ -546,13 +506,13 @@ describe("InvoiceDetailPage", () => {
       rows: [], totalLabel: "Att betala", totalOre: 150_000 };
     const writeOffs = [{ amount: 10_000, writtenOffAt: new Date("2026-04-02"), reason: "Konkurs" }];
     const accontoDeductions = [{ id: "ad1", accontoInvoice: { id: "ai1", invoiceDate: new Date("2026-03-01"), amount: 200_000 } }];
-    invoiceQuery.data = { ...baseInvoice, invoiceType: "FINAL", settlementBreakdown, writeOffs };
+    invoiceData = { ...baseInvoice, invoiceType: "FINAL", settlementBreakdown, writeOffs };
     const { unmount } = renderPage();
     await waitFor(() => expect(screen.getByText("Möte")).toBeInTheDocument());
     for (const text of ["Möte", "Konkurs"]) expect(screen.getByText(text).closest("tr")).toHaveClass("align-top");
     expect(screen.getByText("Summa").closest("tr")).not.toHaveClass("align-top");
     unmount();
-    invoiceQuery.data = { ...baseInvoice, invoiceType: "FINAL", accontoDeductions,
+    invoiceData = { ...baseInvoice, invoiceType: "FINAL", accontoDeductions,
       timeEntries: [{ id: "t1", date: new Date("2026-03-01"), description: "Brev", minutes: 7, hourlyRate: 100_000 }],
       expenses: [{ id: "e1", date: new Date("2026-03-02"), description: "Porto", amount: 4_999, vatRate: 0, vatIncluded: false }] };
     renderPage();
@@ -561,7 +521,7 @@ describe("InvoiceDetailPage", () => {
   });
 
   it("en cachad faktura med bara fortnoxId (äldre rad) visas som bokförd, utan bokför-knapp (#1932)", async () => {
-    invoiceQuery.data = { ...baseInvoice, fortnoxId: "A/12" };
+    invoiceData = { ...baseInvoice, fortnoxId: "A/12" };
     renderPage();
     await waitFor(() => expect(screen.getByText(/Bokförd i Fortnox \(verifikat A\/12\)/)).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: /Bokför/ })).not.toBeInTheDocument();
@@ -569,7 +529,7 @@ describe("InvoiceDetailPage", () => {
 
   it("slutfakturans rådgivningstimme räknas med ärendets F-skatt, utan reservvärde (#1919)", async () => {
     const radgivningRow = async (taxaHasFTax: boolean): Promise<string> => {
-      invoiceQuery.data = { ...baseInvoice, invoiceType: "FINAL",
+      invoiceData = { ...baseInvoice, invoiceType: "FINAL",
         matter: { ...baseInvoice.matter, paymentMethod: "RATTSHJALP", radgivningBetaldAt: new Date("2026-03-01"), taxaHasFTax } };
       const { unmount } = renderPage();
       const label = await waitFor(() => screen.getByText(/Rådgivningstimme/));
@@ -587,18 +547,18 @@ describe("InvoiceDetailPage", () => {
   it("slutfakturans rådgivningstimme visas bara när ärendets rådgivning är fakturerad (#1935)", async () => {
     const rattshjalp = (radgivningBetaldAt: Date | null) => ({ ...baseInvoice, invoiceType: "FINAL",
       matter: { ...baseInvoice.matter, paymentMethod: "RATTSHJALP", radgivningBetaldAt, taxaHasFTax: true } });
-    invoiceQuery.data = rattshjalp(null);
+    invoiceData = rattshjalp(null);
     const { unmount } = renderPage();
     await waitFor(() => expect(screen.getByText("Upparbetat arvode")).toBeInTheDocument());
     expect(screen.queryByText(/Rådgivningstimme/)).toBeNull();
     unmount();
-    invoiceQuery.data = rattshjalp(new Date("2026-03-01"));
+    invoiceData = rattshjalp(new Date("2026-03-01"));
     renderPage();
     await waitFor(() => expect(screen.getByText(/Rådgivningstimme/)).toBeInTheDocument());
   });
 
   it("renderar PAID-status utan Registrera betalning-knapp", async () => {
-    invoiceQuery.data = { ...baseInvoice, status: "PAID" };
+    invoiceData = { ...baseInvoice, status: "PAID" };
     renderPage();
     await waitFor(() => expect(screen.getByText("Betald")).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: /Registrera betalning/i })).not.toBeInTheDocument();
@@ -618,8 +578,7 @@ describe("InvoiceDetailPage", () => {
       await waitFor(() => screen.getByRole("button", { name: /Skapa avbetalningsplan/i })),
     );
     expect(screen.getByRole("heading", { name: /Skapa avbetalningsplan/i })).toBeInTheDocument();
-    const cancels = screen.getAllByRole("button", { name: /Avbryt/i });
-    fireEvent.click(cancels[0]!);
+    fireEvent.click(firstButton(/Avbryt/i));
     expect(screen.queryByRole("heading", { name: /Skapa avbetalningsplan/i })).not.toBeInTheDocument();
   });
 
@@ -645,7 +604,7 @@ describe("InvoiceDetailPage", () => {
     expect(notes.value).toBe("Avbetalningsplan");
 
     fireEvent.click(screen.getByRole("button", { name: /Skapa plan/i }));
-    const arg = stubs.createPaymentPlan.mutate.mock.calls[0]![0];
+    const arg = await firstInput("createPaymentPlan");
     expect(arg.monthlyAmount).toBe(150000);
     expect(arg.dayOfMonth).toBe(15);
     expect(arg.startDate).toBe("2026-06-01");
@@ -656,7 +615,7 @@ describe("InvoiceDetailPage", () => {
     // Regressionsskydd för den jagade buggen: dokumentnamnet i Fakturadokument-
     // panelen länkade till /matters → man dirigerades in i ärendet istället för
     // att få upp PDF:en. Nu ska det vara en knapp som öppnar dokumentet.
-    invoiceQuery.data = {
+    invoiceData = {
       ...baseInvoice,
       documents: [
         { id: "faktura-i1", fileName: "Faktura 2026-0001.pdf", documentType: "Faktura", storagePath: "documents/content/faktura-i1.pdf" },
@@ -673,7 +632,7 @@ describe("InvoiceDetailPage", () => {
     //    snarare än att navigera. Verifiera rätt dokument-id.
     fireEvent.click(docEl);
     await waitFor(() => expect(openDocumentMock).toHaveBeenCalledTimes(1));
-    const deps = openDocumentMock.mock.calls[0]![0] as { doc: { id: string; fileName: string }; openUrl: unknown };
+    const deps = openDocumentMock.mock.calls[0]?.[0] as { doc: { id: string; fileName: string }; openUrl: unknown };
     expect(deps.doc).toMatchObject({ id: "faktura-i1", fileName: "Faktura 2026-0001.pdf" });
     expect(typeof deps.openUrl).toBe("function");
   });
@@ -689,14 +648,27 @@ describe("InvoiceDetailPage", () => {
     fireEvent.change(note, { target: { value: "Banköverföring" } });
     const amount = screen.getByLabelText<HTMLInputElement>(/^Belopp/);
     fireEvent.change(amount, { target: { value: "100" } });
-    const sparaBtns = screen.getAllByRole("button", { name: /^Spara$/i });
-    fireEvent.click(sparaBtns[sparaBtns.length - 1]!);
-    const arg = stubs.recordPayment.mutate.mock.calls[0]![0];
+    fireEvent.click(lastButton(/^Spara$/i));
+    const arg = await firstInput("recordPayment");
     expect(arg.paidAt).toBe("2026-04-20");
     expect(arg.note).toBe("Banköverföring");
     expect(arg.amount).toBe(10000);
   });
 });
+
+/** Laddar ner dokumentet med klienten som sidan gav `loadDocumentBlob`. */
+async function downloadVia(client: unknown, documentId: string): Promise<void> {
+  const query: unknown = Reflect.get(Reflect.get(Reflect.get(Object(client), "document"), "downloadContent"), "query");
+  if (typeof query !== "function") throw new Error("klienten saknar document.downloadContent.query");
+  await query({ documentId });
+}
+
+/** Första knappen med namnet — modalens Avbryt står före sidans. */
+function firstButton(name: RegExp): HTMLElement {
+  const btn = screen.getAllByRole("button", { name }).at(0);
+  if (!btn) throw new Error(`knappen ${String(name)} saknas`);
+  return btn;
+}
 
 /** Sista knappen med namnet — modalens knapp står efter sidans egen. */
 function lastButton(name: RegExp | string): HTMLElement {
@@ -706,7 +678,7 @@ function lastButton(name: RegExp | string): HTMLElement {
 }
 
 /** En åtgärdsmodal: knappen som öppnar den, rubriken, ifyllnad och skicka-knappen. */
-interface ModalCase { name: string; key: StubKey; open: RegExp; heading: RegExp; fill: () => void; submit: () => HTMLElement }
+interface ModalCase { name: string; key: MutationKey; open: RegExp; heading: RegExp; fill: () => void; submit: () => HTMLElement }
 
 const MODAL_CASES: readonly ModalCase[] = [
   { name: "betalning", key: "recordPayment", open: /Registrera betalning/i, heading: /Registrera betalning/i,
@@ -730,28 +702,27 @@ async function submitModal(c: ModalCase): Promise<void> {
 describe("InvoiceDetailPage — serverns svar i åtgärdsmodalerna", () => {
   for (const c of MODAL_CASES) {
     it(`${c.name}: lyckat svar stänger modalen och hämtar fakturan om`, async () => {
-      respond(c.key);
       await submitModal(c);
-      expect(stubs[c.key].mutate).toHaveBeenCalledTimes(1);
-      expect(screen.queryByRole("heading", { name: c.heading })).not.toBeInTheDocument();
-      expect(utilsMock.invoice.getById.invalidate).toHaveBeenCalledWith({ id: "i1" });
-      expect(utilsMock.invoice.list.invalidate).toHaveBeenCalled();
+      await waitFor(() => expect(screen.queryByRole("heading", { name: c.heading })).not.toBeInTheDocument());
+      expect(inputsTo(c.key)).toHaveLength(1);
+      expect(invalidated()).toEqual(REFETCH_ALL);
     });
 
     it(`${c.name}: serverfel visas i modalen, som står kvar`, async () => {
-      respond(c.key, "Servern nekade");
+      failWith(c.key, "Servern nekade");
       await submitModal(c);
-      expect(screen.getByText("Servern nekade")).toBeInTheDocument();
+      expect(await screen.findByText("Servern nekade")).toBeInTheDocument();
       expect(screen.getByRole("heading", { name: c.heading })).toBeInTheDocument();
-      expect(utilsMock.invoice.getById.invalidate).not.toHaveBeenCalled();
+      expect(invalidated()).toEqual([]);
     });
   }
 
   it("Avbryt i avskrivningsmodalen stänger den och nollställer felet", async () => {
     const writeOff = MODAL_CASES.find((c) => c.key === "writeOff");
     if (!writeOff) throw new Error("avskrivningsfallet saknas");
-    respond("writeOff", "Servern nekade");
+    failWith("writeOff", "Servern nekade");
     await submitModal(writeOff);
+    await screen.findByText("Servern nekade");
     fireEvent.click(screen.getByRole("button", { name: "Avbryt" }));
     expect(screen.queryByRole("heading", { name: writeOff.heading })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: writeOff.open }));
@@ -765,9 +736,9 @@ describe("InvoiceDetailPage — serverns svar i åtgärdsmodalerna", () => {
     fireEvent.change(screen.getByLabelText("Anledning"), { target: { value: "Konkurs" } });
     fireEvent.change(screen.getByLabelText("Avskrivningsdatum"), { target: { value: "2026-05-10" } });
     fireEvent.click(screen.getByRole("button", { name: "Skriv av" }));
-    expect(stubs.writeOff.mutate).toHaveBeenCalledWith({
+    await waitFor(() => expect(inputsTo("writeOff")).toEqual([{
       invoiceId: "i1", amount: 250_000, reason: "Konkurs", writtenOffAt: "2026-05-10",
-    });
+    }]));
   });
 });
 
@@ -785,10 +756,8 @@ describe("InvoiceDetailPage — utskick och paneler", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Skicka faktura" }));
     fireEvent.change(screen.getByPlaceholderText("klient@example.se"), { target: { value: "k@x.se" } });
     fireEvent.click(screen.getByRole("button", { name: /Köa för automatiskt utskick/ }));
-    expect(utilsMock.invoiceDispatch.list.invalidate).toHaveBeenCalledWith({ invoiceId: "i1" });
-    expect(utilsMock.invoice.getById.invalidate).toHaveBeenCalledWith({ id: "i1" });
-    expect(utilsMock.invoice.list.invalidate).toHaveBeenCalled();
-    expect(screen.queryByRole("heading", { name: /Skicka faktura/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("heading", { name: /Skicka faktura/ })).not.toBeInTheDocument());
+    expect(invalidated()).toEqual(["invoice.getById {\"id\":\"i1\"}", "invoice.list", "invoiceDispatch.list {\"invoiceId\":\"i1\"}"]);
   });
 
   it("avbetalningsplanen listar skickade påminnelser per typ", async () => {
@@ -796,7 +765,7 @@ describe("InvoiceDetailPage — utskick och paneler", () => {
       { id: "r1", type: "DUE", dueMonth: "2026-05", sentAt: new Date("2026-05-05T08:00:00Z") },
       { id: "r2", type: "OVERDUE", dueMonth: "2026-06", sentAt: new Date("2026-06-15T08:00:00Z") },
     ];
-    invoiceQuery.data = { ...baseInvoice, paymentPlan: {
+    invoiceData = { ...baseInvoice, paymentPlan: {
       id: "pp1", monthlyAmount: 100_000, dayOfMonth: 5, startDate: new Date("2026-04-01"), status: "ACTIVE", notes: null, reminders,
     } };
     renderPage();
@@ -810,7 +779,7 @@ describe("InvoiceDetailPage — utskick och paneler", () => {
       { label: "Avgår prutning", amountOre: 20_000, kind: "deduct" },
       { label: "Varav moms", amountOre: 16_000, kind: "info" },
     ] };
-    invoiceQuery.data = { ...baseInvoice, invoiceType: "FINAL", settlementBreakdown };
+    invoiceData = { ...baseInvoice, invoiceType: "FINAL", settlementBreakdown };
     renderPage();
     const amountOf = (label: string) => screen.getByText(label).nextElementSibling?.textContent.replace(/\s/g, "");
     expect(await screen.findByText("Beviljat belopp")).toBeInTheDocument();
@@ -820,7 +789,7 @@ describe("InvoiceDetailPage — utskick och paneler", () => {
   });
 
   it("betalningstabellen sorteras på datum, registrerare och belopp", async () => {
-    invoiceQuery.data = { ...baseInvoice, payments: [
+    invoiceData = { ...baseInvoice, payments: [
       { id: "p1", amount: 250_000, paidAt: new Date("2026-04-15"), note: "Bankgiro", recordedBy: { name: "Ada" } },
       { id: "p2", amount: 100_000, paidAt: new Date("2026-04-20"), note: "Swish", recordedBy: { name: "Bertil" } },
     ] };
@@ -837,7 +806,7 @@ describe("InvoiceDetailPage — utskick och paneler", () => {
 
   it("Fakturadokument: öppningen ger ny flik, felruta, FSA-handtaget och serverhämtningen", async () => {
     const doc = { id: "faktura-i1", fileName: "Faktura 2026-0001.pdf", storagePath: "documents/content/abc.pdf" };
-    invoiceQuery.data = { ...baseInvoice, documents: [doc] };
+    invoiceData = { ...baseInvoice, documents: [doc] };
     const open = vi.spyOn(window, "open").mockImplementation(() => null);
     const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
     renderPage();
@@ -852,7 +821,11 @@ describe("InvoiceDetailPage — utskick och paneler", () => {
     await deps.loadHandle();
     expect(loadHandleMock).toHaveBeenCalledWith("repo-root");
     await deps.fetchBlob();
-    expect(loadDocumentBlobMock).toHaveBeenCalledWith(utilsMock.client, doc);
+    // Hämtningen går genom den nya bindningens tRPC-klient, mot servern.
+    const [client, fetched] = loadDocumentBlobMock.mock.calls[0] ?? [];
+    expect(fetched).toEqual(doc);
+    await downloadVia(client, doc.id);
+    expect(view ? callsTo(view.fake, "document.downloadContent") : []).toEqual([{ documentId: doc.id }]);
     open.mockRestore();
     alertSpy.mockRestore();
   });

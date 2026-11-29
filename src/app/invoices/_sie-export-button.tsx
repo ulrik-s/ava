@@ -9,9 +9,10 @@
  * inte går att bygga, #1902) laddas ingen fil ner och felet visas under knappen.
  */
 
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { downloadBytes } from "@/lib/client/download-text";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import {
   DEFAULT_LEDGER_ACCOUNT_MAP,
   toSieAccountMap,
@@ -26,8 +27,9 @@ import {
 } from "@/lib/shared/accounting/sie-from-invoices";
 
 export function SieExportButton() {
-  const invoices = trpc.invoice.list.useQuery({});
-  const org = trpc.organization.getSettings.useQuery();
+  const t = useTRPC();
+  const invoices = useQuery(t.invoice.list.queryOptions({}));
+  const org = useQuery(t.organization.getSettings.queryOptions());
 
   const rows = (invoices.data?.items ?? []) as ExportableInvoice[];
   const exportableCount = countExportable(rows);

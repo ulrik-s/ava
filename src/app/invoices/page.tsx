@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 import { ListPage } from "@/components/layout/list-page";
@@ -8,7 +9,7 @@ import { DataTable, type Column } from "@/components/ui/data-table";
 import { Money } from "@/components/ui/money";
 import { ShowHiddenToggle, useHiddenRows } from "@/components/ui/show-hidden-toggle";
 import { EntityLink } from "@/lib/client/demo/entity-link";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { isHiddenInvoice } from "@/lib/shared/billing/hidden-billing-rows";
 import { needsAttention, type InvoiceAttention } from "@/lib/shared/billing/invoice-overdue";
 import { INVOICE_STATUS_LABELS, INVOICE_TYPE_LABELS, type InvoiceStatus, type InvoiceType } from "@/lib/shared/schemas/enums";
@@ -111,7 +112,8 @@ function InvoicesTable({ invoices }: { invoices: InvoiceRow[] }) {
 }
 
 export default function InvoicesPage() {
-  const invoices = trpc.invoice.list.useQuery({});
+  const t = useTRPC();
+  const invoices = useQuery(t.invoice.list.queryOptions({}));
 
   return (
     <ListPage

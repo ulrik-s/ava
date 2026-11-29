@@ -3,81 +3,69 @@
  */
 
 import { fireEvent, screen, within } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest-compat";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest-compat";
 import InvoicesPage from "@/app/invoices/page";
 import { rowOrder, sortColumn } from "../../../helpers/data-table";
-import { NEW_TRPC_BINDING, renderWithNewTrpc } from "../../../helpers/trpc-classic-mock";
+import { callsTo, DATA_TABLE_HANDLERS, renderWithFakeTrpc, settled, type FakeTrpcRender } from "../../../helpers/trpc-both-fake";
+import { never } from "../../../helpers/trpc-fake";
 
-// Kuvertform sedan #1014 — sidan läser `data.items`.
-const invoicesQuery = {
-  data: undefined as { items: Array<Record<string, unknown>>; total: number } | undefined,
-  isLoading: false,
-};
-const failedQuery: { data: Array<{ invoiceId: string }> | undefined } = { data: [] };
+/** Fakturorna i `invoice.list` (kuvertform sedan #1014); `undefined` = frågan laddar fortfarande. */
+let invoices: Array<Record<string, unknown>> | undefined;
+/** Misslyckade utskick (`invoiceDispatch.listFailed`); `undefined` = frågan laddar fortfarande. */
+let failed: Array<{ invoiceId: string }> | undefined;
 const setInvoices = (rows: Array<Record<string, unknown>> | undefined): void => {
-  invoicesQuery.data = rows === undefined ? undefined : { items: rows, total: rows.length };
+  invoices = rows;
 };
 
 /** Byråns användare (`user.list`): prefixen styr initialerna i kolumnen Ärende (#1728). */
-const usersQuery: { data: { users: Array<{ id: string; name: string; matterNumberPrefix?: string | null }> } } = {
-  data: { users: [] },
-};
+let users: Array<{ id: string; name: string; matterNumberPrefix?: string | null }> = [];
 
-vi.mock("@/lib/client/trpc", () => ({
-  ...NEW_TRPC_BINDING,
-  trpc: {
-    useUtils: () => ({ prefs: { get: { invalidate: vi.fn() } } }),
-    invoice: {
-      list: { useQuery: () => invoicesQuery },
-    },
-    invoiceDispatch: {
-      listFailed: { useQuery: () => failedQuery },
-    },
-    organization: {
-      getSettings: { useQuery: () => ({ data: { name: "Byrå", orgNumber: "5566778899" } }) },
-    },
-    prefs: {
-      get: { useQuery: () => ({ data: undefined, isLoading: false }) },
-      save: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clear: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      setOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clearOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-    },
-    user: {
-      list: { useQuery: () => usersQuery },
-      current: { useQuery: () => ({ data: { id: "u1", role: "LAWYER" } }) },
-    },
-  },
-}));
+/** Renderar sidan under båda tRPC-bindningarna (`MatterNumber` läser ännu den klassiska). */
+function renderPage(): FakeTrpcRender {
+  return renderWithFakeTrpc(<InvoicesPage />, {
+    ...DATA_TABLE_HANDLERS,
+    "invoice.list": () => (invoices === undefined ? never() : { items: invoices, total: invoices.length }),
+    "invoiceDispatch.listFailed": () => failed ?? never(),
+    "organization.getSettings": () => ({ name: "Byrå", orgNumber: "5566778899" }),
+    "user.list": () => ({ users }),
+  });
+}
+
+/** Renderar sidan och väntar in alla svar. */
+async function renderLoaded(): Promise<FakeTrpcRender> {
+  const view = renderPage();
+  await settled(view);
+  return view;
+}
 
 beforeEach(() => {
-  vi.clearAllMocks();
   setInvoices(undefined);
-  invoicesQuery.isLoading = false;
-  usersQuery.data.users = [];
-  failedQuery.data = [];
+  users = [];
+  failed = [];
 });
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe("InvoicesPage", () => {
-  it("renderar rubrik", () => {
+  it("renderar rubrik", async () => {
     setInvoices([]);
-    renderWithNewTrpc(<InvoicesPage />);
+    const view = await renderLoaded();
     expect(screen.getByRole("heading", { name: /Fakturor/i })).toBeInTheDocument();
+    // Listan och SIE-knappen frågar samma `invoice.list({})`, som delas i cachen.
+    expect(callsTo(view.fake, "invoice.list")).toEqual([{}]);
   });
 
   it("visar laddartext", () => {
-    invoicesQuery.isLoading = true;
-    renderWithNewTrpc(<InvoicesPage />);
+    renderPage();
     expect(screen.getByText(/Laddar/i)).toBeInTheDocument();
   });
 
-  it("visar tomt-läge när inga fakturor finns", () => {
+  it("visar tomt-läge när inga fakturor finns", async () => {
     setInvoices([]);
-    renderWithNewTrpc(<InvoicesPage />);
+    await renderLoaded();
     expect(screen.getByText(/Inga fakturor ännu/i)).toBeInTheDocument();
   });
 
-  it("listar fakturor med status och typ", () => {
+  it("listar fakturor med status och typ", async () => {
     setInvoices([
       {
         id: "i1",
@@ -104,7 +92,7 @@ describe("InvoicesPage", () => {
         matter: { id: "m3", matterNumber: "2026-0003", title: "Arv" },
       },
     ]);
-    renderWithNewTrpc(<InvoicesPage />);
+    await renderLoaded();
     fireEvent.click(screen.getByRole("button", { name: "Visa annullerade (1)" })); // kreditfakturan dold från början (#1522)
     expect(screen.getByText("Faktura")).toBeInTheDocument();
     expect(screen.getByText("Aconto")).toBeInTheDocument();
@@ -116,14 +104,14 @@ describe("InvoicesPage", () => {
     expect(screen.getByText(/2026-0002 — Tvist/)).toBeInTheDocument();
   });
 
-  it("varje kolumn sorterar på det som visas", () => {
+  it("varje kolumn sorterar på det som visas", async () => {
     setInvoices([
       { id: "i1", invoiceNumber: "F-2", invoiceDate: "2026-03-01", invoiceType: "STANDARD", status: "PAID",
         amount: 100, matter: { id: "m1", matterNumber: "2026-0001", title: "A" } },
       { id: "i2", invoiceNumber: "F-1", invoiceDate: "2026-01-01", invoiceType: "ACCONTO", status: "SENT",
         amount: 500, matter: { id: "m2", matterNumber: "2026-0002", title: "B" } },
     ]);
-    renderWithNewTrpc(<InvoicesPage />);
+    await renderLoaded();
     const numbers = ["F-1", "F-2"];
     sortColumn("Fakturanr", "asc");
     expect(rowOrder(numbers)).toEqual(["F-1", "F-2"]);
@@ -139,7 +127,7 @@ describe("InvoicesPage", () => {
     expect(rowOrder(numbers)).toEqual(["F-2", "F-1"]);
   });
 
-  it("länkar varje rad till faktura- och ärendesidor", () => {
+  it("länkar varje rad till faktura- och ärendesidor", async () => {
     setInvoices([
       {
         id: "i1",
@@ -150,7 +138,7 @@ describe("InvoicesPage", () => {
         matter: { id: "m1", matterNumber: "2026-0001", title: "T" },
       },
     ]);
-    renderWithNewTrpc(<InvoicesPage />);
+    await renderLoaded();
     const links = screen.getAllByRole("link");
     const hrefs = links.map((l) => l.getAttribute("href"));
     // Både faktura- och ärende-länken renderas nu som Next-<Link> till den
@@ -163,7 +151,7 @@ describe("InvoicesPage", () => {
     expect(hrefs).not.toContain("/matters/m1/");
   });
 
-  it("renderar alla statuser med rätt klass-färg", () => {
+  it("renderar alla statuser med rätt klass-färg", async () => {
     setInvoices([
       { id: "i1", invoiceDate: new Date().toISOString(), invoiceType: "STANDARD", status: "DRAFT", amount: 100, matter: { id: "m1", matterNumber: "1", title: "T" } },
       { id: "i2", invoiceDate: new Date().toISOString(), invoiceType: "STANDARD", status: "INSTALLMENT_PLAN", amount: 100, matter: { id: "m2", matterNumber: "2", title: "T" } },
@@ -171,7 +159,7 @@ describe("InvoicesPage", () => {
       { id: "i4", invoiceDate: new Date().toISOString(), invoiceType: "STANDARD", status: "BAD_DEBT", amount: 100, matter: { id: "m4", matterNumber: "4", title: "T" } },
       { id: "i5", invoiceDate: new Date().toISOString(), invoiceType: "FINAL", status: "SENT", amount: -100, matter: { id: "m5", matterNumber: "5", title: "T" } },
     ]);
-    renderWithNewTrpc(<InvoicesPage />);
+    await renderLoaded();
     fireEvent.click(screen.getByRole("button", { name: "Visa annullerade (1)" })); // annullerad dold från början (#1522)
     expect(screen.getByText("Skapad")).toBeInTheDocument();
     expect(screen.getByText("Avbetalningsplan")).toBeInTheDocument();
@@ -193,9 +181,9 @@ describe("InvoicesPage", () => {
     ]);
     const footer = (container: HTMLElement): string => container.querySelector("tfoot")?.textContent ?? "";
 
-    it("döljer annullerade och kreditfakturor och visar antalet på knappen", () => {
+    it("döljer annullerade och kreditfakturor och visar antalet på knappen", async () => {
       mixed();
-      renderWithNewTrpc(<InvoicesPage />);
+      await renderLoaded();
       expect(screen.getByText("F-1")).toBeInTheDocument();
       expect(screen.getByText("F-4")).toBeInTheDocument();
       expect(screen.queryByText("F-2")).toBeNull();
@@ -203,9 +191,9 @@ describe("InvoicesPage", () => {
       expect(screen.getByRole("button", { name: "Visa annullerade (2)" })).toBeInTheDocument();
     });
 
-    it("klick visar de dolda med sin status och byter text; nytt klick döljer igen", () => {
+    it("klick visar de dolda med sin status och byter text; nytt klick döljer igen", async () => {
       mixed();
-      renderWithNewTrpc(<InvoicesPage />);
+      await renderLoaded();
       fireEvent.click(screen.getByRole("button", { name: "Visa annullerade (2)" }));
       expect(screen.getByText("F-2")).toBeInTheDocument();
       expect(screen.getByText("F-3")).toBeInTheDocument();
@@ -215,29 +203,29 @@ describe("InvoicesPage", () => {
       expect(screen.queryByText("F-2")).toBeNull();
     });
 
-    it("summeringen räknar bara synliga rader", () => {
+    it("summeringen räknar bara synliga rader", async () => {
       setInvoices([row("1", "SENT", "STANDARD", 100000), row("2", "CANCELLED", "STANDARD", 40000)]);
-      const { container } = renderWithNewTrpc(<InvoicesPage />);
+      const { container } = await renderLoaded();
       expect(footer(container)).toMatch(/1\s?000/);
       fireEvent.click(screen.getByRole("button", { name: "Visa annullerade (1)" }));
       expect(footer(container)).toMatch(/1\s?400/);
     });
 
-    it("ingen knapp när inget är dolt", () => {
+    it("ingen knapp när inget är dolt", async () => {
       setInvoices([row("1", "SENT", "STANDARD", 100000)]);
-      renderWithNewTrpc(<InvoicesPage />);
+      await renderLoaded();
       expect(screen.queryByRole("button", { name: /annullerade/ })).toBeNull();
     });
   });
 
-  it("Ärende visar ansvarig jurists initialer framför numret när numret inte bär dem (#1728)", () => {
-    usersQuery.data.users = [{ id: "u-cd", name: "Cecilia D", matterNumberPrefix: "CD" }];
+  it("Ärende visar ansvarig jurists initialer framför numret när numret inte bär dem (#1728)", async () => {
+    users = [{ id: "u-cd", name: "Cecilia D", matterNumberPrefix: "CD" }];
     const row = (id: string, matterNumber: string) => ({
       id, invoiceDate: new Date("2026-02-01").toISOString(), invoiceType: "STANDARD", status: "SENT", amount: 1000,
       matter: { id: `m${id}`, matterNumber, title: `Fall ${id}`, responsibleLawyerId: "u-cd" },
     });
     setInvoices([row("1", "AB2026-0001"), row("2", "CD2026-0002")]);
-    renderWithNewTrpc(<InvoicesPage />);
+    await renderLoaded();
     const other = screen.getByRole("link", { name: "CD AB2026-0001 — Fall 1" });
     expect(within(other).getByText("CD").tagName).toBe("STRONG");
     const own = screen.getByRole("link", { name: "CD2026-0002 — Fall 2" });
@@ -257,9 +245,9 @@ describe("InvoicesPage", () => {
       return tr;
     };
 
-    it("en förfallen faktura visar \"Förfallen N dagar\" i rött, singular för en dag", () => {
+    it("en förfallen faktura visar \"Förfallen N dagar\" i rött, singular för en dag", async () => {
       setInvoices([row("1", "SENT", daysAgo(12)), row("2", "INSTALLMENT_PLAN", daysAgo(1)), row("3", "SENT", daysAgo(5), [10000])]);
-      renderWithNewTrpc(<InvoicesPage />);
+      await renderLoaded();
       const mark = screen.getByText("Förfallen 12 dagar");
       expect(mark.className).toContain("text-red-700");
       expect(statusCell("F-1")).toContainElement(mark);
@@ -267,20 +255,20 @@ describe("InvoicesPage", () => {
       expect(statusCell("F-3").textContent).not.toContain("Förfallen"); // helt betald
     });
 
-    it("en faktura med misslyckat utskick visar \"Kom inte fram\"; en faktura kan ha båda", () => {
-      failedQuery.data = [{ invoiceId: "1" }, { invoiceId: "2" }];
+    it("en faktura med misslyckat utskick visar \"Kom inte fram\"; en faktura kan ha båda", async () => {
+      failed = [{ invoiceId: "1" }, { invoiceId: "2" }];
       setInvoices([row("1", "SENT", daysAgo(3)), row("2", "PAID", daysAgo(3))]);
-      renderWithNewTrpc(<InvoicesPage />);
+      await renderLoaded();
       expect(statusCell("F-1").textContent).toContain("Förfallen 3 dagar");
       expect(statusCell("F-1").textContent).toContain("Kom inte fram");
       expect(statusCell("F-2").textContent).toContain("Kom inte fram");
       expect(statusCell("F-2").textContent).not.toContain("Förfallen");
     });
 
-    it("knappen visar bara markerade fakturor och växlar tillbaka", () => {
-      failedQuery.data = [{ invoiceId: "3" }];
+    it("knappen visar bara markerade fakturor och växlar tillbaka", async () => {
+      failed = [{ invoiceId: "3" }];
       setInvoices([row("1", "SENT", daysAgo(3)), row("2", "PAID", daysAgo(3)), row("3", "DRAFT", null)]);
-      renderWithNewTrpc(<InvoicesPage />);
+      await renderLoaded();
       const button = screen.getByRole("button", { name: "Förfallna och ej framkomna" });
       expect(button.getAttribute("aria-pressed")).toBe("false");
       fireEvent.click(button);
@@ -293,10 +281,11 @@ describe("InvoicesPage", () => {
       expect(screen.getByText("F-2")).toBeInTheDocument();
     });
 
-    it("innan misslyckade utskick laddats visas bara förfallen-markeringen", () => {
-      failedQuery.data = undefined;
+    it("innan misslyckade utskick laddats visas bara förfallen-markeringen", async () => {
+      failed = undefined;
       setInvoices([row("1", "SENT", daysAgo(2))]);
-      renderWithNewTrpc(<InvoicesPage />);
+      renderPage();
+      await screen.findByText("F-1");
       expect(statusCell("F-1").textContent).toContain("Förfallen 2 dagar");
       expect(statusCell("F-1").textContent).not.toContain("Kom inte fram");
     });

@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Ban, Wallet } from "lucide-react";
 import Link from "next/link";
 import { PanelPage } from "@/components/layout/panel-page";
@@ -8,7 +9,7 @@ import { SECTION_FILL_CLASS } from "@/components/ui/section-tone";
 import { EntityLink } from "@/lib/client/demo/entity-link";
 import { useRouteId } from "@/lib/client/demo/use-route-id";
 import { labelForPaymentPlanStatus } from "@/lib/client/labels";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { computeInvoiceLedger } from "@/lib/shared/billing/write-off-calc";
 import type { PaymentPlanStatus } from "@/lib/shared/schemas/enums";
 import { paymentPlanLayout } from "./_payment-plan-layout";
@@ -21,14 +22,15 @@ const STATUS_PILL: Record<PaymentPlanStatus, string> = {
 
 export default function PaymentPlanDetailClient({ id: paramId }: { id: string }) {
   const id = useRouteId() ?? paramId;
-  const plan = trpc.paymentPlan.getById.useQuery({ id });
-  const utils = trpc.useUtils();
-  const cancel = trpc.paymentPlan.cancel.useMutation({
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const plan = useQuery(t.paymentPlan.getById.queryOptions({ id }));
+  const cancel = useMutation(t.paymentPlan.cancel.mutationOptions({
     onSuccess: () => {
-      void utils.paymentPlan.getById.invalidate({ id });
-      void utils.paymentPlan.list.invalidate();
+      void queryClient.invalidateQueries(t.paymentPlan.getById.queryFilter({ id }));
+      void queryClient.invalidateQueries(t.paymentPlan.list.queryFilter());
     },
-  });
+  }));
 
   if (plan.isLoading) return <p className="text-gray-500">Laddar…</p>;
   if (plan.error) return <p className="text-red-600">{plan.error.message}</p>;

@@ -6,8 +6,9 @@
  * Read-only här; köning/sändning sker via `invoiceDispatch.queue`/`updateStatus`.
  */
 
+import { useQuery } from "@tanstack/react-query";
 import { SECTION_FILL_CLASS } from "@/components/ui/section-tone";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import type { InvoiceId } from "@/lib/shared/schemas/ids";
 
 const CHANNEL_LABEL: Record<string, string> = {
@@ -44,7 +45,8 @@ interface DispatchRow {
 }
 
 export function DispatchHistory({ invoiceId }: { invoiceId: InvoiceId }) {
-  const dispatches = trpc.invoiceDispatch.list.useQuery({ invoiceId });
+  const t = useTRPC();
+  const dispatches = useQuery(t.invoiceDispatch.list.queryOptions({ invoiceId }));
   const rows = (dispatches.data ?? []) as DispatchRow[];
 
   return (

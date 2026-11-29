@@ -3,14 +3,16 @@
  * + explicit "skickad"-bekräftelse som registrerar dispatch.
  */
 
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render as rtlRender, screen, fireEvent, waitFor, type RenderResult } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest-compat";
 
 import { SendInvoiceModal } from "@/app/invoices/[id]/_send-invoice-modal";
 import { asId } from "@/lib/shared/schemas/ids";
+import { fakeTrpcWrapper } from "../../../helpers/trpc-fake";
 
-const recordMutate = vi.fn();
-const queueMutate = vi.fn();
+const recordMutate = vi.fn((_input: unknown) => ({}));
+const queueMutate = vi.fn((_input: unknown) => ({}));
 const composeMail = vi.fn(async () => true);
 const downloadBytes = vi.fn();
 const renderFakturaPdf = vi.fn(async (_view: unknown) => new Uint8Array([1, 2, 3]));
@@ -19,17 +21,18 @@ const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
 const orgFetch = vi.fn(async (): Promise<unknown> => ({ name: "Byrå AB", orgNumber: "556677-8899", logo: LOGO }));
 let helperVersion: string | undefined | null = "helper-v1.0.0";
 
-vi.mock("@/lib/client/trpc", () => ({
-  trpc: {
-    // Bilagan hämtar fakturaspecifikationen (#938) via utils.
+/** Renderar under den nya tRPC-bindningen; utskicken lyckas direkt. */
+function render(ui: ReactElement): RenderResult {
+  const { wrapper } = fakeTrpcWrapper({
+    // Bilagan hämtar fakturaspecifikationen (#938) …
+    "billingRun.invoiceSpecification": () => specFetch(),
     // … och byråns namn/org.nr/logga till sidhuvudet (#1439).
-    useUtils: () => ({ billingRun: { invoiceSpecification: { fetch: specFetch } }, organization: { getSettings: { fetch: orgFetch } } }),
-    invoiceDispatch: {
-      recordManual: { useMutation: (opts: { onSuccess?: () => void }) => ({ mutate: (...a: unknown[]) => { recordMutate(...a); opts.onSuccess?.(); }, isPending: false, error: null }) },
-      queue: { useMutation: (opts: { onSuccess?: () => void }) => ({ mutate: (...a: unknown[]) => { queueMutate(...a); opts.onSuccess?.(); }, isPending: false, error: null }) },
-    },
-  },
-}));
+    "organization.getSettings": () => orgFetch(),
+    "invoiceDispatch.recordManual": (input) => recordMutate(input),
+    "invoiceDispatch.queue": (input) => queueMutate(input),
+  });
+  return rtlRender(ui, { wrapper });
+}
 vi.mock("@/lib/client/helper/use-helper", () => ({
   useHelper: () => ({ version: helperVersion, checked: true }),
   composeMailViaHelper: (...a: unknown[]) => composeMail(...a),
@@ -69,8 +72,26 @@ describe("SendInvoiceModal", () => {
     fireEvent.change(screen.getByPlaceholderText(/klient@/i), { target: { value: "k@x.se" } });
     fireEvent.click(screen.getByRole("button", { name: /Köa för automatiskt utskick/i }));
     await waitFor(() => expect(queueMutate).toHaveBeenCalled());
-    expect(queueMutate.mock.calls[0]![0]).toMatchObject({ invoiceId: "inv-1", channel: "email", recipient: "k@x.se" });
+    expect(queueMutate.mock.calls[0]?.[0]).toMatchObject({ invoiceId: "inv-1", channel: "email", recipient: "k@x.se" });
     expect(baseProps.onRecorded).toHaveBeenCalled();
+  });
+
+  it("automatiskt: serverns fel visas, modalen står kvar", async () => {
+    queueMutate.mockImplementationOnce(() => { throw new Error("SMTP saknas"); });
+    render(<SendInvoiceModal {...baseProps} />);
+    fireEvent.change(screen.getByPlaceholderText(/klient@/i), { target: { value: "k@x.se" } });
+    fireEvent.click(screen.getByRole("button", { name: /Köa för automatiskt utskick/i }));
+    expect(await screen.findByText("SMTP saknas")).toBeInTheDocument();
+    expect(baseProps.onRecorded).not.toHaveBeenCalled();
+  });
+
+  it("bekräftelsen som servern nekar: felet visas, inget registrerat", async () => {
+    recordMutate.mockImplementationOnce(() => { throw new Error("Nekad"); });
+    render(<SendInvoiceModal {...baseProps} />);
+    fireEvent.click(screen.getByRole("button", { name: /Ladda ner PDF/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Markera som skickad/i }));
+    expect(await screen.findByText("Nekad")).toBeInTheDocument();
+    expect(baseProps.onRecorded).not.toHaveBeenCalled();
   });
 
   it("automatiskt utan e-post → fel, ingen köning", async () => {
@@ -132,7 +153,7 @@ describe("SendInvoiceModal", () => {
     fireEvent.click(screen.getByRole("button", { name: /Ladda ner PDF/i }));
     fireEvent.click(await screen.findByRole("button", { name: /Markera som skickad/i }));
     await waitFor(() => expect(recordMutate).toHaveBeenCalled());
-    expect(recordMutate.mock.calls[0]![0]).toMatchObject({ invoiceId: "inv-1", channel: "manual" });
+    expect(recordMutate.mock.calls[0]?.[0]).toMatchObject({ invoiceId: "inv-1", channel: "manual" });
     expect(baseProps.onRecorded).toHaveBeenCalled();
   });
 
@@ -142,6 +163,6 @@ describe("SendInvoiceModal", () => {
     fireEvent.click(screen.getByRole("button", { name: /Ladda ner PDF/i }));
     fireEvent.click(await screen.findByRole("button", { name: /Markera som skickad/i }));
     await waitFor(() => expect(recordMutate).toHaveBeenCalled());
-    expect(recordMutate.mock.calls[0]![0]).toMatchObject({ channel: "email", recipient: "k@x.se" });
+    expect(recordMutate.mock.calls[0]?.[0]).toMatchObject({ channel: "email", recipient: "k@x.se" });
   });
 });

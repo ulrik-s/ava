@@ -3,45 +3,41 @@
  */
 
 import { screen, within } from "@testing-library/react";
-import { describe, it, expect, beforeEach, vi } from "vitest-compat";
+import { describe, it, expect, beforeEach } from "vitest-compat";
 
 import { ArSummarySection } from "@/app/reports/_ar-summary";
 import { rowOrder, rowWith, sortColumn } from "../../../helpers/data-table";
-import { NEW_TRPC_BINDING, renderWithNewTrpc } from "../../../helpers/trpc-classic-mock";
+import { never } from "../../../helpers/trpc-fake";
+import { renderWithSeededTrpc, seedDataTable, seedQuery, type SeededTrpcRender } from "../../../helpers/trpc-seeded";
 
-const arQuery = { data: undefined as Record<string, unknown> | undefined, isLoading: false };
+const FROM = "2026-01-01";
+const TO = "2026-06-30";
 
-vi.mock("@/lib/client/trpc", () => ({
-  ...NEW_TRPC_BINDING,
-  trpc: {
-    useUtils: () => ({ prefs: { get: { invalidate: vi.fn() } } }),
-    // DataTable (#1146) läser/sparar vy-inställningar.
-    prefs: {
-      get: { useQuery: () => ({ data: undefined, isLoading: false }) },
-      save: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clear: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      setOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clearOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-    },
-    user: { current: { useQuery: () => ({ data: { id: "u1", role: "LAWYER" } }) } },
-    reports: { arSummary: { useQuery: () => arQuery } },
-  },
-}));
+/** `reports.arSummary` i cachen; `undefined` = frågan laddar fortfarande. */
+let arData: Record<string, unknown> | undefined;
+
+/** Renderar sektionen under den nya tRPC-bindningen, med kundfordringarna i cachen. */
+function renderSection(): SeededTrpcRender {
+  return renderWithSeededTrpc(<ArSummarySection from={FROM} to={TO} />, { "reports.arSummary": never }, (t, qc) => {
+    // DataTable (#1146) läser vy-val och den inloggade.
+    seedDataTable("list.report-ar-invoices", undefined, { id: "u1", role: "LAWYER" })(t, qc);
+    if (arData) seedQuery(qc, t.reports.arSummary.queryKey({ from: FROM, to: TO }), arData);
+  });
+}
 
 beforeEach(() => {
-  arQuery.data = undefined;
-  arQuery.isLoading = false;
+  arData = undefined;
 });
 
 describe("ArSummarySection", () => {
   it("visar laddningsläge", () => {
-    arQuery.isLoading = true;
-    renderWithNewTrpc(<ArSummarySection from="2026-01-01" to="2026-06-30" />);
+    const view = renderSection();
     expect(screen.getByText("Laddar…")).toBeInTheDocument();
+    expect(view.fake.calls.find((c) => c.path === "reports.arSummary")?.input).toEqual({ from: FROM, to: TO });
   });
 
   it("renderar bryggan + åldersanalysen", () => {
-    arQuery.data = {
+    arData = {
       bridge: {
         fakturerat: 1_700_00, krediterat: 100_00, justerat: 1_600_00,
         inbetalt: 850_00, konstateradKundforlust: 150_00,
@@ -58,7 +54,7 @@ describe("ArSummarySection", () => {
         { id: "i1", invoiceNumber: "F-2026-0001", invoiceDate: "2026-03-10", matterId: "m1", matterNumber: "2026-0001", title: "Tvist", fakturerat: 100_00, inbetalt: 30_00, avskrivet: 0, utestaende: 70_00 },
       ],
     };
-    renderWithNewTrpc(<ArSummarySection from="2026-01-01" to="2026-06-30" />);
+    renderSection();
     expect(screen.getByText("Kundfordringar")).toBeInTheDocument();
     expect(screen.getByText("Fakturerat (brutto)")).toBeInTheDocument();
     expect(screen.getByText("= Utestående fordran")).toBeInTheDocument();
@@ -76,7 +72,7 @@ describe("ArSummarySection", () => {
   });
 
   it("visar 'inga förfallna' när alla hinkar är 0", () => {
-    arQuery.data = {
+    arData = {
       bridge: {
         fakturerat: 0, krediterat: 0, justerat: 0, inbetalt: 0, konstateradKundforlust: 0,
         utestaende: 0, ejForfallet: 0, forfallet: 0, nettoRealiserat: 0,
@@ -87,7 +83,7 @@ describe("ArSummarySection", () => {
       ],
       rows: [],
     };
-    renderWithNewTrpc(<ArSummarySection from="2026-01-01" to="2026-06-30" />);
+    renderSection();
     expect(screen.getByText("Inga förfallna fakturor.")).toBeInTheDocument();
   });
 
@@ -96,7 +92,7 @@ describe("ArSummarySection", () => {
       fakturerat: 0, krediterat: 0, justerat: 0, inbetalt: 0, konstateradKundforlust: 0,
       utestaende: 0, ejForfallet: 0, forfallet: 0, nettoRealiserat: 0,
     };
-    arQuery.data = {
+    arData = {
       bridge,
       aging: [{ label: "0–30 dagar", amount: 0 }],
       rows: [
@@ -104,7 +100,7 @@ describe("ArSummarySection", () => {
         { id: "i2", invoiceNumber: "", invoiceDate: "2026-03-10", matterId: "", matterNumber: "2026-0001", title: "", fakturerat: 300_00, inbetalt: 100_00, avskrivet: 0, utestaende: 200_00 },
       ],
     };
-    renderWithNewTrpc(<ArSummarySection from="2026-01-01" to="2026-06-30" />);
+    renderSection();
     const order = (): string[] => rowOrder(["2026-0009 — Alfa", "2026-0001"]);
     sortColumn("Fakturanr", "asc");
     expect(order()).toEqual(["2026-0001", "2026-0009 — Alfa"]);

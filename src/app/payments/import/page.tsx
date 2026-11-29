@@ -10,13 +10,14 @@
  * Omatchade transaktioner visas med orsak (granskningskön v1, jfr #175).
  */
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { PanelPage } from "@/components/layout/panel-page";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { Money } from "@/components/ui/money";
 import { SECTION_CARD_CLASS, SECTION_FILL_CLASS } from "@/components/ui/section-tone";
 import { EntityLink } from "@/lib/client/demo/entity-link";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { parseCamtXml, type CamtFile } from "@/lib/shared/payments/camt-parse";
 import {
   matchTransactions,
@@ -67,11 +68,12 @@ const REASON_LABEL: Record<string, string> = {
 export default function PaymentImportPage() {
   const [xml, setXml] = useState("");
   const [doneMsg, setDoneMsg] = useState<string | null>(null);
-  const invoices = trpc.invoice.list.useQuery({});
-  const receivables = trpc.expectedReceivable.candidates.useQuery();
-  const utils = trpc.useUtils();
-  const recordPayment = trpc.invoice.recordPayment.useMutation();
-  const settleReceivable = trpc.expectedReceivable.settle.useMutation();
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const invoices = useQuery(t.invoice.list.queryOptions({}));
+  const receivables = useQuery(t.expectedReceivable.candidates.queryOptions());
+  const recordPayment = useMutation(t.invoice.recordPayment.mutationOptions());
+  const settleReceivable = useMutation(t.expectedReceivable.settle.mutationOptions());
 
   const parsed = useMemo((): { file?: CamtFile; error?: string } => {
     if (!xml.trim()) return {};
@@ -110,8 +112,8 @@ export default function PaymentImportPage() {
 
   const settleSuggestion = async (s: ReceivableSuggestion): Promise<void> => {
     await settleReceivable.mutateAsync({ id: s.receivableId, settledAmount: s.amountOre, paymentReference: s.reference });
-    await utils.expectedReceivable.candidates.invalidate();
-    await utils.expectedReceivable.list.invalidate();
+    await queryClient.invalidateQueries(t.expectedReceivable.candidates.queryFilter());
+    await queryClient.invalidateQueries(t.expectedReceivable.list.queryFilter());
     setDoneMsg("Domstolsbetalning avprickad mot fordran.");
   };
 
@@ -127,7 +129,7 @@ export default function PaymentImportPage() {
       });
       ok += 1;
     }
-    await utils.invoice.list.invalidate();
+    await queryClient.invalidateQueries(t.invoice.list.queryFilter());
     setDoneMsg(`${ok} betalning${ok === 1 ? "" : "ar"} bokförda.`);
     setXml("");
   };

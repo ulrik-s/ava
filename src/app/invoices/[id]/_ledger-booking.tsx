@@ -6,8 +6,9 @@
  * finns något obokfört; allt bokfört visas med sitt verifikat.
  */
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useBookInvoice, useLedgerStatus } from "@/lib/client/backend/server-ledger";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { isIssued } from "@/lib/shared/billing/invoice-state-machine";
 import { type LedgerRefRow, ledgerRefOf } from "@/lib/shared/ledger-ref";
 import type { InvoiceStatus } from "@/lib/shared/schemas/enums";
@@ -40,10 +41,10 @@ function shouldOfferBooking(connected: boolean, status: InvoiceStatus, invoiceBo
 }
 
 export function LedgerBooking({ invoiceId, status, ledgerRef, payments }: Props) {
-  const utils = trpc.useUtils();
+  const t = useTRPC(), queryClient = useQueryClient();
   const ledger = useLedgerStatus();
   // Även vid fel: fakturan kan vara bokförd fast en betalning fastnade.
-  const book = useBookInvoice(asId<"InvoiceId">(invoiceId), () => { void utils.invoice.getById.invalidate({ id: invoiceId }); });
+  const book = useBookInvoice(asId<"InvoiceId">(invoiceId), () => { void queryClient.invalidateQueries(t.invoice.getById.queryFilter({ id: invoiceId })); });
   const pending = payments.filter((p) => ledgerRefOf(p) === null).length;
   const canBook = shouldOfferBooking(ledger.data?.connected === true, status, !!ledgerRef, pending);
 

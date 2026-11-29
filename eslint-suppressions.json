@@ -1270,7 +1270,7 @@
   },
   "test/unit/app/invoices/[id]/page.test.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 12
+      "count": 2
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 2
@@ -1280,9 +1280,6 @@
     }
   },
   "test/unit/app/invoices/send-invoice-modal.test.tsx": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    },
     "@typescript-eslint/require-await": {
       "count": 4
     }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { PanelPage } from "@/components/layout/panel-page";
 import { TimeChartPanel } from "@/components/time/time-chart-panel";
@@ -7,7 +8,7 @@ import { DataTable, type Column } from "@/components/ui/data-table";
 import { SECTION_FILL_CLASS } from "@/components/ui/section-tone";
 import { EntityLink } from "@/lib/client/demo/entity-link";
 import { labelForPaymentMethod, creditRiskFor, CREDIT_RISK_LABELS, type CreditRisk } from "@/lib/client/labels";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { useTimeViewer } from "@/lib/client/use-time-viewer";
 import { formatDecimalHours, formatDecimalHoursWithUnit, formatKr } from "@/lib/shared/kr-format";
 import { omitUndefined } from "@/lib/shared/omit-undefined";
@@ -79,16 +80,17 @@ export default function ReportsPage() {
   const [to, setTo] = useState(today);
   const [explicit, setExplicit] = useState<SubjectValue | null>(null);
 
-  const users = trpc.user.list.useQuery({});
+  const t = useTRPC();
+  const users = useQuery(t.user.list.queryOptions({}));
   const { subject, choices } = useReportSubject(explicit, users.data);
   // Utan userId gäller rapporten, kundfordringarna och diagrammet hela byrån.
   const userId = subject?.kind === "lawyer" ? subject.userId : undefined;
   const lawyer = userId ? { userId, ...omitUndefined({ lawyerName: lawyerNameFor(users.data, userId) }) } : {};
 
-  const report = trpc.reports.perLawyer.useQuery(
+  const report = useQuery(t.reports.perLawyer.queryOptions(
     { from, to, ...omitUndefined({ userId }) },
     { enabled: subject !== null },
-  );
+  ));
 
   const loading = <p className="text-sm text-gray-500">{reportStatusText(report)}</p>;
   const r = report.data;
