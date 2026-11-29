@@ -569,7 +569,8 @@ describe("InvoiceDetailPage", () => {
 
   it("slutfakturans rådgivningstimme räknas med ärendets F-skatt, utan reservvärde (#1919)", async () => {
     const radgivningRow = async (taxaHasFTax: boolean): Promise<string> => {
-      invoiceQuery.data = { ...baseInvoice, invoiceType: "FINAL", matter: { ...baseInvoice.matter, paymentMethod: "RATTSHJALP", taxaHasFTax } };
+      invoiceQuery.data = { ...baseInvoice, invoiceType: "FINAL",
+        matter: { ...baseInvoice.matter, paymentMethod: "RATTSHJALP", radgivningBetaldAt: new Date("2026-03-01"), taxaHasFTax } };
       const { unmount } = renderPage();
       const label = await waitFor(() => screen.getByText(/Rådgivningstimme/));
       const text = label.nextElementSibling?.textContent ?? "";
@@ -581,6 +582,19 @@ describe("InvoiceDetailPage", () => {
     const kronor = (t: string): number => Number(t.replace(/[^\d,]/g, "").replace(",", "."));
     expect(kronor(med)).toBeGreaterThan(kronor(utan));
     expect(kronor(utan)).toBeGreaterThan(0);
+  });
+
+  it("slutfakturans rådgivningstimme visas bara när ärendets rådgivning är fakturerad (#1935)", async () => {
+    const rattshjalp = (radgivningBetaldAt: Date | null) => ({ ...baseInvoice, invoiceType: "FINAL",
+      matter: { ...baseInvoice.matter, paymentMethod: "RATTSHJALP", radgivningBetaldAt, taxaHasFTax: true } });
+    invoiceQuery.data = rattshjalp(null);
+    const { unmount } = renderPage();
+    await waitFor(() => expect(screen.getByText("Upparbetat arvode")).toBeInTheDocument());
+    expect(screen.queryByText(/Rådgivningstimme/)).toBeNull();
+    unmount();
+    invoiceQuery.data = rattshjalp(new Date("2026-03-01"));
+    renderPage();
+    await waitFor(() => expect(screen.getByText(/Rådgivningstimme/)).toBeInTheDocument());
   });
 
   it("renderar PAID-status utan Registrera betalning-knapp", async () => {

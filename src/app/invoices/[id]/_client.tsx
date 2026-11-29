@@ -17,13 +17,13 @@ import { settlementRowText } from "@/lib/client/kostnadsrakning/faktura-avraknin
 import { trpc } from "@/lib/client/trpc";
 import type { AppRouter } from "@/lib/server/routers/_app";
 import { specCardTotals, specLineOre } from "@/lib/shared/billing/invoice-specification";
-import { computeMatterSettlement, computeRadgivningsavgift, type MatterSettlement } from "@/lib/shared/billing/rattshjalp";
+import { computeMatterSettlement, computeRadgivningsavgift, isRadgivningInvoiced, type MatterSettlement } from "@/lib/shared/billing/rattshjalp";
 import { invoiceBreakdown, type SettlementView } from "@/lib/shared/billing/settlement-view";
 import { roundingOf, timeEntryValueOre } from "@/lib/shared/billing/whole-kronor";
 import { computeInvoiceLedger } from "@/lib/shared/billing/write-off-calc";
 import { formatDecimalHoursWithUnit, formatKr } from "@/lib/shared/kr-format";
 import { ledgerRefOf } from "@/lib/shared/ledger-ref";
-import { INVOICE_STATUS_LABELS, type AmountRounding } from "@/lib/shared/schemas/enums";
+import { INVOICE_STATUS_LABELS, type AmountRounding, type PaymentMethod } from "@/lib/shared/schemas/enums";
 import { asId } from "@/lib/shared/schemas/ids";
 import { AmountHeading } from "./_amount-heading";
 import { DispatchHistory } from "./_dispatch-history";
@@ -425,14 +425,14 @@ type SpecTimeRow = Inv["timeEntries"][number];
 type SpecExpenseRow = Inv["expenses"][number];
 
 /** Bygg slutfaktura-sammanställningen (#349 C) ur fakturans spec + ledger.
- *  Rådgivningstimmen (rättshjälpstaxa) tas med för rättshjälpsärenden. */
+ *  Rådgivningstimmen tas med när ärendets rådgivning är fakturerad (#1935). */
 function buildSettlement(inv: Inv, ledger: LedgerView): MatterSettlement {
   const times = inv.timeEntries ?? [];
   const exps = inv.expenses ?? [];
   const arvodeOre = times.reduce((s, t) => s + timeEntryValueOre(t.minutes, t.hourlyRate ?? 0), 0);
   const utlaggOre = exps.reduce((s, e) => s + e.amount, 0);
-  const m = inv.matter as { paymentMethod?: string | null; taxaHasFTax: boolean } | null;
-  const radgivningOre = m?.paymentMethod === "RATTSHJALP"
+  const m = inv.matter as { paymentMethod?: PaymentMethod | null; radgivningBetaldAt?: Date | string | null; taxaHasFTax: boolean } | null;
+  const radgivningOre = m !== null && isRadgivningInvoiced(m)
     ? computeRadgivningsavgift({ hasFTax: m.taxaHasFTax }).beloppExclVatOre
     : 0;
   return computeMatterSettlement({
