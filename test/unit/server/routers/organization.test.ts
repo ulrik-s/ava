@@ -571,6 +571,7 @@ describe("organization — behörighet för icke-admin (#1370)", () => {
     ["åldern för Bör faktureras", { unbilledAgeDays: 1 }],
     ["betalningsvillkoret", { paymentTermDays: 30 }],
     ["standardåtgärderna", { standardAtgarder: [] as never[] }],
+    ["reseplatserna", { travelPlaces: [{ id: "p", name: "Exempelby", keywords: ["exempelby"], minutes: 60, mil: 4, text: null }] }],
     ["ärendetyperna", { matterTypes: ["Bodelning"] }],
     ["offentligt uppdrag", { publicAssignmentMatterTypes: ["Bodelning"] }],
   ])("LAWYER: ändring av %s nekas (FORBIDDEN) och inget skrivs", async (_label, patch) => {

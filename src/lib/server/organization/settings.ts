@@ -10,6 +10,7 @@ import type { UserRole } from "@/lib/shared/schemas/enums";
 import { asId } from "@/lib/shared/schemas/ids";
 import type { Organization } from "@/lib/shared/schemas/organization";
 import { normalizeStandardAtgarder } from "@/lib/shared/standard-atgard";
+import { normalizeTravelPlaces } from "@/lib/shared/travel-places";
 import type { Principal } from "../auth/principal";
 import { applyPaymentMethodToExistingMatters } from "../billing/matter-payment-method";
 import { emit } from "../events/emit";
@@ -128,6 +129,7 @@ export async function updateOrgSettings(ctx: SettingsCtx, input: OrgSettingsPatc
   assertMayChangeSettings(ctx.user.role, current, patch);
   if (patch.matterTypes) patch.matterTypes = normalizeVocabulary(patch.matterTypes);
   if (patch.standardAtgarder) patch.standardAtgarder = normalizeStandardAtgarder(patch.standardAtgarder);
+  if (patch.travelPlaces) patch.travelPlaces = normalizeTravelPlaces(patch.travelPlaces);
   const normalized = withPublicAssignmentTypes(withOrganizationKinds(patch), current);
   const saved = await ctx.repos.organizations.update(orgId, normalized satisfies Partial<Organization>);
   await applyToExistingMatters(ctx, normalized.publicAssignmentMatterTypes);

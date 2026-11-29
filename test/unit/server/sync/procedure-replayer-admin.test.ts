@@ -119,6 +119,7 @@ describe("administrationen körs om av servern (#1344)", () => {
       ["adressen", { address: "Annan väg 2" }],
       ["webbplatsen", { website: "https://kapad.se" }],
       ["timpriserna", { hourlyRates: { ARBETE: 1 } }],
+      ["reseplatserna", { travelPlaces: [{ id: "p-1", name: "Exempelby", keywords: ["exempelby"], minutes: 60, mil: 4, text: null }] }],
     ])("medlem: byte av %s → avvisat (#1370)", async (_label, patch) => {
       expect(await replayer.replay(call("organization.updateSettings", patch), asMember)).toMatchObject({ status: "rejected", code: "FORBIDDEN" });
       expect(await repos.organizations.getById(ORG)).toMatchObject({ name: "Byrån" });
@@ -139,6 +140,14 @@ describe("administrationen körs om av servern (#1344)", () => {
       const res = await replayer.replay(call("organization.updateSettings", { documentTags: ["Sekretess"], bankgiro: "111-1111" }), asMember);
       expect(res).toMatchObject({ status: "accepted" });
       expect(await repos.organizations.getById(ORG)).toMatchObject({ documentKinds: ["Sekretess"], documentTags: [] });
+    });
+
+    it("admin: reseplatserna sparas normaliserade (#2293)", async () => {
+      const place = { id: "p-1", name: " Exempelby ", keywords: [" "], minutes: 60, mil: null, text: "" };
+      expect(await replayer.replay(call("organization.updateSettings", { travelPlaces: [place] }), asAdmin)).toMatchObject({ status: "accepted" });
+      expect((await repos.organizations.getById(ORG))?.travelPlaces).toEqual([
+        { id: "p-1", name: "Exempelby", keywords: ["Exempelby"], minutes: 60, mil: null, text: null },
+      ]);
     });
 
     it("admin: byte av bankgiro → accepterat", async () => {
