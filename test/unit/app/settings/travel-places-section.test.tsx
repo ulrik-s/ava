@@ -52,7 +52,7 @@ describe("TravelPlacesSection", () => {
     renderSection();
     const table = within(screen.getByRole("table"));
     for (const header of ["Namn", "Sökord", "Restid t/r (h)", "Mil t/r", "Egen text", "Ta bort"]) {
-      expect(table.getByRole("columnheader", { name: new RegExp(header.replace(/[()/]/g, "\\$&")) })).toBeInTheDocument();
+      expect(table.getByRole("columnheader", { name: (name) => name.includes(header) })).toBeInTheDocument();
     }
     expect(table.getByText("tingsrätt, TR")).toBeInTheDocument();
     expect(table.getByText("1,5")).toBeInTheDocument();
