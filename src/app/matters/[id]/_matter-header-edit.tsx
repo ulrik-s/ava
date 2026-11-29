@@ -12,6 +12,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { CoverageCapWarning } from "@/components/matter/coverage-cap-warning";
+import { MatterDetailsFields } from "@/components/matter/matter-details-fields";
 import { PaymentMethodFields } from "@/components/matter/payment-method-fields";
 import { RattsskyddNekadBanner } from "@/components/matter/rattsskydd-nekad-banner";
 import {
@@ -26,7 +27,6 @@ import { lockedPaymentMethod, type PublicAssignmentSettings } from "@/lib/shared
 import type { PaymentMethod } from "@/lib/shared/schemas/enums";
 import type { HourlyRates } from "@/lib/shared/schemas/hourly-rates";
 import type { MatterId } from "@/lib/shared/schemas/ids";
-import { MatterDetailsFields } from "./_matter-details-fields";
 import {
   canSaveMatterDetails, matterDetailsFromMatter, matterDetailsInput, type MatterDetailsInitial,
 } from "./_matter-edit-input";
@@ -116,8 +116,10 @@ function MatterEditForm({ matterId, matter, contacts, onClose }: EditProps & { o
   return (
     <div className="space-y-4">
       <PaymentNotices matterId={matterId} matter={matter} />
-      <MatterDetailsFields value={details} onChange={setDetails} matterTypes={matterTypes}
-        showInsuranceReference={showInsuranceReference} users={users} />
+      <div className="space-y-3">
+        <MatterDetailsFields mode="edit" value={details} onChange={setDetails} matterTypes={matterTypes}
+          showInsuranceReference={showInsuranceReference} users={users} />
+      </div>
       <PaymentMethodFields value={shown.values} onChange={payment.setValues} methodLocked={shown.locked} />
       <div className="flex gap-2 justify-end">
         <button type="button" onClick={onClose} className="px-3 py-1.5 text-sm border border-gray-300 rounded">

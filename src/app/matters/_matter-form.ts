@@ -1,15 +1,11 @@
 import type { PickedClient } from "@/components/contacts/new-client-dialog";
+import type { MatterFields } from "@/components/matter/matter-details-fields";
 
-/** Formulärets tillstånd i "Nytt ärende" (utbrutet ur `page.tsx`, filstorleksspärren). */
-export interface MatterForm {
-  title: string;
-  description: string;
-  matterType: string;
-  klientId: string;
-  responsibleLawyerId: string;
-  /** Domstolens målnummer — frivilligt, trimmas vid submit (#1509). */
-  courtCaseNumber: string;
-}
+/**
+ * Formulärets tillstånd i "Nytt ärende": ärendets fält (samma formtyp som
+ * Ändra ärende, #2309) och vald klient.
+ */
+export type MatterForm = MatterFields & { klientId: string };
 
 /** `matter.create`-input som formuläret ger. */
 export interface MatterCreateArgs {
@@ -34,6 +30,7 @@ export const EMPTY_MATTER_FORM: MatterForm = {
   klientId: "",
   responsibleLawyerId: "",
   courtCaseNumber: "",
+  insuranceReference: "",
 };
 
 /** Formulär → `matter.create`-input: tomma fält utelämnas (utbrutet ur

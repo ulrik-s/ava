@@ -415,7 +415,7 @@ describe("MatterDetailPage", () => {
     expect(within(header).queryByRole("button", { name: "Ändra betalningssätt" })).not.toBeInTheDocument();
     fireEvent.click(within(header).getByRole("button", { name: "Ändra ärende" }));
     const dialog = screen.getByRole("dialog", { name: "Ändra ärende" });
-    expect(within(dialog).getByLabelText("Titel")).toHaveValue("Bodelning Lindström");
+    expect(within(dialog).getByLabelText("Titel *")).toHaveValue("Bodelning Lindström");
     expect(within(dialog).getByLabelText("Betalningssätt")).toHaveValue("RATTSHJALP");
     expect(within(dialog).getAllByRole("button", { name: "Spara" })).toHaveLength(1);
     fireEvent.click(within(dialog).getByRole("button", { name: "Avbryt" }));
