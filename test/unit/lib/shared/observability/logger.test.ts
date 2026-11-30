@@ -9,7 +9,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest-compat";
 import {
-  arraySink, createLogger, isEnabled, nullSink, setLogLevel, setLogSink,
+  arraySink, createLogger, isEnabled, nullSink, setLogLevel, setLogSink, teeSink,
   type LogRecord,
 } from "@/lib/shared/observability/logger";
 
@@ -43,6 +43,24 @@ describe("postens form", () => {
   it("bär bara ids — aldrig namn eller e-post", () => {
     createLogger({ userId: "u-1", orgId: "org-1" }).info("trpc.query");
     expect(records[0]).toMatchObject({ userId: "u-1", orgId: "org-1" });
+  });
+});
+
+describe("jobbfälten (#2340)", () => {
+  it("queue och attempt är fasta fält som går igenom", () => {
+    createLogger().error("job.failed", { queue: "content-integrity", attempt: 3 });
+    expect(records[0]).toMatchObject({ event: "job.failed", queue: "content-integrity", attempt: 3 });
+  });
+});
+
+describe("teeSink (#2340)", () => {
+  it("skickar varje post till alla sinkar, också när en av dem kastar", () => {
+    const a: LogRecord[] = [];
+    const b: LogRecord[] = [];
+    const throwing = (): void => { throw new Error("sinken föll"); };
+    setLogSink(teeSink(arraySink(a), throwing, arraySink(b)));
+    expect(() => createLogger().error("x")).not.toThrow();
+    expect([a.length, b.length]).toEqual([1, 1]);
   });
 });
 

@@ -10,8 +10,10 @@ import {
   createServerContext,
   serverFirstEventLog,
 } from "@/lib/server/http/server-context";
+import { DrizzleErrorLog } from "@/lib/server/observability/drizzle-error-log";
 import { buildDrizzleRepositories } from "@/lib/server/repositories/drizzle-repositories";
 import type { Repositories } from "@/lib/server/repositories/repositories";
+import { DrizzleSyncDevices } from "@/lib/server/sync/drizzle-sync-devices";
 import { uuidv7 } from "@/lib/shared/uuid";
 import { createTestDb, type TestDbHandle } from "../db/pg-test-db";
 
@@ -47,6 +49,15 @@ describe("createServerContext (#410)", () => {
     expect(ctx.user).toMatchObject({ id: ANNA, email: "anna@byra.se", role: "LAWYER", organizationId: ORG });
     expect(ctx.repos).toBe(repos);
     expect(ctx.authFailure).toBeUndefined();
+  });
+
+  it("felloggen och synkläget följer med på kontexten när de finns (#2340), annars inte", async () => {
+    const errorLog = new DrizzleErrorLog(handle.db);
+    const syncDevices = new DrizzleSyncDevices(handle.db);
+    const ctx = await createServerContext(req({ "X-Auth-Request-Email": "anna@byra.se" }), { ...deps(), errorLog, syncDevices });
+    expect([ctx.errorLog, ctx.syncDevices]).toEqual([errorLog, syncDevices]);
+    const bare = await createServerContext(req({ "X-Auth-Request-Email": "anna@byra.se" }), deps());
+    expect([bare.errorLog, bare.syncDevices]).toEqual([undefined, undefined]);
   });
 
   it("ger null-principal utan forwarded identitet (→ UNAUTHORIZED i procedurer)", async () => {

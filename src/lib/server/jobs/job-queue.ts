@@ -41,6 +41,8 @@ export const JOB_QUEUES = {
   ledgerKeepAlive: "ledger-keepalive",
   /** Dokument med metadata men utan innehåll, varje natt (#1145, #1993). */
   contentIntegrity: "content-integrity",
+  /** Felloggens poster äldre än 30 dagar raderas, varje natt (#2340, ADR 0043). */
+  errorLogRetention: "error-log-retention",
 } as const;
 
 export type JobQueueName = (typeof JOB_QUEUES)[keyof typeof JOB_QUEUES];
@@ -76,6 +78,8 @@ export const JOB_SCHEDULES: readonly JobSchedule[] = [
   { queue: JOB_QUEUES.ledgerKeepAlive, cron: "0 3 * * 1" },
   // Varje natt 02:00: integritetskontrollen av dokumentens innehåll (#1993).
   { queue: JOB_QUEUES.contentIntegrity, cron: "0 2 * * *" },
+  // Varje natt 02:30: felloggen rensas på poster äldre än 30 dagar (#2340).
+  { queue: JOB_QUEUES.errorLogRetention, cron: "30 2 * * *" },
 ];
 
 const DEFAULT_SCHEMA = "pgboss";

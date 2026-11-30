@@ -29,6 +29,7 @@ import type { Principal } from "./auth/principal";
 import type { IDataStore } from "./data-store/IDataStore";
 import type { QueuedProcedureCall } from "./data-store/in-memory/queue-entry";
 import type { ProcedureReplayResult } from "./data-store/in-memory/sync-transport";
+import type { ErrorLogStore } from "./observability/error-log-store";
 import type { IPorts } from "./ports";
 import type { QueuedCallIdentity } from "./queued-call";
 import type { Repositories } from "./repositories/repositories";
@@ -76,6 +77,8 @@ export type Context = {
   replayProcedure?: (call: QueuedProcedureCall) => Promise<ProcedureReplayResult>;
   /** Synkläget per enhet (#1267). Bara server-first-runtimen. */
   syncDevices?: SyncDeviceStore;
+  /** Felloggen (#2340, ADR 0043). Bara server-first-runtimen. */
+  errorLog?: ErrorLogStore;
   /**
    * Klientens optimistiska körning av ett köat anrop (#1246). Servern kör om
    * anropet auktoritativt mot byråns alla data; det som bara går att avgöra

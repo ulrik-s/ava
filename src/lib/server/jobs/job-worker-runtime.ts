@@ -69,13 +69,27 @@ export interface WorkBoss {
   work(name: string, handler: (jobs: Job[]) => Promise<void>): Promise<string>;
 }
 
+/**
+ * Kör ett jobb. Kastar det loggas `job.failed` med kön och försöket (#2340),
+ * och felet kastas vidare så att pg-boss försöker igen som förut.
+ */
+async function runLogged(queue: JobQueueName, handler: JobHandler, job: Job): Promise<void> {
+  try {
+    await handler(job);
+  } catch (err) {
+    // pg-boss 12 ger `retryCount` utan `includeMetadata`: 0 på första försöket.
+    log.error("job.failed", { queue, attempt: job.retryCount + 1, message: errorMessage(err) });
+    throw err;
+  }
+}
+
 /** Registrera en `boss.work`-worker per kö i `JOB_QUEUES` som har en handler. */
 export async function registerWorkers(boss: WorkBoss, handlers: JobHandlers): Promise<void> {
   for (const name of Object.values(JOB_QUEUES)) {
     const handler = handlers[name];
     if (!handler) continue;
     await boss.work(name, async (jobs: Job[]) => {
-      for (const job of jobs) await handler(job);
+      for (const job of jobs) await runLogged(name, handler, job);
     });
   }
 }

@@ -11,6 +11,7 @@ import {
   loadServerFirstConfig,
   SERVER_FIRST_ENV,
 } from "@/lib/server/http/server-first-api";
+import { DrizzleErrorLog } from "@/lib/server/observability/drizzle-error-log";
 
 describe("buildServerFirstApi", () => {
   it("bygger { handler, close } ur en config (lat connection)", async () => {
@@ -22,6 +23,8 @@ describe("buildServerFirstApi", () => {
     expect(typeof api.handler).toBe("function");
     // #1215: fulltextsökningen i samma Postgres är alltid wirad.
     expect(api.pageIndex).toBeInstanceOf(PostgresSearchIndex);
+    // #2340: felloggen i samma Postgres, för databas-sinken och nattjobbet.
+    expect(api.errorLog).toBeInstanceOf(DrizzleErrorLog);
     await expect(api.close()).resolves.toBeUndefined();
   });
 

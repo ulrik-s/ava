@@ -152,6 +152,12 @@ describe("buildServerFirstJobHandlers", () => {
   it("ingen integritetskontroll utan innehållslager (#1993)", () => {
     expect(buildServerFirstJobHandlers({})[JOB_QUEUES.contentIntegrity]).toBeUndefined();
   });
+
+  it("registrerar felloggens rensning bara när porten finns (#2340)", () => {
+    const errorLog = { store: { deleteOlderThan: () => Promise.resolve(0) } };
+    expect(typeof buildServerFirstJobHandlers({ errorLog })[JOB_QUEUES.errorLogRetention]).toBe("function");
+    expect(buildServerFirstJobHandlers({})[JOB_QUEUES.errorLogRetention]).toBeUndefined();
+  });
 });
 
 describe("loadSmtpConfigFromEnv", () => {

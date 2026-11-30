@@ -67,6 +67,10 @@ export interface LogRecord {
   total?: number;
   /** Rad-id:n händelsen gäller — bara id:n, aldrig innehåll. */
   ids?: string[];
+  /** Jobbkön (pg-boss) posten gäller, t.ex. `content-integrity` (#2340). */
+  queue?: string;
+  /** Vilket försök jobbet var på: 1 för det första (#2340). */
+  attempt?: number;
 }
 
 export type LogSink = (record: LogRecord) => void;
@@ -95,6 +99,22 @@ export const nullSink: LogSink = () => {};
 /** Samlar i en array — för tester som vill assertera på vad som loggades. */
 export function arraySink(into: LogRecord[]): LogSink {
   return (record) => void into.push(record);
+}
+
+/**
+ * Skicka varje post till flera sinkar, t.ex. containerloggen och felloggen i
+ * databasen (#2340). En sink som kastar stoppar varken anroparen eller de andra.
+ */
+export function teeSink(...sinks: readonly LogSink[]): LogSink {
+  return (record) => {
+    for (const s of sinks) {
+      try {
+        s(record);
+      } catch {
+        // En sink får aldrig fälla anroparen; felet har ingen annan väg ut.
+      }
+    }
+  };
 }
 
 let sink: LogSink = nullSink;
