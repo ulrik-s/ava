@@ -201,7 +201,12 @@ export const billingRuns = pgTable("billing_runs", {
   notes: text("notes"),
   /** Förundersökningens avslut i ett förordnandemål (#2180, migration 0054). */
   forordnandeAvslut: text("forordnande_avslut").$type<ForordnandeAvslut>(),
-}, (t) => [index("billing_runs_matter_idx").on(t.matterId)]);
+  /** Slutregleringens FINAL-körning → kostnadsräkningen den fakturerar (#2358, migration 0066). */
+  krBillingRunId: uuid("kr_billing_run_id").$type<BillingRunId>(),
+}, (t) => [
+  index("billing_runs_matter_idx").on(t.matterId),
+  index("billing_runs_kr_billing_run_idx").on(t.krBillingRunId),
+]);
 
 /**
  * Register över utfärdade KR-referenser (#1379) — SERVER-ONLY, synkas aldrig.

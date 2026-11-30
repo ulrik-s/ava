@@ -18,22 +18,31 @@ import { CURRENT_ROUNDING } from "@/lib/shared/billing/whole-kronor";
 import { formatKr } from "@/lib/shared/kr-format";
 import type { BillingRun, Invoice } from "@/lib/shared/schemas/billing";
 import type { BillingRunRecipient, PaymentMethod } from "@/lib/shared/schemas/enums";
-import { asId, type InvoiceId, type MatterId, type OrganizationId, type UserId } from "@/lib/shared/schemas/ids";
+import { asId, type BillingRunId, type InvoiceId, type MatterId, type OrganizationId, type UserId } from "@/lib/shared/schemas/ids";
 import { emit, type EmitCtx } from "../../events/emit";
 import { callTime, newRowId, type QueuedCallScope } from "../../queued-call";
 import type { BillingRunListRow } from "../../repositories/billing-run-repository";
 import type { Repositories } from "../../repositories/repositories";
 import { accontoDeductionsByInvoiceIds, freezeWork, invoiceNumbering } from "./shared";
 
-/** Bokar byråns prutningsförlust (rättshjälp) som icke-debiterbart PRUTNING-utlägg. */
-export async function bookFirmLoss(repos: Repositories, a: { userId: UserId; matterId: MatterId; firmLossOre: number; scope: QueuedCallScope }): Promise<void> {
+/**
+ * Bokar byråns prutningsförlust (rättshjälp) som icke-debiterbart PRUTNING-utlägg.
+ * Slutregleras en kostnadsräkning fryses posten till den (#2358), så att den går
+ * att hitta när slutregleringen görs om. Värderingen påverkas inte:
+ * `fetchWorkByRun` hoppar över PRUTNING.
+ */
+export async function bookFirmLoss(repos: Repositories, a: {
+  userId: UserId; matterId: MatterId; firmLossOre: number; krRunId: BillingRunId | undefined; scope: QueuedCallScope;
+}): Promise<void> {
   const { userId, matterId, firmLossOre } = a;
   if (firmLossOre <= 0) return;
+  const date = callTime(a.scope);
   await repos.expenses.create({
     id: asId<"ExpenseId">(newRowId(a.scope, "firmLoss")),
-    matterId, userId, date: callTime(a.scope),
+    matterId, userId, date,
     amount: -firmLossOre, description: "Prutning — byrån bär (rättshjälp)",
     billable: false, vatRate: 0, vatIncluded: false, kind: "PRUTNING",
+    ...(a.krRunId ? { frozenAt: date, frozenByBillingRunId: a.krRunId } : {}),
   });
 }
 
@@ -46,7 +55,7 @@ interface PayerRunInput {
 /** Betalar-körningen vid slutreglering (#828): ALLTID en egen FINAL — kostnads-
  *  räkningen konsumeras inte längre in i fakturan (KR:n förblir distinkt med sitt
  *  dokument/beslut). Finns ingen KR (rättsskydd) fryses det ofrysta arbetet nu;
- *  finns en KR är arbetet redan fryst mot den. */
+ *  finns en KR är arbetet redan fryst mot den, och körningen pekar på den (#2358). */
 export async function bookPayerRun(repos: Repositories, p: PayerRunInput): Promise<BillingRun> {
   const at = callTime(p.scope);
   const run = await repos.billingRuns.create({
@@ -54,9 +63,25 @@ export async function bookPayerRun(repos: Repositories, p: PayerRunInput): Promi
     matterId: p.matterId, type: "FINAL", recipient: p.payerRecipient, status: "SENT",
     workValueOreAtRun: p.payerGross, proposedAmountOre: p.payerGross, amountOre: p.payerGross,
     invoiceId: p.payerInvoiceId, deductedBillingRunIds: [], periodTo: at, notes: p.notes,
+    krBillingRunId: p.krRun?.id ?? null,
   });
   if (!p.krRun) await freezeWork(repos, p.matterId, run.id, at);
   return run;
+}
+
+/** Klientens FINAL-körning vid slutreglering: fakturan, avdragna aconton och,
+ *  finns en kostnadsräkning, kopplingen till den (#2358). */
+export async function bookClientRun(repos: Repositories, c: {
+  matterId: MatterId; clientGross: number; clientInvoice: Pick<Invoice, "id" | "amount">;
+  deductIds: BillingRunId[]; notes: string | null | undefined; krRun: BillingRunListRow | undefined; scope: QueuedCallScope;
+}): Promise<BillingRun> {
+  return repos.billingRuns.create({
+    id: asId<"BillingRunId">(newRowId(c.scope, "clientRun")),
+    matterId: c.matterId, type: "FINAL", recipient: "KLIENT", status: "SENT",
+    workValueOreAtRun: c.clientGross, proposedAmountOre: c.clientGross, amountOre: c.clientInvoice.amount,
+    invoiceId: c.clientInvoice.id, deductedBillingRunIds: c.deductIds, periodTo: callTime(c.scope), notes: c.notes,
+    krBillingRunId: c.krRun?.id ?? null,
+  });
 }
 
 /**
