@@ -42,12 +42,15 @@ describe("STARTUP_BACKFILLS", () => {
     expect(STARTUP_BACKFILLS.map((b) => b.name)).not.toContain("frister");
   });
 
-  it("registret kör dokumenttyper och kundförlust mot byrån", async () => {
+  it("kundförlust är borttagen; inga BAD_DEBT-fakturor saknar post längre (#2326)", () => {
+    expect(STARTUP_BACKFILLS.map((b) => b.name)).not.toContain("kundförlust");
+  });
+
+  it("registret kör dokumenttyper mot byrån", async () => {
     const lines: string[] = [];
     await runStartupBackfills({ deps, log: (m) => lines.push(m) });
     expect(lines.filter((l) => l.includes(": klar — "))).toEqual([
       "uppstartsfyllning dokumenttyper: klar — 0 dokument, 0 byråer flyttade, 0 fel",
-      "uppstartsfyllning kundförlust: klar — 0 avskrivningsposter skapade, 0 fel",
     ]);
   });
 });
