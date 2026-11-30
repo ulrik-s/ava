@@ -32,6 +32,7 @@ export function waitsForBlockers(machine: Machine, label: string): boolean {
  * körning, så flera ändringar i följd gav flera samtidiga körningar av samma
  * loop (dubbel nedbrytning, tre granskningar av samma PR, två PR:er för samma
  * issue). Det som kommer under fönstret tar den pågående körningen eller nästa.
+ * Standard; en rutin kan ha ett eget (`lock_minutes` i flow.yaml).
  */
 export const FIRE_WINDOW_MS = 15 * 60_000;
 
