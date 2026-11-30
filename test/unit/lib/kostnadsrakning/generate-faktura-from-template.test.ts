@@ -15,7 +15,9 @@ const persistGeneratedDoc = vi.fn(async () => {});
 vi.mock("@/lib/client/demo/persist-generated-doc", () => ({ persistGeneratedDoc }));
 
 const registerMutateAsync = vi.fn(async (_input: { id: string }) => {});
+const forEngineKey = vi.fn((_input: { key: string }): Promise<{ content: string } | null> => Promise.resolve(null));
 const utils = {
+  documentTemplate: { forEngineKey: { fetch: forEngineKey } },
   document: {
     tree: { invalidate: vi.fn(async () => {}), refetch: vi.fn(async () => {}) },
     list: { invalidate: vi.fn(async () => {}) },
@@ -213,4 +215,44 @@ describe("generateFakturaFromTemplate", () => {
     // … men spec-summeringen undertrycks när breakdown finns → ingen dubbel moms/summa.
     expect(text).not.toContain("Delsumma (inkl moms)");
   });
+
+  describe("byråns fakturamall (#2313)", () => {
+    const run = () => generateFakturaFromTemplate({
+      invoice: { id: asId<"InvoiceId">("inv-t"), amount: 12_500, invoiceNumber: "F-2026-0042", invoiceDate: "2026-06-30" },
+      matterId: asId<"MatterId">("m1"),
+      recipient: "Klient AB",
+      meta: { matterNumber: "Ä-1", matterTitle: "Tvist" },
+      register: { mutateAsync: registerMutateAsync },
+      utils,
+    });
+
+    it("ritar med byråns mall när den finns, och läser mallen för fakturan", async () => {
+      forEngineKey.mockResolvedValueOnce({ content: "<document><text>Byråns faktura {{invoiceNumber}}</text></document>" });
+      expect(await run()).toBe("generated");
+      expect(forEngineKey).toHaveBeenCalledWith({ key: "FAKTURA" });
+      expect(await persistedText()).toBe("Byråns faktura F-2026-0042");
+    });
+
+    it("utan byråns mall: standardmallen", async () => {
+      expect(await run()).toBe("generated");
+      expect(await persistedText()).toContain("F-2026-0042");
+      expect(await persistedText()).not.toContain("Byråns faktura");
+    });
+
+    it("byråns mall går inte att rita → standardmallen, utfallet generated-fallback, dokumentet registreras ändå", async () => {
+      forEngineKey.mockResolvedValueOnce({ content: "<document>{{#if}}</document>" });
+      expect(await run()).toBe("generated-fallback");
+      expect(registerMutateAsync).toHaveBeenCalledWith(expect.objectContaining({ kinds: ["FAKTURA"], invoiceId: "inv-t" }));
+      expect(await persistedText()).toContain("F-2026-0042");
+    });
+
+    it("PDF:ens datum är fakturadagen", async () => {
+      await run();
+      const { PDFDocument } = await import("pdf-lib");
+      const bytes = (persistGeneratedDoc.mock.calls[0]?.[0] as { bytes: Uint8Array }).bytes;
+      const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
+      expect(pdf.getCreationDate()).toEqual(new Date("2026-06-30"));
+    });
+  });
 });
+

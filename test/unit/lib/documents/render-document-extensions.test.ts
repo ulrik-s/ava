@@ -11,7 +11,7 @@ import { pdfDrawingOps, pdfPageLayouts, type PdfLineItem, type PdfTextItem } fro
 const PAGE = `width="600" height="800" margin="50"`;
 
 const render = (body: string, attrs = PAGE): Promise<Uint8Array> =>
-  renderDocumentPdf({ source: { template: `<document ${attrs}>${body}</document>`, partials: {} }, context: {}, images: {} });
+  renderDocumentPdf({ source: { template: `<document ${attrs}>${body}</document>`, partials: {} }, context: {}, images: {}, date: new Date(0) });
 
 async function layout(bytes: Uint8Array): Promise<{ texts: PdfTextItem[]; lines: PdfLineItem[] }> {
   const [page] = await pdfPageLayouts(bytes);

@@ -40,6 +40,8 @@ function renderDialog(props: Partial<ComponentProps<typeof VerdictDialog>> = {})
     "billingRun.setVerdict": () => ({ invoice: INVOICE }),
     "billingRun.invoiceSpecification": () => null,
     "document.register": () => ({ id: "doc-1" }),
+    // Byrån har ingen egen fakturamall: standardmallen (#2313).
+    "documentTemplate.forEngineKey": () => null,
   });
   const queryClient = testQueryClient();
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");

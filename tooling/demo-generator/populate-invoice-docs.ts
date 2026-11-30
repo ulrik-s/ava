@@ -11,7 +11,7 @@
  * appens (#1439).
  */
 
-import { renderFakturaPdf } from "@/lib/client/documents/faktura-pdf";
+import { fakturaPdfDate, renderFakturaPdf } from "@/lib/client/documents/faktura-pdf";
 import { fakturaOrgMeta, type FakturaOrgMeta } from "@/lib/client/kostnadsrakning/faktura-org-meta";
 import { buildFakturaView, fakturaHeading, type FakturaBreakdown } from "@/lib/client/kostnadsrakning/faktura-template";
 import { isRadgivningInvoice } from "@/lib/shared/billing/radgivning-entry";
@@ -114,7 +114,7 @@ async function renderDoc(c: Any, inv: Any, l: DocLookups): Promise<Uint8Array> {
     recipient: recipientOf(inv, l),
     meta: { matterNumber: inv.matter.matterNumber, matterTitle: inv.matter.title, ...clientMeta(inv, l), ...l.org },
     spec, breakdown: breakdownOf(inv),
-  }));
+  }), undefined, fakturaPdfDate(inv.invoiceDate));
 }
 
 export async function populateInvoiceDocs(caller: GeneratorCaller, sink?: BinarySink, idFor?: InvoiceDocIdFn): Promise<number> {

@@ -1281,7 +1281,7 @@
   },
   "test/unit/app/invoices/send-invoice-modal.test.tsx": {
     "@typescript-eslint/require-await": {
-      "count": 4
+      "count": 3
     }
   },
   "test/unit/app/login/page.test.tsx": {

@@ -5,7 +5,7 @@
  * kvar från förra sessionen).
  */
 
-import type { DocUtils, RegisterMut } from "@/lib/client/kostnadsrakning/generate-faktura-doc";
+import type { FakturaDocUtils, RegisterMut } from "@/lib/client/kostnadsrakning/generate-faktura-doc";
 import { flushServerSync, onServerSynced } from "@/lib/client/sync/server-sync-flush";
 import { registerInvoiceNumberResolver, storeInvoiceNumberResolver, type StoreResolverDeps } from "./invoice-number-finality";
 import { processDeferredFakturaDocs } from "./process-deferred-faktura-docs";
@@ -13,7 +13,7 @@ import { processDeferredFakturaDocs } from "./process-deferred-faktura-docs";
 export interface ServerInvoiceNumberingDeps {
   store: Pick<StoreResolverDeps, "hasPendingFor" | "readInvoice">;
   register: RegisterMut;
-  utils: DocUtils;
+  utils: FakturaDocUtils;
 }
 
 /** Starta; returnerar stoppfunktionen. */

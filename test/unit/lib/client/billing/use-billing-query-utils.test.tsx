@@ -9,10 +9,10 @@ import { describe, expect, it, vi } from "vitest-compat";
 import { invalidateBillingSideEffects, invalidateDocumentLists, invalidateUnbilledWork } from "@/lib/client/billing/invalidate-billing-side-effects";
 import { useBillingQueryUtils } from "@/lib/client/billing/use-billing-query-utils";
 import { asId } from "@/lib/shared/schemas/ids";
-import { fakeTrpcLink, invalidatedPaths, testQueryClient, TrpcTestProvider } from "../../../../helpers/trpc-fake";
+import { fakeTrpcLink, type TrpcHandlers, invalidatedPaths, testQueryClient, TrpcTestProvider } from "../../../../helpers/trpc-fake";
 
-function setup() {
-  const fake = fakeTrpcLink({});
+function setup(handlers: TrpcHandlers = {}) {
+  const fake = fakeTrpcLink(handlers);
   const queryClient = testQueryClient();
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
   const refetch = vi.spyOn(queryClient, "refetchQueries");
@@ -53,6 +53,16 @@ describe("useBillingQueryUtils (#1929)", () => {
     await result.current.document.tree.refetch({ matterId: m1 });
     expect(invalidatedPaths(invalidate)).toEqual(['document.list {"matterId":"m1"}', 'document.tree {"matterId":"m1"}']);
     expect(invalidatedPaths(refetch)).toEqual(['document.tree {"matterId":"m1"}']);
+  });
+
+  it("byråns fakturamall läses utan cache: en mall som just sparats används vid nästa generering (#2313)", async () => {
+    let saved: { content: string } | null = null;
+    const inputs: unknown[] = [];
+    const { result } = setup({ "documentTemplate.forEngineKey": (input) => { inputs.push(input); return saved; } });
+    expect(await result.current.documentTemplate.forEngineKey.fetch({ key: "FAKTURA" })).toBeNull();
+    saved = { content: "<document>ny</document>" };
+    expect(await result.current.documentTemplate.forEngineKey.fetch({ key: "FAKTURA" })).toEqual({ content: "<document>ny</document>" });
+    expect(inputs).toEqual([{ key: "FAKTURA" }, { key: "FAKTURA" }]);
   });
 
   it("samma objekt mellan renderingar", () => {

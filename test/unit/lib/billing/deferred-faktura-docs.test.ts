@@ -13,12 +13,13 @@ import { IndexedDbListStore } from "@/lib/client/backend/idb-list-store";
 import { deferredFakturaStore, InMemoryDeferredFakturaStore, setDeferredFakturaStoreForTests } from "@/lib/client/billing/deferred-faktura-docs";
 import { registerInvoiceNumberResolver, type InvoiceNumberState } from "@/lib/client/billing/invoice-number-finality";
 import { processDeferredFakturaDocs } from "@/lib/client/billing/process-deferred-faktura-docs";
-import { generateFakturaFromTemplate, type DocUtils, type RegisterMut } from "@/lib/client/kostnadsrakning/generate-faktura-doc";
+import { generateFakturaFromTemplate, type FakturaDocUtils, type RegisterMut } from "@/lib/client/kostnadsrakning/generate-faktura-doc";
 import { asId } from "@/lib/shared/schemas/ids";
 
 vi.mock("@/lib/client/demo/persist-generated-doc", () => ({ persistGeneratedDoc: vi.fn(async () => {}) }));
 
-const utils: DocUtils = {
+const utils: FakturaDocUtils = {
+  documentTemplate: { forEngineKey: { fetch: () => Promise.resolve(null) } },
   document: {
     tree: { invalidate: async () => undefined, refetch: async () => undefined },
     list: { invalidate: async () => undefined },
@@ -82,6 +83,24 @@ describe("processDeferredFakturaDocs — efter synk", () => {
     expect(await processDeferredFakturaDocs({ register: h.register, utils })).toBe(1);
     expect(h.registered[0]!.fileName).toContain("F-2026-0003");
     expect(await h.store.load()).toHaveLength(0);
+  });
+
+  it("byråns mall går inte att rita → skapat med standardmallen, borttaget ur kön och loggat med fakturans id (#2313)", async () => {
+    let state: InvoiceNumberState = { state: "pending" };
+    const h = harness(() => state);
+    cleanup.push(h.unregister);
+    await generateFakturaFromTemplate(args(h.register));
+    state = { state: "final", invoiceNumber: "F-2026-0005", ocrReference: "5" };
+    const broken: FakturaDocUtils = { ...utils, documentTemplate: { forEngineKey: { fetch: () => Promise.resolve({ content: "<document>{{#if}}</document>" }) } } };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await processDeferredFakturaDocs({ register: h.register, utils: broken })).toBe(1);
+    expect(h.registered[0]?.fileName).toContain("F-2026-0005");
+    expect(await h.store.load()).toHaveLength(0);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toBe(
+      "[faktura] uppskjutet dokument för 0190a1b2-0000-7000-8000-00000000f001 ritades med standardmallen: byråns fakturamall gick inte att rita",
+    );
+    warn.mockRestore();
   });
 
   it("fortfarande inte synkad → ligger kvar, inget dokument", async () => {
