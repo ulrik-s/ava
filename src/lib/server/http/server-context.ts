@@ -24,6 +24,7 @@ import { backupDirsFromEnv } from "@/lib/server/backup/fs-backup-store";
 import { buildContext } from "@/lib/server/build-context";
 import type { IEventLog } from "@/lib/server/data-store/IDataStore";
 import type { AvaEvent, EmitInput, EventFilter } from "@/lib/server/events/schema";
+import type { ErrorLogStore } from "@/lib/server/observability/error-log-store";
 import type { IPorts } from "@/lib/server/ports";
 import type { Repositories } from "@/lib/server/repositories/repositories";
 import type { ProcedureReplayer } from "@/lib/server/sync/procedure-replayer";
@@ -107,6 +108,8 @@ export interface ServerContextDeps {
   replayer?: ProcedureReplayer;
   /** Synkläget per enhet (#1267) — driver `sync.reportDevice` och `sync.devices`. */
   syncDevices?: SyncDeviceStore;
+  /** Felloggen (#2340, ADR 0043). Bara server-first-runtimen. */
+  errorLog?: ErrorLogStore;
   /**
    * Bearer-JWT-verifiering (ADR 0028/0013) för klienter utan OIDC-cookie
    * (helper, Office-add-in). Utelämnad → bara cookie-vägen (oförändrat).
@@ -163,6 +166,14 @@ function authFailureFor(identity: BearerVerification): AuthFailure {
   return identity.kind === "expired" ? "token-expired" : "no-identity";
 }
 
+/** Serverns egna portar på kontexten, de som är satta (#1267, #2340). */
+function serverPorts(deps: ServerContextDeps): Pick<Context, "syncDevices" | "errorLog"> {
+  return {
+    ...(deps.syncDevices ? { syncDevices: deps.syncDevices } : {}),
+    ...(deps.errorLog ? { errorLog: deps.errorLog } : {}),
+  };
+}
+
 /** Bygg en server-first-`Context` för en inkommande HTTP-request. */
 export async function createServerContext(req: Request, deps: ServerContextDeps): Promise<Context> {
   // Cookie-vägen (oauth2-proxy forwarded headers) först; annars Bearer-JWT
@@ -186,7 +197,7 @@ export async function createServerContext(req: Request, deps: ServerContextDeps)
   const ctx: Context = principal ? built : { ...built, authFailure: authFailureFor(identity) };
   // Omkörningen sker som DEN HÄR requestens principal (#1265) — aldrig som
   // någon annan än den som skickade anropet.
-  const withDevices: Context = deps.syncDevices ? { ...ctx, syncDevices: deps.syncDevices } : ctx;
+  const withDevices: Context = { ...ctx, ...serverPorts(deps) };
   const replayer = deps.replayer;
   return replayer ? { ...withDevices, replayProcedure: (call) => replayer.replay(call, withDevices) } : withDevices;
 }

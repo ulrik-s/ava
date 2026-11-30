@@ -6,7 +6,7 @@
  * Idag: e-postutskick (smtp-sender) när AVA_SMTP_* är satt; dokument-
  * klassificering + sidindexering (#518, #1215); bokföringens keepalive när
  * Fortnox är konfigurerat (#1815); integritetskontrollen när innehållslagret
- * finns (#1993).
+ * finns (#1993); felloggens rensning när porten finns (#2340).
  */
 
 import { preparePdfjsForServer } from "@/lib/server/documents/pdfjs-server-runtime";
@@ -21,6 +21,7 @@ import { createClassifyDocumentHandler, type ClassifyDocumentDeps } from "./hand
 import { createContentIntegrityHandler, type ContentIntegrityJobDeps } from "./handlers/content-integrity-handler";
 import type { ClassifiableDoc, PageDeps } from "./handlers/document-text";
 import { createEmailDispatchHandler } from "./handlers/email-dispatch-handler";
+import { createErrorLogRetentionHandler, type ErrorLogRetentionDeps } from "./handlers/error-log-retention-handler";
 import { createIndexDocumentHandler } from "./handlers/index-document-handler";
 import { createLedgerKeepAliveHandler, type LedgerKeepAliveDeps } from "./handlers/ledger-keepalive-handler";
 import { JOB_QUEUES } from "./job-queue";
@@ -58,6 +59,9 @@ export interface JobHandlerConfig {
   /** Integritetskontrollens läsningar + byråns id (#1993). Satt (bara med ett
    *  innehållslager) → `content-integrity` får en worker och schemaläggs. */
   integrity?: ContentIntegrityJobDeps;
+  /** Felloggen (#2340). Satt (bara i server-first) → `error-log-retention`
+   *  får en worker och schemaläggs varje natt. */
+  errorLog?: ErrorLogRetentionDeps;
 }
 
 /**
@@ -141,6 +145,7 @@ export function buildServerFirstJobHandlers(cfg: JobHandlerConfig): JobHandlers 
     handlers[JOB_QUEUES.ledgerKeepAlive] = createLedgerKeepAliveHandler({ ledger: cfg.ledger.service, orgId: cfg.ledger.orgId });
   }
   if (cfg.integrity) handlers[JOB_QUEUES.contentIntegrity] = createContentIntegrityHandler(cfg.integrity);
+  if (cfg.errorLog) handlers[JOB_QUEUES.errorLogRetention] = createErrorLogRetentionHandler(cfg.errorLog);
   return handlers;
 }
 

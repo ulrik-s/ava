@@ -10,9 +10,15 @@ import * as schema from "@/lib/server/db/schema";
 
 const baseCols = ["id", "createdAt", "updatedAt", "version", "deletedAt"];
 
-// Alla muterbara entitets-tabeller (change_log undantaget — egen form).
+/**
+ * Serverinterna tabeller med en `id`-kolumn men utan entitetsform: de synkas
+ * aldrig och har egen form (`change_log` för delta-sync, `error_log` #2340).
+ */
+const SERVER_INTERNAL_TABLES: readonly string[] = ["changeLog", "errorLog"];
+
+// Alla muterbara entitets-tabeller (de serverinterna undantagna — egen form).
 const entityTables = Object.entries(schema).filter(
-  ([name, t]) => name !== "changeLog" && t && typeof t === "object" && "id" in getTableColumnsSafe(t),
+  ([name, t]) => !SERVER_INTERNAL_TABLES.includes(name) && t && typeof t === "object" && "id" in getTableColumnsSafe(t),
 );
 
 function getTableColumnsSafe(t: unknown): Record<string, unknown> {
@@ -57,6 +63,17 @@ describe("Drizzle-schema — org-scope", () => {
     for (const t of [schema.timeEntries, schema.expenses, schema.invoices, schema.payments, schema.billingRuns]) {
       expect(Object.keys(getTableColumns(t))).not.toContain("organizationId");
     }
+  });
+});
+
+describe("error_log — serverintern fellogg (#2340)", () => {
+  it("är undantagen entitetskonventionerna och har sina egna fält", () => {
+    expect(entityTables.map(([name]) => name)).not.toContain("errorLog");
+    const cols = Object.keys(getTableColumns(schema.errorLog));
+    for (const c of ["id", "organizationId", "ts", "level", "event", "source", "message", "attempt"]) {
+      expect(cols).toContain(c);
+    }
+    expect(cols).not.toContain("version");
   });
 });
 

@@ -52,12 +52,15 @@ import { buildServerFirstJobHandlers, type JobHandlerConfig, loadActiveSmtpConfi
 import { runStartupBackfills } from "@/lib/server/jobs/startup-backfills";
 import { InMemoryLeaseStore } from "@/lib/server/lease/lease-store";
 import { loadLlmConfigFromEnv } from "@/lib/server/llm/ollama-classifier";
+import { attachErrorLogSink, type ErrorLogSink } from "@/lib/server/observability/error-log-sink";
+import { installProcessErrorHandlers } from "@/lib/server/observability/process-errors";
 import type { IBackupStore, ILedgerService, IPorts } from "@/lib/server/ports";
 import { GithubReleaseNotes } from "@/lib/server/release-notes/github-release-notes";
 import { appRouter } from "@/lib/server/routers/_app";
 import { organizationKinds } from "@/lib/shared/document-kinds";
 import { serveFetchHandler } from "@/lib/shared/http/node-http-adapter";
-import { jsonSink, setLogLevel, setLogSink, type LogLevel } from "@/lib/shared/observability/logger";
+import { log as rootLog, jsonSink, setLogLevel, setLogSink, type LogLevel } from "@/lib/shared/observability/logger";
+import { errorMessage } from "@/lib/shared/observability/redact";
 import { asId } from "@/lib/shared/schemas/ids";
 import { mountMcpFromEnv } from "../../tooling/ava-cli/mcp-http";
 
@@ -111,6 +114,14 @@ function backupPort(): { backup?: IBackupStore } {
 
 function main(): void {
   startLogging();
+  // Felloggen (#2340): kopplas in när API:t och porten finns (nedan).
+  let errorLog: ErrorLogSink | null = null;
+  installProcessErrorHandlers({
+    on: (event, listener) => { process.on(event, listener); },
+    log: rootLog,
+    flush: (ms) => errorLog?.flush(ms) ?? Promise.resolve(),
+    exit: (code) => process.exit(code),
+  });
   if (process.argv.slice(2).includes("--help")) {
     process.stdout.write(
       "ava server-first (#410, ADR 0016)\n\n" +
@@ -160,6 +171,8 @@ function main(): void {
     ports,
     onError: (err) => log(`router-fel: ${String(err)}`),
   });
+  // Felloggen (#2340, ADR 0043): warn/error också i databasen, bredvid containerloggen.
+  errorLog = attachErrorLogSink({ store: api.errorLog, organizationId: config.organizationId });
   // Remote-MCP (#1026): /mcp framför API:t, av tills AVA_MCP_RESOURCE är satt.
   const mcp = mountMcpFromEnv(api, (ctx) => appRouter.createCaller(ctx));
   const server = serveFetchHandler(mcp.handler, { port: config.httpPort, hostname: config.httpHost });
@@ -201,10 +214,15 @@ function main(): void {
         orgId: config.organizationId,
       },
     } : {}),
+    // #2340: felloggens poster äldre än 30 dagar raderas varje natt 02:30.
+    errorLog: { store: api.errorLog },
   });
   void startJobRuntime({ connectionString: config.databaseUrl, handlers })
     .then((rt) => { jobRuntime = rt; log(`jobb-kö startad (pg-boss; ${Object.keys(handlers).length} handlers)`); })
-    .catch((err) => log(`jobb-kö start misslyckades (fortsätter utan): ${String(err)}`));
+    .catch((err: unknown) => {
+      log(`jobb-kö start misslyckades (fortsätter utan): ${String(err)}`);
+      rootLog.error("jobqueue.start_failed", { message: errorMessage(err) });
+    });
 
   // Uppstartsfyllningar (#2177): registret i `startup-backfills.ts` — var och
   // en med ägar-issue och slutdatum. Best effort, i bakgrunden; ett fel loggas.

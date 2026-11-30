@@ -14,6 +14,8 @@
 import { noopPorts } from "@/lib/server/adapters/noop-ports";
 import { PostgresSearchIndex } from "@/lib/server/adapters/postgres-search-index";
 import { createPostgresDb } from "@/lib/server/db/client";
+import { DrizzleErrorLog } from "@/lib/server/observability/drizzle-error-log";
+import type { ErrorLogStore } from "@/lib/server/observability/error-log-store";
 import type { IDocumentPageIndex, IPorts } from "@/lib/server/ports";
 import { createDbChangeLogRecorder, enableChangeLogOnAll } from "@/lib/server/repositories/change-log-recorder";
 import { buildDrizzleRepositories } from "@/lib/server/repositories/drizzle-repositories";
@@ -57,6 +59,8 @@ export interface ServerFirstApi {
   repos: ReturnType<typeof buildDrizzleRepositories>;
   /** Serverns sidindex (#1215) — dokumentjobben skriver sidtexten hit. */
   pageIndex: IDocumentPageIndex;
+  /** Felloggen (#2340) — databas-sinken skriver hit och nattjobbet rensar. */
+  errorLog: ErrorLogStore;
   /** Stäng db-poolen vid nedstängning. */
   close: () => Promise<void>;
   /**
@@ -82,6 +86,7 @@ export function buildServerFirstApi(config: ServerFirstApiConfig): ServerFirstAp
   // Fulltextsökningen (#1215) bor i samma Postgres → alltid på i server-first.
   const search = new PostgresSearchIndex(db);
   const ports: IPorts = { ...(config.ports ?? noopPorts), searchIndex: search };
+  const errorLog = new DrizzleErrorLog(db);
   const deps: ServerTrpcHandlerDeps = {
     repos,
     ports,
@@ -91,6 +96,8 @@ export function buildServerFirstApi(config: ServerFirstApiConfig): ServerFirstAp
     replayer: new DrizzleProcedureReplayer(db, repos),
     // Synkläget per enhet (#1267): rapporterna och adminens översikt.
     syncDevices: new DrizzleSyncDevices(db),
+    // Felloggen (#2340, ADR 0043): serverns och klienternas fel, 30 dagar.
+    errorLog,
     ...(config.endpoint ? { endpoint: config.endpoint } : {}),
     ...(config.onError ? { onError: config.onError } : {}),
     ...(bearer ? { bearer } : {}),
@@ -107,7 +114,7 @@ export function buildServerFirstApi(config: ServerFirstApiConfig): ServerFirstAp
   };
   const contextFor = (req: Request, overrides: Partial<ServerContextDeps> = {}): Promise<Context> =>
     createServerContext(req, { ...deps, ...overrides });
-  return { handler, repos, pageIndex: search, close, contextFor };
+  return { handler, repos, pageIndex: search, errorLog, close, contextFor };
 }
 
 /** Env-nycklar för den körbara entryn. */

@@ -5,9 +5,10 @@
  */
 
 import type { Job } from "pg-boss";
-import { describe, expect, it } from "vitest-compat";
+import { afterEach, describe, expect, it } from "vitest-compat";
 import { JOB_QUEUES } from "@/lib/server/jobs/job-queue";
 import { type JobHandlers, type WorkBoss, registerWorkers } from "@/lib/server/jobs/job-worker-runtime";
+import { arraySink, nullSink, setLogSink, type LogRecord } from "@/lib/shared/observability/logger";
 
 /** Fejkad pg-boss som sparar workern per könamn. */
 function fakeBoss() {
@@ -21,8 +22,8 @@ function fakeBoss() {
   return { boss, workers };
 }
 
-const job = (name: string, data: object): Job => ({
-  id: `j-${name}`, name, data, expireInSeconds: 900, heartbeatSeconds: null, retryCount: 0, signal: new AbortController().signal,
+const job = (name: string, data: object, retryCount = 0): Job => ({
+  id: `j-${name}`, name, data, expireInSeconds: 900, heartbeatSeconds: null, retryCount, signal: new AbortController().signal,
 });
 
 describe("registerWorkers", () => {
@@ -53,5 +54,33 @@ describe("registerWorkers", () => {
     await registerWorkers(boss, all);
     expect([...workers.keys()].sort()).toEqual([...Object.values(JOB_QUEUES)].sort());
     for (const old of ["email-dispatch", "classify-document"]) expect(workers.has(old)).toBe(false);
+  });
+});
+
+describe("job.failed (#2340)", () => {
+  afterEach(() => { setLogSink(nullSink); });
+
+  it("ett jobb som kastar loggas med kö och försök, och felet kastas vidare", async () => {
+    const records: LogRecord[] = [];
+    setLogSink(arraySink(records));
+    const q = JOB_QUEUES.contentIntegrity;
+    const { boss, workers } = fakeBoss();
+    await registerWorkers(boss, { [q]: () => Promise.reject(new Error("db nere för anna@byra.se")) });
+    await expect(workers.get(q)?.([job(q, {})])).rejects.toThrow("db nere");
+    await expect(workers.get(q)?.([job(q, {}, 2)])).rejects.toThrow("db nere");
+    expect(records).toEqual([
+      expect.objectContaining({ level: "error", event: "job.failed", queue: q, attempt: 1, message: "db nere för [e-post maskerat]" }),
+      expect.objectContaining({ level: "error", event: "job.failed", queue: q, attempt: 3 }),
+    ]);
+  });
+
+  it("ett lyckat jobb loggar inget", async () => {
+    const records: LogRecord[] = [];
+    setLogSink(arraySink(records));
+    const q = JOB_QUEUES.indexDocument;
+    const { boss, workers } = fakeBoss();
+    await registerWorkers(boss, { [q]: () => Promise.resolve() });
+    await workers.get(q)?.([job(q, {})]);
+    expect(records).toEqual([]);
   });
 });

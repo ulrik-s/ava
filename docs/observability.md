@@ -90,6 +90,38 @@ minuter räknas inte, eftersom klienten laddar upp bytes:en efter raden.
 docker logs ava-server 2>&1 | jq -c 'select(.event == "content.integrity.missing") | {count, ids}'
 ```
 
+## Felloggen i databasen (#2340, ADR 0043)
+
+Poster på `warn` och `error` sparas också i tabellen `error_log` (migration
+0065), så att AVA själv kan läsa dem. Containerloggen får som förut varje post.
+
+- **Sinken** (`src/lib/server/observability/error-log-sink.ts`) kopplas in av
+  `src/bin/server-first.ts` med `teeSink(jsonSink, sinken)` när API:t och porten
+  finns; poster före det hamnar bara i containerloggen. Den buffrar högst 500
+  poster och skriver i batch ungefär en gång i sekunden. Tappade poster
+  (`error_log.dropped`, `count`) och skrivfel (`error_log.write_failed`) går
+  bara till containerloggen, aldrig tillbaka genom loggern.
+- **Fälten** är `LogRecord`-fälten. `location` är tRPC-pathen eller jobbets kö,
+  och en post utan `orgId` sparas på serverns byrå (`AVA_ORGANIZATION_ID`).
+- **Porten** `ErrorLogStore` (`DrizzleErrorLog`) listar, grupperar, rensar och
+  sparar en text per dygn (`error_log_digest`), avgränsat till byrån.
+- **Rensningen:** kön `error-log-retention` raderar varje natt 02:30 poster
+  äldre än 30 dagar (`error_log.retention`, `count`).
+
+Händelserna som tillkom med felloggen:
+
+| Händelse | Nivå | Fält |
+|---|---|---|
+| `job.failed` | error | `queue`, `attempt` (1 för första försöket), `message`. Jobbet försöks igen av pg-boss. |
+| `jobqueue.start_failed` | error | `message`. Servern fortsätter utan jobbkö. |
+| `process.uncaught` / `process.unhandled_rejection` | error | `message`. Processen väntar högst 2 s på felloggen och avslutas med 1. |
+
+```sql
+-- gårdagens fel, grupperade
+SELECT event, code, level, source, count(*) FROM error_log
+WHERE ts >= now() - interval '1 day' GROUP BY 1, 2, 3, 4 ORDER BY 5 DESC;
+```
+
 ## Grinden
 
 `no-console` är **error** i `src/lib/server/**`. Att lägga till en logger utan
@@ -102,8 +134,12 @@ UI loggar till konsolen med flit och berörs inte.
 ## Det som INTE finns än
 
 **Felrapportering ut från servern.** Inga fel skickas ut från servern; de finns
-bara i serverns logg, som stannar på byråns server. Klientens fel (React,
-synkmotorn i fliken) rapporteras inte heller.
+i serverns logg och i felloggen i databasen, som båda stannar på byråns server
+(ADR 0043).
+
+**Klienternas fel.** Webbläsaren, AVA Helper och Outlook-tillägget rapporterar
+inte sina fel än. Felloggen har plats för dem (`source`), men rapporteringen
+(`errorLog.report`), log-API:t och vyn för administratörer är egna arbetsordrar.
 
 **Produktanalys** — medvetet inte gjort. Beteendedata från en
 advokatbyrå kan avslöja vem som arbetar med vad; det är en sekretessfråga, inte

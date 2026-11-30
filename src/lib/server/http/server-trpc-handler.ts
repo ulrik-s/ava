@@ -29,6 +29,16 @@ export interface ServerTrpcHandlerDeps extends ServerContextDeps {
   onError?: (err: unknown) => void;
 }
 
+/** Serverns egna portar (synk, omkörning, synkläge, fellogg), de som är satta. */
+function serverPortDeps(deps: ServerContextDeps): Pick<ServerContextDeps, "sync" | "replayer" | "syncDevices" | "errorLog"> {
+  return {
+    ...(deps.sync ? { sync: deps.sync } : {}),
+    ...(deps.replayer ? { replayer: deps.replayer } : {}),
+    ...(deps.syncDevices ? { syncDevices: deps.syncDevices } : {}),
+    ...(deps.errorLog ? { errorLog: deps.errorLog } : {}),
+  };
+}
+
 /** Skapa fetch-handlern som serverar `appRouter` mot Postgres-backenden. */
 export function createServerTrpcHandler(
   deps: ServerTrpcHandlerDeps,
@@ -39,9 +49,7 @@ export function createServerTrpcHandler(
     ports: deps.ports,
     organizationId: deps.organizationId,
     ...(deps.headerNames ? { headerNames: deps.headerNames } : {}),
-    ...(deps.sync ? { sync: deps.sync } : {}),
-    ...(deps.replayer ? { replayer: deps.replayer } : {}),
-    ...(deps.syncDevices ? { syncDevices: deps.syncDevices } : {}),
+    ...serverPortDeps(deps),
     ...(deps.bearer ? { bearer: deps.bearer } : {}),
     ...(deps.identity ? { identity: deps.identity } : {}),
   };
