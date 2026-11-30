@@ -15,7 +15,7 @@ import type { DownloadClient } from "@/lib/client/backend/load-document-blob";
 import { EntityLink } from "@/lib/client/demo/entity-link";
 import { hasGeneratedDoc, openGeneratedDoc } from "@/lib/client/demo/generated-doc-cache";
 import { useMatterDocuments, type MatterDocument } from "@/lib/client/documents/use-matter-documents";
-import { DEMO_REPO, isDemoTier } from "@/lib/client/firma/firma-config";
+import { openStoredDocument } from "@/lib/client/firma/open-stored-document";
 import { useTRPCClient } from "@/lib/client/trpc";
 import { isHiddenBillingRun, isHiddenInvoice } from "@/lib/shared/billing/hidden-billing-rows";
 import { KOSTNADSRAKNING_STATUS_LABELS, krStateOf, type KostnadsrakningStatus } from "@/lib/shared/billing/kostnadsrakning-flow";
@@ -75,28 +75,12 @@ export function pickKrDoc(list: readonly MatterDocument[], run: BillingRunRow): 
 
 /**
  * Öppna KR-dokumentet. Genererat-i-fliken → blob-cachen (öppna direkt).
- * Annars (seedat/server-hostat) → samma väg som faktura-dokumenten:
- * `openDocument` hämtar bytes från servern (`downloadContent`) eller GH Pages.
+ * Annars (seedat/server-hostat) → samma väg som faktura-dokumenten
+ * ([[open-stored-document]]): bytes från servern eller GH Pages.
  */
 export async function openKrDoc(doc: KrDocInfo, client: DownloadClient): Promise<void> {
   if (hasGeneratedDoc(doc.id)) { openGeneratedDoc(doc.id); return; }
-  const { openDocument } = await import("@/lib/client/firma/open-document");
-  const { loadHandle } = await import("@/lib/client/fsa/handle-store");
-  const { readFromFsa } = await import("@/lib/client/fsa/read-from-fsa");
-  const { loadDocumentBlob } = await import("@/lib/client/backend/load-document-blob");
-  await openDocument({
-    doc: { id: doc.id, ...(doc.storagePath != null ? { storagePath: doc.storagePath } : {}), fileName: doc.fileName },
-    // RUNTIME-tier, inte NEXT_PUBLIC_DEMO_BUILD (sant även i lokala self-hosted-
-    // builden → länkade dokument till GH Pages = 404). #844.
-    isDemo: isDemoTier(),
-    demoRepo: DEMO_REPO,
-    loadHandle: () => loadHandle("repo-root"),
-    readFromHandle: readFromFsa,
-    // Server-first (#518/#839): hämta bytes från servern (+ klient-cache).
-    fetchBlob: () => loadDocumentBlob(client, { id: doc.id, storagePath: doc.storagePath, fileName: doc.fileName }),
-    openUrl: (u) => window.open(u, "_blank", "noopener,noreferrer"),
-    notifyError: (m) => alert(m),
-  });
+  await openStoredDocument(doc, client);
 }
 
 /** Datum i svensk form, "—" när det saknas. */
