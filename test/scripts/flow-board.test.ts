@@ -305,6 +305,9 @@ describe("synken: rekommendation, veto och automatiskt godkännande", () => {
     // Redan godkänd och sedan blockerad: Godkänd är bara den gamla kolumnen (ava-feedback#158).
     expect(decideColumn(["intern", "verifierad", "blockerad"], "Godkänd")).toEqual({ kind: "set", column: "Svara" });
     expect(decideColumn(["intern", "design-godkänd", "blockerad"], "Godkänd")).toEqual({ kind: "set", column: "Svara" });
+    // Samma sak med ett förslag: det gäller efter vetofönstret, inte direkt i Ulriks namn (ava-feedback#160).
+    expect(decideColumn(["intern", "verifierad", "auto-godkänn"], "Godkänd")).toEqual({ kind: "set", column: "Godkänns automatiskt" });
+    expect(decideColumn(["intern", "design-godkänd", "auto-godkänn"], "Godkänd")).toEqual({ kind: "set", column: "Godkänns automatiskt" });
     const { r, gh } = sync([blocked(30)], [card(30, "Godkänd")], {});
     expect(r.followed).toEqual([30]);
     expect(r.approved).toEqual([]);
@@ -404,11 +407,12 @@ describe("blockerade arbetsordrar som egna kort (#1779)", () => {
     expect(board.calls).toEqual(["column PVTI_2 Svara", `lage PVTI_3 ${WORK_ORDER_LAGE}`]);
   });
 
-  it("en arbetsorder som inte längre är blockerad (eller är stängd) arkiveras; utan tillstånd sätts inget igen", () => {
+  it("en arbetsorder som inte längre är blockerad (eller är stängd) arkiveras; Godkänd utan tillstånd går till granskningen (#2249)", () => {
     const { r, board, gh } = sync([wo(5, ["agent-task", "granskad"]), wo(6, ["agent-task", "blockerad"])], [woCard(5, "Svara"), { ...woCard(7, "Svara"), open: false }, woCard(6, "Godkänd")]);
     expect(r.workOrders.archived).toEqual([5, 7]);
     expect(board.calls).toEqual(["archive PVTI_5", "archive PVTI_7"]);
     expect(gh.calls.filter((c) => c.includes("labels/granskad") || c.includes("labels[]=granskad"))).toEqual([]);
+    expect(gh.calls.at(-1)).toBe(`api repos/${AVA}/issues/6/labels -f labels[]=att-granska`);
   });
 
   it("en agent-PR för en arbetsorder Ulrik godkänt får människa-godkänd; andra rörs inte", () => {

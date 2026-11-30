@@ -102,8 +102,9 @@ rekommendation": synken skriver en kommentar (`<!-- tavlan -->`, Ulriks token)
 och tar sedan bort `blockerad`. Kommentaren kommer först, så att den startar
 tillståndets agent (`flow/comments.ts`), som gör det den rekommenderade i den
 senaste frågan. Undantag: en förfrågan som redan var godkänd (`verifierad`,
-`design-godkänd`) och sedan blockerades står bara kvar i Godkänd tills synken
-flyttar den till Svara; det är ingen flytt (ava-feedback#158). Svara då i issuen.
+`design-godkänd`) och sedan fick `blockerad` eller `auto-godkänn` står bara kvar i
+Godkänd tills synken flyttar den; det är ingen flytt (ava-feedback#158, #160).
+Svara då i issuen.
 
 Andra flyttar läggs tillbaka. Fältet **Prio** följer prio-flaggan, och ändrar
 Ulrik det på tavlan blir det etiketten. Fältet **Rekommendation** visar loop 1:s
