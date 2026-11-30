@@ -47,6 +47,9 @@ export function newRequestId(): string {
 /** Headern en klient kan skicka för att knyta ihop sitt anrop med serverns logg. */
 export const REQUEST_ID_HEADER = "x-ava-request-id";
 
+/** Formen på ett av våra id:n (#2341: klientrapportens `requestId` godtas bara i den). */
+export const SHAPE = new RegExp(`^[${ALPHABET}]{${LENGTH}}$`);
+
 /**
  * Id:t ur en inkommande request, eller ett nytt.
  *
@@ -54,8 +57,6 @@ export const REQUEST_ID_HEADER = "x-ava-request-id";
  * vem som helst sätta ett id som krockar med en annan användares — eller
  * smuggla in tecken som bryter loggraden när den läses som JSON.
  */
-const SHAPE = new RegExp(`^[${ALPHABET}]{${LENGTH}}$`);
-
 export function requestIdFrom(headers: { get(name: string): string | null }): string {
   const given = headers.get(REQUEST_ID_HEADER);
   return given !== null && SHAPE.test(given) ? given : newRequestId();

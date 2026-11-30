@@ -6,6 +6,7 @@ import { conflictRouter } from "./conflict";
 import { contactRouter } from "./contact";
 import { documentRouter } from "./document";
 import { documentTemplateRouter } from "./documentTemplate";
+import { errorLogRouter } from "./errorLog";
 import { expectedReceivableRouter } from "./expectedReceivable";
 import { expenseRouter } from "./expense";
 import { feedbackRouter } from "./feedback";
@@ -57,6 +58,7 @@ export const appRouter = router({
   prefs: preferenceRouter,
   mail: mailRouter,
   sync: syncRouter,
+  errorLog: errorLogRouter,
   system: systemRouter,
   backup: backupRouter,
 });

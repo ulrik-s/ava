@@ -1,11 +1,11 @@
 /**
- * Tester för `createOllamaPartClassifier` + `loadLlmConfigFromEnv` (#518 Fas 3, #1220).
+ * Tester för `createOllamaPartClassifier` (#518 Fas 3, #1220). Konfigen: `llm-chat.test.ts` (#2341).
  * Mockar fetch — verifierar OpenAI-kompatibelt anrop, kategori-matchning och
  * fail-soft till null (för kort text, nät-fel, okänt svar).
  */
 
 import { describe, expect, it, vi } from "vitest-compat";
-import { createOllamaPartClassifier, createOllamaKindSuggester, loadLlmConfigFromEnv, matchKind } from "@/lib/server/llm/ollama-classifier";
+import { createOllamaPartClassifier, createOllamaKindSuggester, matchKind } from "@/lib/server/llm/ollama-classifier";
 
 const cfg = { endpoint: "http://ollama:11434/v1", model: "llama3.2" };
 const LONG = "Detta är ett juridiskt dokument med tillräckligt mycket text för att skickas till modellen för klassificering.";
@@ -104,19 +104,5 @@ describe("createOllamaKindSuggester (ADR 0038, tidigare taggar #621 B2)", () => 
     const fetchFn = vi.fn(async () => { throw new Error("net down"); });
     const suggest = createOllamaKindSuggester(cfg, { fetch: fetchFn });
     expect(await suggest(LONG, VOCAB)).toEqual([]);
-  });
-});
-
-describe("loadLlmConfigFromEnv", () => {
-  it("kräver endpoint + model", () => {
-    expect(loadLlmConfigFromEnv({})).toBeUndefined();
-    expect(loadLlmConfigFromEnv({ AVA_LLM_ENDPOINT: "http://x/v1" })).toBeUndefined();
-    expect(loadLlmConfigFromEnv({ AVA_LLM_ENDPOINT: "http://x/v1", AVA_LLM_MODEL: "m" }))
-      .toEqual({ endpoint: "http://x/v1", model: "m" });
-  });
-
-  it("inkluderar apiKey när satt", () => {
-    expect(loadLlmConfigFromEnv({ AVA_LLM_ENDPOINT: "http://x/v1", AVA_LLM_MODEL: "m", AVA_LLM_API_KEY: "k" }))
-      .toEqual({ endpoint: "http://x/v1", model: "m", apiKey: "k" });
   });
 });

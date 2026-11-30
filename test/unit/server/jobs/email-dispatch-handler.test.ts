@@ -158,6 +158,14 @@ describe("buildServerFirstJobHandlers", () => {
     expect(typeof buildServerFirstJobHandlers({ errorLog })[JOB_QUEUES.errorLogRetention]).toBe("function");
     expect(buildServerFirstJobHandlers({})[JOB_QUEUES.errorLogRetention]).toBeUndefined();
   });
+
+  it("registrerar nattens AI-text bara med både AI och felloggen (#2341)", () => {
+    const errorLogDigest = { store: { groupByDay: () => Promise.resolve([]), saveDigest: () => Promise.resolve() }, organizationId: "org-1" };
+    const llm = { endpoint: "http://ollama:11434/v1", model: "m" };
+    expect(typeof buildServerFirstJobHandlers({ llm, errorLogDigest })[JOB_QUEUES.errorLogDigest]).toBe("function");
+    expect(buildServerFirstJobHandlers({ errorLogDigest })[JOB_QUEUES.errorLogDigest]).toBeUndefined();
+    expect(buildServerFirstJobHandlers({ llm })[JOB_QUEUES.errorLogDigest]).toBeUndefined();
+  });
 });
 
 describe("loadSmtpConfigFromEnv", () => {

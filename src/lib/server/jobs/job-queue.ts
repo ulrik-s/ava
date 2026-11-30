@@ -43,6 +43,8 @@ export const JOB_QUEUES = {
   contentIntegrity: "content-integrity",
   /** Felloggens poster äldre än 30 dagar raderas, varje natt (#2340, ADR 0043). */
   errorLogRetention: "error-log-retention",
+  /** Nattens AI-text om gårdagens fel, när byrån har AVA:s egen AI (#2341, ADR 0043). */
+  errorLogDigest: "error-log-digest",
 } as const;
 
 export type JobQueueName = (typeof JOB_QUEUES)[keyof typeof JOB_QUEUES];
@@ -80,6 +82,8 @@ export const JOB_SCHEDULES: readonly JobSchedule[] = [
   { queue: JOB_QUEUES.contentIntegrity, cron: "0 2 * * *" },
   // Varje natt 02:30: felloggen rensas på poster äldre än 30 dagar (#2340).
   { queue: JOB_QUEUES.errorLogRetention, cron: "30 2 * * *" },
+  // Varje natt 01:00: AI-texten om gårdagens fel, bara med AVA:s egen AI (#2341).
+  { queue: JOB_QUEUES.errorLogDigest, cron: "0 1 * * *" },
 ];
 
 const DEFAULT_SCHEMA = "pgboss";
