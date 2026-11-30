@@ -11,11 +11,6 @@
  */
 
 import { TIMKOSTNADSNORM_FTAX_ORE_PER_H } from "@/lib/shared/billing/brottmalstaxa";
-import {
-  KOSTNADSRAKNING_TEMPLATE_NAME,
-  KOSTNADSRAKNING_TEMPLATE_CATEGORY,
-  KOSTNADSRAKNING_DEFAULT_HTML,
-} from "@/lib/shared/billing/kostnadsrakning-template";
 import { kindsFields } from "@/lib/shared/document-kinds";
 import {
   ENTITY_REGISTRY,
@@ -1224,7 +1219,6 @@ function buildTemplates(orgId: string, currentUserId: string): SeedDataset["docu
     { id: "tpl-avtal", name: "Avtal", category: "Avtal", body: "<h1>Avtal</h1>" },
     { id: "tpl-forlikning", name: "Förlikningsavtal", category: "Tvist", body: "<h1>Förlikningsavtal</h1>" },
     { id: "tpl-besvarsskrivelse", name: "Besvärsskrivelse", category: "Förvaltning", body: "<h1>Överklagan</h1>" },
-    { id: "tpl-kostnadsrakning", name: KOSTNADSRAKNING_TEMPLATE_NAME, category: KOSTNADSRAKNING_TEMPLATE_CATEGORY, body: KOSTNADSRAKNING_DEFAULT_HTML },
   ];
   for (const t of templates) {
     out.push({

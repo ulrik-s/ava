@@ -12,8 +12,8 @@
  * dokumentet som billing-run:n förutsätter.
  *
  * Speglar `populateInvoiceDocs`: renderar kostnadsräkningen till PDF med APPENS
- * renderare (`renderKostnadsrakningPdf`, samma som i appen — inga HTML-dokument,
- * #1439), skriver binären via sink:en och registrerar via `document.register` med
+ * renderare (`renderKostnadsrakningPdf`, standardmallen i dokumentmotorn, #2315 —
+ * inga HTML-dokument, #1439) med yrkandets datum, skriver binären via sink:en och registrerar via `document.register` med
  * typen KOSTNADSRAKNING (samma som `kostnadsrakning.record`
  * sätter i prod, så `findKrDocument` i billing-panelen hittar den).
  */
@@ -26,18 +26,15 @@ import { ensureFolderPath, KOSTNADSRAKNING_FOLDER, type FolderCache } from "./fo
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 
-/** KR-dokumentet (#864, #1218, #1439): PDF ur den delade dokumentvyn — samma
- *  layout, innehåll och format som i appen. */
+/** Yrkandets datum: när KR-runnen skapades (#980). */
+function krDateOf(run: Any): Date {
+  return run.createdAt ? new Date(run.createdAt) : new Date();
+}
+
+/** KR-dokumentet (#864, #1218, #1439, #2315): PDF ur den delade dokumentvyn med
+ *  standardmallen — samma layout, innehåll och format som i appen. */
 function renderKr(result: KostnadsrakningResult, run: Any): Promise<Uint8Array> {
-  const m = run.matter ?? {};
-  return renderKostnadsrakningPdf({
-    result,
-    meta: {
-      matterNumber: String(m.matterNumber ?? ""), matterTitle: String(m.title ?? ""),
-      clientName: String(m.clientName ?? ""), courtName: "",
-      defenderName: String(m.responsibleLawyerName ?? "Ansvarig jurist"),
-    },
-  });
+  return renderKostnadsrakningPdf({ result }, undefined, krDateOf(run));
 }
 
 /** Byråns fält till dokumentet (null → utelämnat). */
@@ -65,7 +62,7 @@ function taxaFields(m: Any, date: Date): Pick<BuildInput, "hufStart" | "hufEnd" 
 /** Bygg KR-contexten för en run ur ärendets tids-/utläggsposter (#864). */
 async function krContextFor(c: Any, run: Any): Promise<KostnadsrakningResult> {
   const matter = run.matter ?? {};
-  const date = run.createdAt ? new Date(run.createdAt) : new Date();
+  const date = krDateOf(run);
   const [te, ex, org, full] = await Promise.all([
     c.timeEntry.list({ matterId: matter.id, pageSize: 100 }),
     c.expense.list({ matterId: matter.id }),

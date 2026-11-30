@@ -46,10 +46,14 @@ export interface TextSpan {
   underline: boolean;
 }
 
-/** Löptext; radbryts inom ramens bredd. `content` = delarna ihopslagna. */
+/**
+ * Löptext; radbryts inom ramens bredd. `content` = delarna ihopslagna.
+ * `indent` flyttar textens vänsterkant in i ramen (tillägg #2315).
+ */
 export interface TextNode extends FlowSpacing {
   kind: "text";
   content: string;
+  indent: number;
   /** Texten i delar, blanktecken komprimerade över gränserna (minst en del). */
   spans: TextSpan[];
   style: TextStyle;
@@ -67,11 +71,16 @@ export interface PageBreakNode {
   kind: "page-break";
 }
 
-/** Vågrät linje över ramens bredd, på markören. */
+/**
+ * Vågrät linje på markören: från `indent` in i ramen, `width` lång eller till
+ * ramens högerkant när `width` saknas (tillägg #2315).
+ */
 export interface RuleNode extends FlowSpacing {
   kind: "rule";
   thickness: number;
   color: LayoutColor;
+  indent: number;
+  width: number | undefined;
 }
 
 /** En namngiven bild (t.ex. byråns logga), inskalad i rutan; överkanten på markören. */

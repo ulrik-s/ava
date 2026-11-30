@@ -9,10 +9,10 @@ import { generateKrDoc } from "@/lib/client/kostnadsrakning/generate-kr-doc";
 import { asId } from "@/lib/shared/schemas/ids";
 import { isUuid } from "@/lib/shared/uuid";
 
-const renderKostnadsrakningPdf = vi.fn(async (_a: unknown) => new Uint8Array([1, 2, 3, 4]));
+const renderAgencyKostnadsrakningPdf = vi.fn((_a: unknown, _date: Date, _agency: unknown) => Promise.resolve({ bytes: new Uint8Array([1, 2, 3, 4]), fallback: false }));
 const persistGeneratedDoc = vi.fn(async () => {});
 
-vi.mock("@/lib/client/kostnadsrakning/render-pdf", () => ({ renderKostnadsrakningPdf }));
+vi.mock("@/lib/client/kostnadsrakning/render-pdf", () => ({ renderAgencyKostnadsrakningPdf }));
 vi.mock("@/lib/client/demo/persist-generated-doc", () => ({ persistGeneratedDoc }));
 
 const registerMutateAsync = vi.fn(async () => {});
@@ -21,6 +21,7 @@ const utils = {
     tree: { invalidate: vi.fn(async () => {}), refetch: vi.fn(async () => {}) },
     list: { invalidate: vi.fn(async () => {}) },
   },
+  documentTemplate: { forEngineKey: { fetch: vi.fn((_input: { key: string }) => Promise.resolve({ content: "<document/>" })) } },
 };
 
 const baseArgs = {
@@ -36,8 +37,8 @@ beforeEach(() => { vi.clearAllMocks(); });
 
 describe("generateKrDoc", () => {
   it("registrerar ett Kostnadsräkning-dokument + persisterar bytes:erna", async () => {
-    await generateKrDoc(baseArgs);
-    expect(renderKostnadsrakningPdf).toHaveBeenCalled();
+    expect(await generateKrDoc(baseArgs)).toBe("generated");
+    expect(renderAgencyKostnadsrakningPdf).toHaveBeenCalled();
     expect(registerMutateAsync).toHaveBeenCalledWith(expect.objectContaining({
       matterId: "m1", kinds: ["KOSTNADSRAKNING"], mimeType: "application/pdf", sizeBytes: 4,
     }));
@@ -63,7 +64,7 @@ describe("generateKrDoc", () => {
         { id: "radg", date: "2026-03-01", description: "Rådgivning", minutes: 60, billable: true, frozenAt: "2026-03-01" },
       ],
     });
-    const arg = renderKostnadsrakningPdf.mock.calls[0]![0] as { result: { timeLines: Array<{ id: string }> } };
+    const arg = renderAgencyKostnadsrakningPdf.mock.calls[0]![0] as { result: { timeLines: Array<{ id: string }> } };
     expect(arg.result.timeLines.map((t: { id: string }) => t.id)).toEqual(["egen"]);
   });
 
@@ -75,5 +76,20 @@ describe("generateKrDoc", () => {
   it("utan körning skickas ingen länk", async () => {
     await generateKrDoc(baseArgs);
     expect(registerMutateAsync.mock.calls[0]![0]).not.toHaveProperty("billingRunId");
+  });
+
+  it("ritas med byråns kostnadsräkningsmall och dateras med yrkandet (#2315)", async () => {
+    const before = Date.now();
+    await generateKrDoc(baseArgs);
+    expect(utils.documentTemplate.forEngineKey.fetch).toHaveBeenCalledWith({ key: "KOSTNADSRAKNING" });
+    const [, date, agency] = renderAgencyKostnadsrakningPdf.mock.calls[0] ?? [];
+    expect(agency).toEqual({ content: "<document/>" });
+    expect(date?.getTime()).toBeGreaterThanOrEqual(before);
+  });
+
+  it("reserven: standardmallen ersatte byråns mall → utfallet säger det (#2315)", async () => {
+    renderAgencyKostnadsrakningPdf.mockResolvedValueOnce({ bytes: new Uint8Array([1]), fallback: true });
+    expect(await generateKrDoc(baseArgs)).toBe("generated-fallback");
+    expect(registerMutateAsync).toHaveBeenCalled();
   });
 });

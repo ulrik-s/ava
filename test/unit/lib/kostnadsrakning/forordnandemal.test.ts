@@ -8,10 +8,10 @@
  * Belopp enligt DVFS 2025:5 (bilagan) och DVFS 2025:4 (tidsspillan).
  */
 import { describe, expect, it } from "vitest-compat";
-import { renderHandlebars } from "@/lib/client/kostnadsrakning/render-handlebars";
+import { renderKostnadsrakningPdf } from "@/lib/client/kostnadsrakning/render-pdf";
 import type { Forhor } from "@/lib/shared/billing/forordnandetaxa";
-import { buildKostnadsrakningContext, type BuildInput } from "@/lib/shared/billing/kostnadsrakning";
-import { KOSTNADSRAKNING_DEFAULT_HTML } from "@/lib/shared/billing/kostnadsrakning-template";
+import { buildKostnadsrakningContext, type BuildInput, type KostnadsrakningResult } from "@/lib/shared/billing/kostnadsrakning";
+import { pdfPageTexts } from "../../../helpers/pdf-text";
 
 const at = (day: string, hm: string): string => `2026-03-${day}T${hm}:00+01:00`;
 
@@ -30,6 +30,11 @@ const TIME_ENTRIES: BuildInput["timeEntries"] = [
   { id: "t5", date: "2026-03-04", description: "Resa till polishuset", minutes: 60, kind: "TIDSSPILLAN" },
   { id: "t6", date: "2026-03-04", description: "Hemresa efter kl. 18", minutes: 30, kind: "TIDSSPILLAN_OVRIG_TID" },
 ];
+
+/** Kostnadsräkningens PDF som text: alla sidor, raderna åtskilda av mellanslag (#2315). */
+async function pdfText(kr: KostnadsrakningResult): Promise<string> {
+  return (await pdfPageTexts(await renderKostnadsrakningPdf({ result: kr }))).flat().join(" ");
+}
 
 const INPUT: BuildInput = {
   matter: { matterNumber: "AA2026-0042", title: "Brottmål — misstanke om stöld", clientName: "Kim Klient" },
@@ -70,36 +75,35 @@ describe("förordnandemål: FU nedlagd efter två förhör", () => {
     expect(kr.totalInclVat).toBe(1_010_000 + 12_500);
   });
 
-  it("kostnadsräkningen visar förhören, summan, taxan, tidsspillan och arbetet", () => {
-    const html = renderHandlebars(KOSTNADSRAKNING_DEFAULT_HTML, kr.templateContext);
-    expect(html).not.toMatch(/\{\{/);
-    expect(html).toContain("förordnandemål (DVFS 2025:5)");
+  it("kostnadsräkningen visar förhören, summan, taxan, tidsspillan och arbetet", async () => {
+    const text = await pdfText(kr);
+    expect(text).toContain("förordnandemål (DVFS 2025:5)");
     // Varje förhör + den sammanlagda tiden (decimaltimmar i arbetsredogörelsen, #1218).
     // Klockslaget är det SVENSKA (#1677): förut stod UTC-tiden 08:00 på servern.
-    expect(html).toContain("Förhör kl. 09:00–09:50");
-    expect(html).toContain("0,83");
-    expect(html).toContain("0,58");
-    expect(html).toContain("1,42 tim");
+    expect(text).toContain("Förhör kl. 09:00–09:50");
+    expect(text).toContain("0,83");
+    expect(text).toContain("0,58");
+    expect(text).toContain("1,42 tim");
     // Taxan
-    expect(html).toContain("Taxa, förhörstid 1 tim 15 min - 1 tim 29 min");
-    expect(html).toMatch(/5\s106,00\skr/);
+    expect(text).toContain("Taxa, förhörstid 1 tim 15 min - 1 tim 29 min");
+    expect(text).toMatch(/5\s106,00\skr/);
     // Tidsspillan med avdrag för den timme som ingår
-    expect(html).toContain("Tidsspillan totalt 3 h, varav 1 h ingår i taxan");
-    expect(html).toMatch(/TIDSSPILLAN UTÖVER TAXAN<\/td><td class="num">2 á 1\s487\skr/);
-    expect(html).toMatch(/2\s974,00\skr/);
+    expect(text).toContain("Tidsspillan totalt 3 h, varav 1 h ingår i taxan");
+    expect(text).toMatch(/TIDSSPILLAN UTÖVER TAXAN 2 á 1\s487\skr/);
+    expect(text).toMatch(/2\s974,00\skr/);
     // Arbetet som utförts (ingår i taxan) + utlägg + totalen
-    expect(html).toContain("Arvode (ingår i taxan)");
-    expect(html).toContain("Genomgång av förundersökningsmaterial");
-    expect(html).toContain("Parkering polishuset");
-    expect(html).toMatch(/10\s225,00\skr/);
+    expect(text).toContain("Arvode (ingår i taxan)");
+    expect(text).toContain("Genomgång av förundersökningsmaterial");
+    expect(text).toContain("Parkering polishuset");
+    expect(text).toMatch(/10\s225,00\skr/);
     // Ingen huvudförhandling i ett förordnandemål
-    expect(html).not.toContain("Huvudförhandling");
-    expect(html).not.toContain("Brottmålstaxa");
+    expect(text).not.toContain("Huvudförhandling");
+    expect(text).not.toContain("Brottmålstaxa");
   });
 });
 
 describe("förordnandemål som inte ryms i taxan", () => {
-  it("förhör på kvällen → löpande räkning, och dokumentet säger varför", () => {
+  it("förhör på kvällen → löpande räkning, och dokumentet säger varför", async () => {
     const kr = buildKostnadsrakningContext({
       ...INPUT,
       forordnande: { forhor: [...FORHOR, { start: at("05", "18:30"), end: at("05", "19:15") }] },
@@ -107,20 +111,18 @@ describe("förordnandemål som inte ryms i taxan", () => {
     // Löpande: arbete 205 min à 1 626 + tidsspillan 150 min à 1 487 + 30 min à 975,
     // varje rad avrundad till hela kronor (#1218): 5 555,50 → 5 556; 3 717,50 → 3 718; 487,50 → 488.
     expect(kr.arvodeExclVat).toBe(555_600 + 371_800 + 48_800);
-    const html = renderHandlebars(KOSTNADSRAKNING_DEFAULT_HTML, kr.templateContext);
-    expect(html).toContain("utanför vardagar 07.00–18.00");
+    const text = await pdfText(kr);
+    expect(text).toContain("utanför vardagar 07.00–18.00");
     // Löpande: arvodet per kategori och á-pris i sammanställningen (#1218).
-    expect(html).toMatch(/ARVODE<\/td><td class="num">3,42 á 1\s626\skr/);
-    expect(html).not.toMatch(/\{\{/);
+    expect(text).toMatch(/ARVODE 3,42 á 1\s626\skr/);
   });
 
-  it("gränsvärdet överskrids av det löpande arbetet → varning att taxan får frångås", () => {
+  it("gränsvärdet överskrids av det löpande arbetet → varning att taxan får frångås", async () => {
     const kr = buildKostnadsrakningContext({
       ...INPUT,
       timeEntries: [...(TIME_ENTRIES ?? []), { id: "t7", date: "2026-03-05", description: "Omfattande analys", minutes: 300, kind: "ARBETE" }],
     });
-    const html = renderHandlebars(KOSTNADSRAKNING_DEFAULT_HTML, kr.templateContext);
-    expect(html).toContain("taxan får frångås (10 §)");
+    expect(await pdfText(kr)).toContain("taxan får frångås (10 §)");
   });
 });
 

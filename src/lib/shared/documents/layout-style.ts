@@ -74,7 +74,10 @@ const DEFAULT_RULE_THICKNESS = 0.5;
 export function buildRule(el: MarkupElement, ctx: BuildCtx): RuleNode {
   const a = attrsOf(ATTRS.rule, el);
   assertEmpty(el);
-  return { kind: "rule", thickness: a.thickness ?? DEFAULT_RULE_THICKNESS, color: ruleColor(ctx, a, el), ...spacingOf(a) };
+  return {
+    kind: "rule", thickness: a.thickness ?? DEFAULT_RULE_THICKNESS, color: ruleColor(ctx, a, el),
+    indent: a.indent ?? 0, width: a.width, ...spacingOf(a),
+  };
 }
 
 /** Flödeselementens utrymmesattribut, med noll som standard. */

@@ -17,7 +17,7 @@ const T2 = { id: "t2", date: "2026-10-01", description: "Möte", minutes: 30, bi
 const E1 = { id: "e1", date: "2026-09-02", description: "Resa", amount: 40_000, billable: true };
 const FROZEN = { id: "e-old", date: "2026-08-02", description: "Fryst", amount: 9_900, billable: true };
 
-const generateKrDoc = vi.fn((_opts: { meta: Record<string, unknown> }): Promise<void> => Promise.resolve());
+const generateKrDoc = vi.fn((_opts: { meta: Record<string, unknown> }): Promise<string> => Promise.resolve("generated"));
 let createKr: (input: unknown) => unknown = () => ({ run: { id: "run-1" } });
 
 const handlers: TrpcHandlers = {
@@ -125,6 +125,16 @@ describe("RattshjalpKrDialog — postlistan (#1889)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Skapa kostnadsräkning" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("standardmallen fick ersätta byråns mall: inskicket står, och reserven loggas (#2315)", async () => {
+    generateKrDoc.mockResolvedValueOnce("generated-fallback");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await renderDialog();
+    fireEvent.click(screen.getByRole("button", { name: "Skapa kostnadsräkning" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("standardmallen användes"));
     warn.mockRestore();
   });
 });

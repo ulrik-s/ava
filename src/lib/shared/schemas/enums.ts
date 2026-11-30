@@ -342,6 +342,7 @@ export type ContactType = z.infer<typeof contactTypeSchema>;
  */
 export const DOCUMENT_ENGINE_KEY_LABELS = {
   FAKTURA: "Faktura",
+  KOSTNADSRAKNING: "Kostnadsräkning",
 } as const satisfies Record<string, string>;
 export const documentEngineKeySchema = enumFromLabels(DOCUMENT_ENGINE_KEY_LABELS);
 export type DocumentEngineKey = z.infer<typeof documentEngineKeySchema>;

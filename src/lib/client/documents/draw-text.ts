@@ -84,8 +84,9 @@ function drawTextLine(ctx: DrawCtx, n: TextNode, text: { content: string; flags:
   return mapped.next;
 }
 
-/** Rita en text från markören och flytta markören förbi den. */
-export function drawText(ctx: DrawCtx, n: TextNode): void {
+/** Rita en text från markören och flytta markören förbi den. `indent` smalnar av ramen från vänster. */
+export function drawText(outer: DrawCtx, n: TextNode): void {
+  const ctx: DrawCtx = { ...outer, frame: { left: outer.frame.left + n.indent, width: outer.frame.width - n.indent } };
   const { cursor, frame } = ctx;
   // Delarna tvättas var för sig (tecken för tecken), så flaggorna följer texten.
   const spans = n.spans.map((s) => ({ text: ctx.text(s.text), underline: s.underline }));

@@ -187,7 +187,7 @@ function useRattshjalpKr(matterId: MatterId, matter: MatterContext, onClose: () 
     // KR-dokumentet är en presentation av det inskickade — misslyckas det
     // ska billing-run:en ändå stå kvar (best-effort), så fånga felet.
     try {
-      await generateKrDoc({
+      const outcome = await generateKrDoc({
         matterId, register, utils,
         meta: {
           matterNumber: matter.matterNumber, matterTitle: matter.title, defenderName: krData.defenderName,
@@ -205,6 +205,8 @@ function useRattshjalpKr(matterId: MatterId, matter: MatterContext, onClose: () 
         timeEntries: entries,
         ownBillingRunId: run.id,
       });
+      // Reserven (#2315): dialogen stängs direkt, så den loggas som i fakturans uppskjutna väg.
+      if (outcome === "generated-fallback") console.warn("[rättshjälp-kr] byråns kostnadsräkningsmall kunde inte ritas — standardmallen användes");
     } catch (e) { console.warn("[rättshjälp-kr] dokument misslyckades:", e); }
     onRecorded(); onClose();
   };

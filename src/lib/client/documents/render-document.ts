@@ -33,7 +33,23 @@ export interface RenderDocumentInput {
   images: Readonly<Record<string, OrgImage | null>>;
   /** Dokumentets datum (fakturan: fakturadagen) — PDF:ens skapad- och ändrad-datum. */
   date: Date;
+  /** Hur texten görs ritbar (`plain` om det utelämnas). */
+  textMode?: TextMode;
 }
+
+/**
+ * Hur texten görs ritbar (#2315). `plain`: typografiska tecken förenklas
+ * (`toWinAnsi`: tankstreck → "-", citattecken → raka), som fakturan alltid
+ * ritats. `typographic`: allt som standardteckensnittens kodning har ritas som
+ * det är (tankstreck, citattecken), som kostnadsräkningen alltid ritats;
+ * `PdfWriter` ersätter det som saknas.
+ */
+export type TextMode = "plain" | "typographic";
+
+const NORMALIZERS: Readonly<Record<TextMode, (raw: string) => string>> = {
+  plain: toWinAnsi,
+  typographic: (raw) => raw,
+};
 
 /** PDF:ens tillverkare i metadatan. */
 const PDF_PRODUCER = "AVA";
@@ -55,16 +71,18 @@ async function embedFonts(pdf: PDFDocument, family: FontFamily, standard: typeof
 }
 
 /** Huvudflödets text: sidnummer hör hemma i sidhuvud/sidfot. */
-function bodyText(raw: string): string {
-  if (raw.includes(PAGE_NUMBER_TOKEN) || raw.includes(PAGE_COUNT_TOKEN)) {
-    throw new LayoutError("{{pageNumber}} och {{pageCount}} får bara stå i <page-header> eller <page-footer>.");
-  }
-  return toWinAnsi(raw);
+function bodyText(normalize: (raw: string) => string): (raw: string) => string {
+  return (raw) => {
+    if (raw.includes(PAGE_NUMBER_TOKEN) || raw.includes(PAGE_COUNT_TOKEN)) {
+      throw new LayoutError("{{pageNumber}} och {{pageCount}} får bara stå i <page-header> eller <page-footer>.");
+    }
+    return normalize(raw);
+  };
 }
 
 /** Sidhuvudets/sidfotens text med sidnumren insatta. */
-function bandText(page: number, pages: number): (raw: string) => string {
-  return (raw) => toWinAnsi(raw.replaceAll(PAGE_NUMBER_TOKEN, String(page)).replaceAll(PAGE_COUNT_TOKEN, String(pages)));
+function bandText(page: number, pages: number, normalize: (raw: string) => string): (raw: string) => string {
+  return (raw) => normalize(raw.replaceAll(PAGE_NUMBER_TOKEN, String(page)).replaceAll(PAGE_COUNT_TOKEN, String(pages)));
 }
 
 function onPage(pages: BandPages, index: number): boolean {
@@ -72,7 +90,7 @@ function onPage(pages: BandPages, index: number): boolean {
   return pages === "rest" ? index > 0 : true;
 }
 
-async function drawBands(ctx: DrawCtx, layout: LayoutDocument): Promise<void> {
+async function drawBands(ctx: DrawCtx, layout: LayoutDocument, normalize: (raw: string) => string): Promise<void> {
   const bands: Array<[PageBand, string]> = [
     ...layout.headers.map((b): [PageBand, string] => [b, "<page-header>"]),
     ...layout.footers.map((b): [PageBand, string] => [b, "<page-footer>"]),
@@ -80,14 +98,14 @@ async function drawBands(ctx: DrawCtx, layout: LayoutDocument): Promise<void> {
   const pages = ctx.writer.pages;
   for (const [index, page] of pages.entries()) {
     for (const [band, where] of bands.filter(([b]) => onPage(b.pages, index))) {
-      const bandCtx: DrawCtx = { ...ctx, cursor: new FixedCursor(band.top, where), text: bandText(index + 1, pages.length) };
+      const bandCtx: DrawCtx = { ...ctx, cursor: new FixedCursor(band.top, where), text: bandText(index + 1, pages.length, normalize) };
       await ctx.writer.withPage(page, () => drawFlow(bandCtx, band.children));
     }
   }
 }
 
 /** Rita ett validerat layoutträd till PDF-bytes. */
-export async function drawLayoutPdf(layout: LayoutDocument, images: RenderDocumentInput["images"], date: Date): Promise<Uint8Array> {
+export async function drawLayoutPdf(layout: LayoutDocument, images: RenderDocumentInput["images"], date: Date, textMode: TextMode = "plain"): Promise<Uint8Array> {
   const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
   // Ingen klocka i metadatan: samma indata ska ge samma fil (#2313).
   const pdf = await PDFDocument.create({ updateMetadata: false });
@@ -100,17 +118,18 @@ export async function drawLayoutPdf(layout: LayoutDocument, images: RenderDocume
   const fonts = await embedFonts(pdf, layout.fontFamily, StandardFonts);
   const writer = new PdfWriter(pdf, fonts, rgb, { width: layout.width, height: layout.height });
   const { margins } = layout;
+  const normalize = NORMALIZERS[textMode];
   const ctx: DrawCtx = {
-    writer, images, text: bodyText,
+    writer, images, text: bodyText(normalize),
     frame: { left: margins.left, width: layout.width - margins.left - margins.right },
     cursor: new PageCursor(writer, margins.top, layout.height - margins.bottom),
   };
   await drawFlow(ctx, layout.body);
-  await drawBands(ctx, layout);
+  await drawBands(ctx, layout, normalize);
   return pdf.save();
 }
 
 /** Rendera en dokumentmall till PDF. Fel i mallen blir `LayoutError` med rad och element. */
 export async function renderDocumentPdf(input: RenderDocumentInput): Promise<Uint8Array> {
-  return drawLayoutPdf(buildLayout(compileDocumentMarkup(input.source, input.context)), input.images, input.date);
+  return drawLayoutPdf(buildLayout(compileDocumentMarkup(input.source, input.context)), input.images, input.date, input.textMode);
 }

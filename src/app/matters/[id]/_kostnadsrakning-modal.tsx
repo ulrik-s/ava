@@ -10,8 +10,9 @@
  *   - **Browser-print** istället för bundlad PDF-generator — fungerar
  *     identiskt på Mac, PC, iPad och Android utan extra deps.
  *   - **Auto-save** av HUF-starttid via debounced matter.update.
- *   - **Mall-driven**: läser `documentTemplate` med category "Kostnadsräkning"
- *     från byrå-data. Faller tillbaka på default-mallen.
+ *   - **Byråns mall** (#2315): PDF:en ritas i dokumentmotorn med byråns
+ *     kostnadsräkningsmall (Dokumentmallar) och annars standardmallen. Går
+ *     byråns mall inte att rita används standardmallen och dialogen säger det.
  *   - **Regelmotor-hook**: `kostnadsrakning.record`-mutation emittar
  *     `kostnadsrakning.generated`-event så byrå-regler kan trigga.
  */
@@ -22,7 +23,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useBillingQueryUtils } from "@/lib/client/billing/use-billing-query-utils";
 import { persistGeneratedDoc } from "@/lib/client/demo/persist-generated-doc";
 import { useHelper } from "@/lib/client/helper/use-helper";
-import { renderKostnadsrakningPdf } from "@/lib/client/kostnadsrakning/render-pdf";
+import { renderAgencyKostnadsrakningPdf } from "@/lib/client/kostnadsrakning/render-pdf";
 import { useTRPC } from "@/lib/client/trpc";
 import type { TaxaLevel } from "@/lib/shared/billing/brottmalstaxa";
 import { buildKostnadsrakningContext, hasHearingEntry, withDocumentFields, type KrDocumentFields } from "@/lib/shared/billing/kostnadsrakning";
@@ -35,7 +36,7 @@ import {
   AvslutChoice, ErsattningSection, ForhorSection, forhorOf, forordnandeInputOf, krRunClaimOf, type KrRunClaim, useErsattning,
 } from "./_ersattning-section";
 import { defaultStart, effectiveHearing, toDatetimeLocalValue } from "./_hearing-time";
-import { HelperStatusNote, ModalFooter, StatusMessages } from "./_kostnadsrakning-modal-footer";
+import { HelperStatusNote, ModalFooter, StatusMessages, type KrDone } from "./_kostnadsrakning-modal-footer";
 import { maybeComposeMail, recordDocument } from "./_kostnadsrakning-record";
 import { KrRecipientFields, useKrRecipient, type KrCourtChoice } from "./_kr-recipient-fields";
 import { UnbilledPosts, type SelectedPostIds } from "./_post-selection";
@@ -108,7 +109,7 @@ function useKostnadsrakningModal(props: Props) {
   const hasFTax = true;
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ filename: string; mailOpened: boolean } | null>(null);
+  const [done, setDone] = useState<KrDone | null>(null);
   const helper = useHelper();
   const recipient = useKrRecipient(props.courtName, props.courtCaseNumber);
 
@@ -168,20 +169,10 @@ function useKostnadsrakningModal(props: Props) {
       const fileName = `Kostnadsräkning ${props.matterNumber} ${primitiveText(ctx.templateContext.today)}.pdf`; // räkningens svenska datum (#980, #1677)
       // uuid — servern lagrar bara uuid-nycklade rader (dataförlusten 2026-09-23).
       const docId = uuidv7();
-      // Riktig PDF direkt (pdf-lib, client-side) — öppnas inline i webbläsaren,
-      // ingen utskrift behövs.
-      const bytes = await renderKostnadsrakningPdf({
-        result: ctx,
-        meta: {
-          matterNumber: props.matterNumber, matterTitle: props.matterTitle,
-          clientName: props.clientName, courtName: recipient.courtName ?? "",
-          defenderName: props.defenderName,
-          ...omitUndefined({
-            organizationName: props.organizationName,
-            organizationOrgNumber: props.organizationOrgNumber,
-          }),
-        },
-      });
+      // Riktig PDF direkt (dokumentmotorn, client-side) med byråns mall (#2315),
+      // daterad med yrkandet — öppnas inline i webbläsaren, ingen utskrift behövs.
+      const agency = await utils.documentTemplate.forEngineKey.fetch({ key: "KOSTNADSRAKNING" });
+      const { bytes, fallback } = await renderAgencyKostnadsrakningPdf({ result: ctx }, yrkandeDate, agency);
       const storagePath = `documents/content/${docId}.pdf`;
       const billingRunId = await props.createRun(runClaim, posts.selection.ids, recipient.court);
       // Innehåll: in-memory blob-cache (öppna nu) + FSA (self-hosted) + demo-slab
@@ -200,8 +191,9 @@ function useKostnadsrakningModal(props: Props) {
         huvudforhandlingFormatted: showHuf ? primitiveText(ctx.templateContext.huvudforhandlingFormatted) : "Ingen förhandling",
         totalInclFormatted: primitiveText(ctx.templateContext.totalInclFormatted),
       });
-      setDone({ filename: fileName, mailOpened });
-      setTimeout(() => props.onClose(), 1500);
+      setDone({ filename: fileName, mailOpened, fallback });
+      // Reserven (#2315) ska läsas: dialogen stängs då inte av sig själv.
+      if (!fallback) setTimeout(() => props.onClose(), 1500);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

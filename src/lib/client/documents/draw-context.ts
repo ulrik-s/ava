@@ -89,9 +89,11 @@ export function drawLine(ctx: DrawCtx, line: string, style: TextStyle, at: { ali
   ctx.writer.text(line, alignedX(at.align, at.left, at.width), at.top, { font: style.font, size: style.size, align: at.align, color: style.color });
 }
 
-/** Rita en linje över ramen. `keep` kontrolleras av anroparen. */
+/** Rita en linje i ramen, från `indent` och `width` lång (annars till högerkanten). `keep` kontrolleras av anroparen. */
 export function drawRule(ctx: DrawCtx, rule: RuleNode): void {
   ctx.cursor.y += rule.spaceBefore;
-  ctx.writer.rule(ctx.frame.left, ctx.frame.left + ctx.frame.width, ctx.cursor.y, rule.thickness, rule.color);
+  const left = ctx.frame.left + rule.indent;
+  const right = rule.width === undefined ? ctx.frame.left + ctx.frame.width : left + rule.width;
+  ctx.writer.rule(left, right, ctx.cursor.y, rule.thickness, rule.color);
   ctx.cursor.y += rule.spaceAfter;
 }

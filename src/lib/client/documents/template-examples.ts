@@ -8,7 +8,9 @@
  */
 
 import { buildFakturaView, type FakturaView } from "@/lib/client/kostnadsrakning/faktura-template";
+import { renderKostnadsrakningPdf } from "@/lib/client/kostnadsrakning/render-pdf";
 import { buildInvoiceSpecification } from "@/lib/shared/billing/invoice-specification";
+import { buildKostnadsrakningContext, type KostnadsrakningResult } from "@/lib/shared/billing/kostnadsrakning";
 import type { DocumentTemplateSource } from "@/lib/shared/documents/template-source";
 import { templateSourceFor } from "@/lib/shared/documents/templates/standard";
 import { orgImageSchema } from "@/lib/shared/org-image";
@@ -49,12 +51,37 @@ export function fakturaExampleView(): FakturaView {
   });
 }
 
-/** Exemplets dokumentdatum: fakturadagen, aldrig klockan. */
+/** Exemplets dokumentdatum: fakturadagen och yrkandet, aldrig klockan. */
 const EXAMPLE_DATE = new Date("2026-06-30T00:00:00Z");
+
+/**
+ * Kostnadsräkningen i exemplet (#2315): brottmålstaxa med huvudförhandling,
+ * arbete, tidsspillan och ett utlägg med antal, och rådgivningsnotisen.
+ */
+export function kostnadsrakningExample(): KostnadsrakningResult {
+  return buildKostnadsrakningContext({
+    matter: { matterNumber: "2026-0001", title: "Exempelärendet", courtCaseNumber: "B 1-26", radgivningPaid: true },
+    defender: { name: "Exempel Advokatsson", title: "Advokat" },
+    organization: {
+      name: "Advokatbyrån Exempel AB", orgNumber: "556000-0000", address: "Exempelgatan 1, 123 45 EXEMPELSTAD",
+      phone: "08-000 000 00", website: "https://www.exempel.se/", bankgiro: "000-0000",
+      logo: EXAMPLE_IMAGE, footerSeal: EXAMPLE_IMAGE,
+    },
+    courtName: "Exempelstads tingsrätt",
+    hufStart: new Date("2026-06-29T09:00:00+02:00"), hufEnd: new Date("2026-06-29T10:30:00+02:00"),
+    yrkandeDate: EXAMPLE_DATE, isTaxeArende: true, taxaLevel: 1, hasFTax: true,
+    timeEntries: [
+      { id: "t1", date: "2026-06-20", description: "Genomgång av förundersökningen", minutes: 150, kind: "ARBETE" },
+      { id: "t2", date: "2026-06-29", description: "Resa till tingsrätten", minutes: 120, kind: "TIDSSPILLAN" },
+    ],
+    expenses: [{ id: "e1", date: "2026-06-29", description: "Milersättning", amount: 15_200, vatRate: 2500, vatIncluded: false, quantity: 16, unitPriceOre: 950 }],
+  });
+}
 
 /** Hur varje motordokument ritas ur sitt exempel. */
 const EXAMPLE_RENDERERS: Readonly<Record<DocumentEngineKey, (source: DocumentTemplateSource) => Promise<Uint8Array>>> = {
   FAKTURA: (source) => renderFakturaPdf(fakturaExampleView(), source, EXAMPLE_DATE),
+  KOSTNADSRAKNING: (source) => renderKostnadsrakningPdf({ result: kostnadsrakningExample() }, source, EXAMPLE_DATE),
 };
 
 /**

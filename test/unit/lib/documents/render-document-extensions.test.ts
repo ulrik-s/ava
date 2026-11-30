@@ -90,3 +90,28 @@ describe("font=\"sans\"", () => {
     expect(texts.map((t) => [t.text, t.font, t.size])).toEqual([["Sidfot", "Helvetica", 8], ["Brödtext", "Times-Roman", 10]]);
   });
 });
+
+describe("indent och width — indrag och korta linjer (#2315)", () => {
+  it("text med indent börjar indraget i ramen och radbryts inom det som är kvar", async () => {
+    const { texts, lines } = await layout(await render(`<text indent="5" font="bold"><u>Arvode</u></text>`));
+    expect(texts[0]?.x).toBeCloseTo(55, 3);
+    expect(lines[0]?.x1).toBeCloseTo(55, 3);
+    const words = Array.from({ length: 30 }, () => "ord").join(" ");
+    const wrapped = (await layout(await render(`<text indent="400">${words}</text>`))).texts;
+    expect(wrapped.length).toBeGreaterThan(5);
+    expect(wrapped.every((t) => t.x === 450)).toBe(true);
+    const centered = (await layout(await render(`<text indent="100" align="center">x</text>`))).texts[0];
+    expect((centered?.x ?? 0) + await helveticaWidth("x", 10) / 2).toBeCloseTo(350, 3);
+  });
+
+  it("rule med indent och width ritas bara över sin del av ramen; utan width till högerkanten", async () => {
+    const { lines } = await layout(await render(`<rule indent="400" width="30"/><rule indent="20"/><rule/>`));
+    expect(lines.map((l) => [l.x1, l.x2])).toEqual([[450, 480], [70, 550], [50, 550]]);
+  });
+
+  it("negativa eller felaktiga värden är ett LayoutError", async () => {
+    await expect(render(`<rule indent="-1"/>`)).rejects.toThrow(/"indent"/);
+    await expect(render(`<text indent="x">a</text>`)).rejects.toThrow(/"indent"/);
+    await expect(render(`<rule width="-3"/>`)).rejects.toThrow(/"width"/);
+  });
+});

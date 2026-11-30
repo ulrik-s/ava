@@ -47,7 +47,7 @@ function buildText(el: MarkupElement, ctx: BuildCtx): TextNode {
   const a = attrsOf(ATTRS.text, el);
   const spans = textSpans(el);
   return {
-    kind: "text", content: spans.map((s) => s.text).join(""), spans,
+    kind: "text", content: spans.map((s) => s.text).join(""), spans, indent: a.indent ?? 0,
     style: finalStyle(inheritStyle(ctx, a, el)), align: a.align ?? "left", ...spacingOf(a),
   };
 }

@@ -6,7 +6,7 @@
 
 import { describe, it, expect } from "vitest-compat";
 import { compileDocumentMarkup, DOCUMENT_HELPERS } from "@/lib/client/documents/compile-template";
-import { fakturaExampleView } from "@/lib/client/documents/template-examples";
+import { fakturaExampleView, kostnadsrakningExample } from "@/lib/client/documents/template-examples";
 import { renderHandlebars, TEMPLATE_HELPERS } from "@/lib/client/kostnadsrakning/render-handlebars";
 import { buildTemplateContext } from "@/lib/client/templates/build-template-context";
 import {
@@ -122,6 +122,30 @@ describe("motormallarnas variabler mot exemplet (#2314)", () => {
 
   it("en rad per del i standardmallen, med beskrivning, och varje del ritas ur exemplet", () => {
     const parts = varsOf(DOCUMENT_PARTS_GROUP);
+    expect(parts.map((v) => v.key)).toEqual(Object.keys(partials).map((name) => `{{> ${name}}}`));
+    for (const name of Object.keys(partials)) expect(DOCUMENT_PART_DESCRIPTIONS[name]).toBeTruthy();
+    for (const part of parts) expect(renderEngine(part.key)).not.toBe("");
+  });
+});
+
+describe("kostnadsräkningens variabler mot exemplet (#2315)", () => {
+  const example = kostnadsrakningExample().document;
+  const partials = STANDARD_TEMPLATES.KOSTNADSRAKNING.source.partials;
+  const fieldKeys = ENGINE_FIELD_GROUPS.KOSTNADSRAKNING.flatMap((g) => g.vars.map((v) => v.key));
+  const lists = listKeysOf(fieldKeys);
+  const groups = engineTemplateVariables("KOSTNADSRAKNING");
+  const renderEngine = (template: string): string => compileDocumentMarkup({ template, partials }, example).trim();
+
+  it.each(fieldKeys)("%s fylls i av kostnadsräkningens exempel", (key) => {
+    expect(renderEngine(templateFor(key, lists))).not.toBe("");
+  });
+
+  it("grupperna: kostnadsräkningens fält, hjälpfunktionerna och delarna", () => {
+    expect(groups.map((g) => g.group)).toEqual(["Kostnadsräkningen", "Mottagare och byrå", "Sammanställning", "Arbetsredogörelse", TEMPLATE_HELPER_GROUP, DOCUMENT_PARTS_GROUP]);
+  });
+
+  it("en rad per del, med beskrivning, och varje del ritas ur exemplet", () => {
+    const parts = groups.find((g) => g.group === DOCUMENT_PARTS_GROUP)?.vars ?? [];
     expect(parts.map((v) => v.key)).toEqual(Object.keys(partials).map((name) => `{{> ${name}}}`));
     for (const name of Object.keys(partials)) expect(DOCUMENT_PART_DESCRIPTIONS[name]).toBeTruthy();
     for (const part of parts) expect(renderEngine(part.key)).not.toBe("");
