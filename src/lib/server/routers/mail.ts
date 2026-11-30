@@ -13,6 +13,7 @@
  */
 
 import { z } from "zod";
+import { base64ToBytes } from "@/lib/shared/content-address";
 import { kindsFields } from "@/lib/shared/document-kinds";
 import { mailDocumentId } from "@/lib/shared/mail-document-id";
 import { asId, documentFolderIdSchema, type MatterId, matterIdSchema, type OrganizationId } from "@/lib/shared/schemas/ids";
@@ -28,14 +29,6 @@ import { router, orgProcedure, TRPCError } from "../trpc";
  * går via `repos` (ADR 0020); `emit` använder fortfarande events-sömmen (dataStore).
  */
 type MailCtx = EmitCtx & { repos: Repositories; orgId: OrganizationId };
-
-/** Avkoda base64 → bytes (browser+Node-säkert; routern bundlas för bägge). */
-function base64ToBytes(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes;
-}
 
 /** Härled ett säkert `.eml`-filnamn ur mejlets ämne. */
 function emlFileName(subject: string): string {
