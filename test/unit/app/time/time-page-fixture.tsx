@@ -21,19 +21,21 @@ export interface TimeData {
 }
 
 /** Ändringarna som kan hållas eller fela. */
-type MutationPath = "timeEntry.create" | "timeEntry.update" | "timeEntry.moveToMatter" | "timeEntry.delete";
+type MutationPath = "timeEntry.create" | "timeEntry.update" | "timeEntry.moveToMatter" | "timeEntry.delete" | "expense.create";
 
 /** Tillståndet svaren läses ur; återställs av `resetTimePage`. */
 export const page: {
   timeData: TimeData;
   matters: Array<Record<string, unknown>>;
   /** Den inloggade (`user.current`); `undefined` = har inte svarat än. */
-  currentUser: { id: string; role: string } | undefined;
+  currentUser: { id: string; role: string; mileageRate?: number } | undefined;
+  /** Byråns reseplatser (#2295); tomt = inget resförslag. */
+  travelPlaces: Array<Record<string, unknown>>;
   /** Spärrar: ändringen svarar först när spärren släpps. */
   gates: Partial<Record<MutationPath, Promise<void>>>;
   /** Serverfel per ändring. */
   errors: Partial<Record<MutationPath, string>>;
-} = { timeData: emptyTime(), matters: [], currentUser: undefined, gates: {}, errors: {} };
+} = { timeData: emptyTime(), matters: [], currentUser: undefined, travelPlaces: [], gates: {}, errors: {} };
 
 function emptyTime(): TimeData {
   return { entries: [], total: 0, pages: 0, totalMinutes: 0 };
@@ -44,6 +46,7 @@ export function resetTimePage(): void {
   page.timeData = emptyTime();
   page.matters = [];
   page.currentUser = { id: "u1", role: "LAWYER" };
+  page.travelPlaces = [];
   page.gates = {};
   page.errors = {};
 }
@@ -63,11 +66,12 @@ const HANDLERS: TrpcHandlers = {
   "timeEntry.list": () => page.timeData,
   "matter.list": () => ({ matters: page.matters }),
   // Byråns standardåtgärder (#956) läses av ändra-formuläret. Tom → ingen väljare.
-  "organization.getSettings": () => ({ standardAtgarder: [] }),
+  "organization.getSettings": () => ({ standardAtgarder: [], travelPlaces: page.travelPlaces }),
   "timeEntry.create": mutation("timeEntry.create", { id: "t-ny" }),
   "timeEntry.update": mutation("timeEntry.update", { id: "t1" }),
   "timeEntry.moveToMatter": mutation("timeEntry.moveToMatter", { moved: 1 }),
   "timeEntry.delete": mutation("timeEntry.delete", { id: "t1" }),
+  "expense.create": mutation("expense.create", { id: "e-ny" }),
 };
 
 /** Renderar sidan och väntar (när den inloggade är känd) tills första hämtningen är klar. */

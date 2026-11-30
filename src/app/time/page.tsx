@@ -1,10 +1,13 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { ListPage } from "@/components/layout/list-page";
 import { MatterCombobox, type MatterOption } from "@/components/matter/matter-combobox";
 import { MoveTimeEntriesButton, useTimeEntrySelection } from "@/components/time/move-time-entries";
+import { TravelSuggestion } from "@/components/time/travel-suggestion";
+import { useCreateTimeEntry } from "@/components/time/use-create-time-entry";
+import { useTravelSuggestion, type TravelSuggestionApi } from "@/components/time/use-travel-suggestion";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { DayStepper } from "@/components/ui/day-stepper";
 import { HoursInput, hasInvalidHours } from "@/components/ui/hours-input";
@@ -102,17 +105,26 @@ interface TimeForm {
   billable: boolean;
 }
 
+/** Ett tomt formulär: inget ärende, i dag, en halvtimme. */
+function emptyTimeForm(): TimeForm {
+  return { matterId: asId<"MatterId">(""), date: stockholmDay(new Date()), minutes: 30, description: "", billable: true };
+}
+
 interface TimeEntryFormProps {
   form: TimeForm;
   setForm: (f: TimeForm) => void;
   mattersData: { matters: MatterOption[] } | undefined;
   isPending: boolean;
+  /** Resförslaget när beskrivningen nämner en av byråns platser (#2295). */
+  travel: TravelSuggestionApi;
+  /** Varför sparandet misslyckades — aldrig tyst (#1170). */
+  error: { message: string } | null;
   onSubmit: () => void;
 }
 
 /** Registrerings-formuläret (utbrutet ur TimePage, #6-ratchet). Äger sina
  *  fält-id:n; tar emot form-state + submit som props (presentational). */
-function TimeEntryForm({ form, setForm, mattersData, isPending, onSubmit }: TimeEntryFormProps) {
+function TimeEntryForm({ form, setForm, mattersData, isPending, travel, error, onSubmit }: TimeEntryFormProps) {
   const dateFieldId = useId();
   const minutesFieldId = useId();
   const descriptionFieldId = useId();
@@ -155,6 +167,7 @@ function TimeEntryForm({ form, setForm, mattersData, isPending, onSubmit }: Time
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
         </div>
       </div>
+      <TravelSuggestion api={travel} />
       <div className="mt-4 flex items-center gap-4">
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={form.billable}
@@ -166,6 +179,7 @@ function TimeEntryForm({ form, setForm, mattersData, isPending, onSubmit }: Time
           {isPending ? "Sparar..." : "Spara"}
         </button>
       </div>
+      {error && <p role="alert" className="mt-3 text-sm text-red-700">Kunde inte spara: {error.message}</p>}
     </form>
   );
 }
@@ -181,25 +195,19 @@ export default function TimePage() {
   const refresh = useRefreshTimeList();
 
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState<TimeForm>({
-    matterId: asId<"MatterId">(""),
-    date: stockholmDay(new Date()),
-    minutes: 30,
-    description: "",
-    billable: true,
-  });
+  const [form, setForm] = useState<TimeForm>(emptyTimeForm);
 
   const editing = useTimeEntryEditing();
   const marking = useTimeEntrySelection<TimeRow>();
   const columns = [...timeColumns, timeActionsColumn<TimeRow>(editing)];
 
-  const createTimeEntry = useMutation(t.timeEntry.create.mutationOptions({
-    onSuccess: () => {
-      refresh();
-      setShowForm(false);
-      setForm({ matterId: asId<"MatterId">(""), date: stockholmDay(new Date()), minutes: 30, description: "", billable: true });
-    },
-  }));
+  // Ny arbetspost med resförslagets rader (#2295). Formuläret döljs och
+  // nollställs först när allt har sparats.
+  const travel = useTravelSuggestion(form.description);
+  const creator = useCreateTimeEntry({
+    refresh,
+    done: () => { setShowForm(false); setForm(emptyTimeForm()); travel.reset(); },
+  });
 
   return (
     <ListPage
@@ -226,8 +234,10 @@ export default function TimePage() {
           form={form}
           setForm={setForm}
           mattersData={matters.data}
-          isPending={createTimeEntry.isPending}
-          onSubmit={() => createTimeEntry.mutate(form)}
+          isPending={creator.isPending}
+          travel={travel}
+          error={creator.error}
+          onSubmit={() => creator.save({ entry: form, travel: travel.calls(form.date) })}
         />
       )}
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { MatterCombobox, type MatterOption } from "@/components/matter/matter-combobox";
 import { HoursInput, hasInvalidHours } from "@/components/ui/hours-input";
 import { useTRPC } from "@/lib/client/trpc";
@@ -41,7 +42,7 @@ function hasStartTime(kind: TimeEntryKind): boolean {
 }
 
 /** Kategorierna i dropdown-ordning — härledd ur labels-kartan (single source). */
-const KIND_OPTIONS = Object.entries(TIME_ENTRY_KIND_LABELS) as Array<[TimeEntryKind, string]>;
+export const KIND_OPTIONS = Object.entries(TIME_ENTRY_KIND_LABELS) as Array<[TimeEntryKind, string]>;
 
 /**
  * Föreskriftens tillämpningsregler, visade VID kategorivalet (#969).
@@ -142,12 +143,14 @@ interface FormProps {
   isTaxeArende?: boolean | undefined;
   isCoverage?: boolean | undefined;
   atgarder: StandardAtgard[];
+  /** Extra innehåll under fälten och före **Debiterbar**, t.ex. resförslaget (#2295). */
+  afterFields?: ReactNode;
   onSubmit: () => void;
   onCancel: () => void;
 }
 
 /** Tidpost-formuläret — delat av ärendets tidsektion och /time. */
-export function TimeForm({ form, matter, setForm, submitLabel, isPending, isTaxeArende, isCoverage, atgarder, onSubmit, onCancel }: FormProps) {
+export function TimeForm({ form, matter, setForm, submitLabel, isPending, isTaxeArende, isCoverage, atgarder, afterFields, onSubmit, onCancel }: FormProps) {
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (!hasInvalidHours(e.currentTarget)) onSubmit(); }}>
       <MatterField matter={matter} />
@@ -211,6 +214,7 @@ export function TimeForm({ form, matter, setForm, submitLabel, isPending, isTaxe
           <KindHelp kind={form.kind} isCoverage={isCoverage === true} />
         </div>
       </div>
+      {afterFields}
       <div className="mt-3 flex items-center gap-4">
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={form.billable}

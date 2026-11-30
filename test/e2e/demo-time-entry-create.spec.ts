@@ -347,3 +347,41 @@ test("pilarna vid Datum * registrerar tid på igår, och formuläret börjar åt
   await page.getByRole("button", { name: /\+ Registrera tid/ }).click();
   await expect(date).toHaveValue(today);
 });
+
+/*
+ * #2295: en plats i Inställningar → Resor, och en ny arbetspost som nämner
+ * platsen ger ett resförslag. Spara sparar arbetsposten, tidsspillan,
+ * milersättningen och parkeringen; Tid och Utlägg visar raderna. Platsen är påhittad.
+ */
+test("resförslaget: en ny arbetspost som nämner en plats sparar tidsspillan, milersättning och parkering", async ({ page, baseURL }) => {
+  const base = (baseURL ?? DEMO_BASE_URL).replace(/\/+$/, "");
+  await seedDemoLogin(page, base);
+  const place = `Påhittort${Date.now()}`;
+  await page.goto(`${base}/settings/`);
+  await showPanel(page, "Resor");
+  await page.getByLabel("Namn", { exact: true }).fill(place);
+  await page.getByLabel("Mil t/r").fill("3");
+  await page.getByRole("button", { name: "Lägg till" }).click();
+  await expect(page.getByRole("row").filter({ hasText: place })).toBeVisible({ timeout: 25_000 });
+
+  const matterId = matterIdWith(await fetchDemoSeed(page, base), "timeEntries");
+  await page.goto(`${base}/matters/${matterId}/`, { waitUntil: "load" });
+  const tid = page.getByRole("region", { name: "Tid" }).last();
+  await expect(tid).toBeVisible({ timeout: 25_000 });
+  await tid.getByRole("button", { name: /Registrera tid/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Registrera tid" });
+  await dialog.getByLabel("Beskrivning *").fill(`E2E: förhandling i ${place} (#2295)`);
+  const travel = dialog.getByRole("region", { name: "Resförslag" });
+  await expect(travel.getByText(`Resa – ${place}`)).toBeVisible();
+  await travel.getByLabel("Kr/mil").fill("25");
+  await travel.getByLabel("Belopp (SEK, exkl. moms)").fill("45");
+  await dialog.locator("button[type=submit]").click();
+  await expect(dialog).toHaveCount(0);
+
+  await expect(tid.getByText(`E2E: förhandling i ${place} (#2295)`)).toBeVisible();
+  await expect(tid.getByText(`Spilltid i samband med resa från kontoret – ${place} t/r`)).toBeVisible();
+  await showPanel(page, "Utlägg");
+  const utlagg = page.getByRole("region", { name: "Utlägg" }).last();
+  await expect(utlagg.getByText(new RegExp(`Milersättning Kontoret – ${place}`))).toBeVisible({ timeout: 25_000 });
+  await expect(utlagg.getByText("Parkeringsavgift").first()).toBeVisible();
+});

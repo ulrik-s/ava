@@ -7,7 +7,10 @@ import { MoveTimeEntriesButton, useTimeEntrySelection } from "@/components/time/
 import {
   TimeForm, applyStandardAtgard, emptyForm, timeEntryInput, toEditForm, useStandardAtgarder, type EditForm,
 } from "@/components/time/time-entry-form";
+import { TravelSuggestion } from "@/components/time/travel-suggestion";
+import { useCreateTimeEntry } from "@/components/time/use-create-time-entry";
 import { useSaveTimeEntry } from "@/components/time/use-save-time-entry";
+import { useTravelSuggestion } from "@/components/time/use-travel-suggestion";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/modal";
 import { SECTION_FILL_CLASS, sectionHeaderClass } from "@/components/ui/section-tone";
@@ -95,13 +98,12 @@ export function TimeSection({ matterId, isTaxeArende, paymentMethod, matterStatu
   }
   const refreshTime = (): void => refreshMatters([matterId]);
 
-  const createTimeEntry = useMutation(t.timeEntry.create.mutationOptions({
-    onSuccess: () => {
-      refreshTime();
-      setShowCreate(false);
-      setCreateForm(emptyForm());
-    },
-  }));
+  // Ny arbetspost med resförslagets rader (#2295): Tid och Utlägg läses om.
+  const travel = useTravelSuggestion(createForm.description);
+  const creator = useCreateTimeEntry({
+    refresh: () => { refreshTime(); void queryClient.invalidateQueries(t.expense.list.queryFilter({ matterId })); },
+    done: () => { setShowCreate(false); setCreateForm(emptyForm()); travel.reset(); },
+  });
 
   const saver = useSaveTimeEntry({
     refresh: refreshMatters,
@@ -219,14 +221,16 @@ export function TimeSection({ matterId, isTaxeArende, paymentMethod, matterStatu
         <TimeForm
           form={createForm}
           setForm={setCreateForm}
-          submitLabel={createTimeEntry.isPending ? "Sparar..." : "Spara"}
-          isPending={createTimeEntry.isPending}
+          submitLabel={creator.isPending ? "Sparar..." : "Spara"}
+          isPending={creator.isPending}
           isTaxeArende={isTaxeArende}
           isCoverage={isCoverage}
           atgarder={atgarder}
-          onSubmit={() => createTimeEntry.mutate({ ...timeEntryInput(createForm), matterId })}
+          afterFields={<TravelSuggestion api={travel} />}
+          onSubmit={() => creator.save({ entry: { ...timeEntryInput(createForm), matterId }, travel: travel.calls(createForm.date) })}
           onCancel={() => setShowCreate(false)}
         />
+        <SaveError error={creator.error} />
       </Modal>
 
       <Modal open={editingId !== null && editForm !== null} title="Ändra tidregistrering" onClose={() => { setEditingId(null); setEditForm(null); }}>
