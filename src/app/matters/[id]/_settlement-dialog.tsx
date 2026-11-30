@@ -19,7 +19,7 @@ import { Modal } from "@/components/ui/modal";
 import { useBillingQueryUtils } from "@/lib/client/billing/use-billing-query-utils";
 import { fakturaOrgMeta } from "@/lib/client/kostnadsrakning/faktura-org-meta";
 import type { FakturaDocMeta } from "@/lib/client/kostnadsrakning/faktura-template";
-import { generateFakturaFromTemplate, type DocUtils, type RegisterMut } from "@/lib/client/kostnadsrakning/generate-faktura-doc";
+import { generateFakturaFromTemplate, type FakturaDocUtils, type RegisterMut } from "@/lib/client/kostnadsrakning/generate-faktura-doc";
 import { useTRPC } from "@/lib/client/trpc";
 import { useVatDisplay } from "@/lib/client/vat/vat-display-context";
 import type { AppRouter } from "@/lib/server/routers/_app";
@@ -121,7 +121,7 @@ function viewToFakturaArgs(view: SettlementView | null | undefined): FakturaView
 
 async function generateSettlementDocs(res: SettleResult, opts: {
   matterId: MatterId; matter: MatterDetail | undefined; org: OrgSettings | undefined;
-  payerLabel: string; register: RegisterMut; utils: DocUtils;
+  payerLabel: string; register: RegisterMut; utils: FakturaDocUtils;
 }): Promise<void> {
   const { matterId, matter, org, payerLabel, register, utils } = opts;
   const meta = settlementMeta(matter, org);

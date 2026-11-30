@@ -15,10 +15,13 @@ const recordMutate = vi.fn((_input: unknown) => ({}));
 const queueMutate = vi.fn((_input: unknown) => ({}));
 const composeMail = vi.fn(async () => true);
 const downloadBytes = vi.fn();
-const renderFakturaPdf = vi.fn(async (_view: unknown) => new Uint8Array([1, 2, 3]));
+/** Fakturans renderare: byråns mall eller standardmallen, och om reserven användes (#2313). */
+const renderFakturaPdf = vi.fn((_view: unknown, _date?: Date, _agency?: unknown) => Promise.resolve({ bytes: new Uint8Array([1, 2, 3]), fallback: false }));
+const templateFetch = vi.fn((): Promise<{ content: string } | null> => Promise.resolve(null));
 const specFetch = vi.fn(async () => null);
 const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const orgFetch = vi.fn(async (): Promise<unknown> => ({ name: "Byrå AB", orgNumber: "556677-8899", logo: LOGO }));
+const templateInputs: unknown[] = [];
 let helperVersion: string | undefined | null = "helper-v1.0.0";
 
 /** Renderar under den nya tRPC-bindningen; utskicken lyckas direkt. */
@@ -28,6 +31,8 @@ function render(ui: ReactElement): RenderResult {
     "billingRun.invoiceSpecification": () => specFetch(),
     // … och byråns namn/org.nr/logga till sidhuvudet (#1439).
     "organization.getSettings": () => orgFetch(),
+    // … och byråns fakturamall (#2313).
+    "documentTemplate.forEngineKey": (input) => { templateInputs.push(input); return templateFetch(); },
     "invoiceDispatch.recordManual": (input) => recordMutate(input),
     "invoiceDispatch.queue": (input) => queueMutate(input),
   });
@@ -38,7 +43,10 @@ vi.mock("@/lib/client/helper/use-helper", () => ({
   composeMailViaHelper: (...a: unknown[]) => composeMail(...a),
 }));
 vi.mock("@/lib/client/download-text", () => ({ downloadBytes: (...a: unknown[]) => downloadBytes(...a) }));
-vi.mock("@/lib/client/documents/faktura-pdf", () => ({ renderFakturaPdf: (view: unknown) => renderFakturaPdf(view) }));
+vi.mock("@/lib/client/documents/faktura-pdf", () => ({
+  fakturaPdfDate: (d: string) => new Date(d),
+  renderAgencyFakturaPdf: (view: unknown, date: Date, agency: unknown) => renderFakturaPdf(view, date, agency),
+}));
 
 const baseProps = {
   invoiceId: asId<"InvoiceId">("inv-1"),
@@ -55,6 +63,7 @@ const baseProps = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  templateInputs.length = 0;
   helperVersion = "helper-v1.0.0";
 });
 
@@ -164,5 +173,34 @@ describe("SendInvoiceModal", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Markera som skickad/i }));
     await waitFor(() => expect(recordMutate).toHaveBeenCalled());
     expect(recordMutate.mock.calls[0]?.[0]).toMatchObject({ channel: "email", recipient: "k@x.se" });
+  });
+
+  it("bilagan ritas med byråns fakturamall och fakturadagen (#2313)", async () => {
+    templateFetch.mockResolvedValueOnce({ content: "<document>byråns</document>" });
+    render(<SendInvoiceModal {...baseProps} />);
+    fireEvent.click(screen.getByRole("button", { name: /Ladda ner PDF/i }));
+    await waitFor(() => expect(downloadBytes).toHaveBeenCalled());
+    expect(templateInputs).toEqual([{ key: "FAKTURA" }]);
+    expect(renderFakturaPdf.mock.calls[0]?.[1]).toEqual(new Date("2026-06-13"));
+    expect(renderFakturaPdf.mock.calls[0]?.[2]).toEqual({ content: "<document>byråns</document>" });
+    expect(await screen.findByText("PDF:en laddades ner.")).toBeInTheDocument();
+  });
+
+  it("byråns mall gick inte att rita → standardmallens PDF bifogas och beskedet säger det (#2313)", async () => {
+    renderFakturaPdf.mockResolvedValueOnce({ bytes: new Uint8Array([4]), fallback: true });
+    render(<SendInvoiceModal {...baseProps} />);
+    fireEvent.click(screen.getByRole("button", { name: /Öppna i mailklient/i }));
+    await waitFor(() => expect(composeMail).toHaveBeenCalled());
+    expect(await screen.findByText(/^Byråns fakturamall kunde inte användas, så fakturan ritades med standardmallen\. Mailklienten öppnades/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Markera som skickad/i })).toBeInTheDocument();
+  });
+
+  it("reserven syns också när PDF:en laddas ner utan helper (#2313)", async () => {
+    helperVersion = null;
+    renderFakturaPdf.mockResolvedValueOnce({ bytes: new Uint8Array([4]), fallback: true });
+    render(<SendInvoiceModal {...baseProps} />);
+    fireEvent.click(screen.getByRole("button", { name: /Öppna i mailklient/i }));
+    expect(await screen.findByText(/standardmallen\. Ingen helper hittades/)).toBeInTheDocument();
+    expect(downloadBytes.mock.calls[0]?.[1]).toEqual(new Uint8Array([4]));
   });
 });

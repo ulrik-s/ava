@@ -9,13 +9,14 @@ import { afterEach, describe, expect, it, vi } from "vitest-compat";
 import { InMemoryDeferredFakturaStore, setDeferredFakturaStoreForTests } from "@/lib/client/billing/deferred-faktura-docs";
 import { finalInvoiceNumber } from "@/lib/client/billing/invoice-number-finality";
 import { startServerInvoiceNumbering } from "@/lib/client/billing/server-invoice-numbering";
-import type { DocUtils, RegisterMut } from "@/lib/client/kostnadsrakning/generate-faktura-doc";
+import type { FakturaDocUtils, RegisterMut } from "@/lib/client/kostnadsrakning/generate-faktura-doc";
 import { notifyServerSynced } from "@/lib/client/sync/server-sync-flush";
 import { asId } from "@/lib/shared/schemas/ids";
 
 vi.mock("@/lib/client/demo/persist-generated-doc", () => ({ persistGeneratedDoc: vi.fn(async () => {}) }));
 
-const utils: DocUtils = {
+const utils: FakturaDocUtils = {
+  documentTemplate: { forEngineKey: { fetch: () => Promise.resolve(null) } },
   document: { tree: { invalidate: async () => undefined, refetch: async () => undefined }, list: { invalidate: async () => undefined } },
 };
 const INV = "0190a1b2-0000-7000-8000-00000000f010";

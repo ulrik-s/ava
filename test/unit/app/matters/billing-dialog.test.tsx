@@ -43,6 +43,8 @@ async function renderDialog(ui: ReactElement): Promise<void> {
     "billingRun.createFinal": () => mutationAnswer(),
     "billingRun.invoiceSpecification": () => SPEC,
     "document.register": () => ({}),
+    // Byrån har ingen egen fakturamall: standardmallen (#2313).
+    "documentTemplate.forEngineKey": () => null,
   });
   current = fake;
   const queryClient = testQueryClient();

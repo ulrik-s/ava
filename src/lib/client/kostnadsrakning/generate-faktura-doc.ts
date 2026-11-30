@@ -15,7 +15,9 @@
 
 import type { inferRouterInputs } from "@trpc/server";
 import { finalInvoiceNumber } from "@/lib/client/billing/invoice-number-finality";
+import type { AgencyTemplate } from "@/lib/client/documents/faktura-pdf";
 import type { AppRouter } from "@/lib/server/routers/_app";
+import type { DocumentEngineKey } from "@/lib/shared/schemas/enums";
 import { asId, type MatterId } from "@/lib/shared/schemas/ids";
 import { stockholmDay } from "@/lib/shared/stockholm-time";
 import { uuidv7 } from "@/lib/shared/uuid";
@@ -34,13 +36,25 @@ export type DocUtils = {
   };
 };
 
+/**
+ * Läsningen av byråns fakturamall (#2313): `documentTemplate.forEngineKey`,
+ * byggd i `billingQueryUtils` utan cache, så en mall som admin just sparat
+ * används vid nästa generering.
+ */
+export type AgencyTemplateUtils = {
+  documentTemplate: { forEngineKey: { fetch: (input: { key: DocumentEngineKey }) => Promise<AgencyTemplate> } };
+};
+
+/** Det fakturadokumentet behöver: dokumentlistorna och byråns mall. */
+export type FakturaDocUtils = DocUtils & AgencyTemplateUtils;
+
 export interface GenerateFakturaFromTemplateArgs {
   invoice: FakturaDocInvoice;
   matterId: MatterId;
   recipient: string;
   meta: FakturaDocMeta;
   register: RegisterMut;
-  utils: DocUtils;
+  utils: FakturaDocUtils;
   /** Fakturaspecifikationen (#856) — tider/utlägg/avdragna aconton. Utelämnas
    *  för rena aconto-fakturor → sammanställningen faller tillbaka på `notes`. */
   spec?: InvoiceSpecification | null | undefined;
@@ -55,8 +69,11 @@ export interface GenerateFakturaFromTemplateArgs {
 /** Fakturadokumentets format (#1439) — alltid PDF. */
 const FAKTURA_MIME = "application/pdf";
 
-/** Utfallet: skapat, uppskjutet (numret inte fastställt) eller överhoppat (väntar redan). */
-export type FakturaDocOutcome = "generated" | "deferred" | "pending";
+/**
+ * Utfallet: skapat, skapat med standardmallen för att byråns mall inte gick att
+ * rita (#2313), uppskjutet (numret inte fastställt) eller överhoppat (väntar redan).
+ */
+export type FakturaDocOutcome = "generated" | "generated-fallback" | "deferred" | "pending";
 
 /**
  * Generera ett faktura-DOKUMENT (#852/#937): bygger fakturans vy-modell och
@@ -80,9 +97,11 @@ export async function generateFakturaFromTemplate(args: GenerateFakturaFromTempl
     ? { ...args.invoice, invoiceNumber: number.invoiceNumber, ocrReference: number.ocrReference }
     : args.invoice;
   const { buildFakturaView } = await import("./faktura-template");
-  const { renderFakturaPdf } = await import("@/lib/client/documents/faktura-pdf");
+  const { fakturaPdfDate, renderAgencyFakturaPdf } = await import("@/lib/client/documents/faktura-pdf");
   const { persistGeneratedDoc } = await import("@/lib/client/demo/persist-generated-doc");
-  const bytes = await renderFakturaPdf(buildFakturaView({ invoice, recipient, meta, spec, breakdown }));
+  const agency = await utils.documentTemplate.forEngineKey.fetch({ key: "FAKTURA" });
+  const view = buildFakturaView({ invoice, recipient, meta, spec, breakdown });
+  const { bytes, fallback } = await renderAgencyFakturaPdf(view, fakturaPdfDate(invoice.invoiceDate), agency);
   // uuid — servern lagrar bara uuid-nycklade rader (#1124; fakturan missades där).
   const docId = uuidv7();
   const fileName = `Faktura ${invoice.invoiceNumber ?? meta.matterNumber} ${stockholmDay(new Date())}.pdf`;
@@ -97,5 +116,5 @@ export async function generateFakturaFromTemplate(args: GenerateFakturaFromTempl
     await utils.document.tree.refetch({ matterId });
     await utils.document.list.invalidate();
   } catch { /* best-effort */ }
-  return "generated";
+  return fallback ? "generated-fallback" : "generated";
 }

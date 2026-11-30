@@ -12,7 +12,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Mail, Download, X } from "lucide-react";
 import { useState } from "react";
 
+import { useBillingQueryUtils } from "@/lib/client/billing/use-billing-query-utils";
 import { bytesToBase64 } from "@/lib/client/bytes-base64";
+import type { AgencyTemplate, FakturaPdf } from "@/lib/client/documents/faktura-pdf";
 import { downloadBytes } from "@/lib/client/download-text";
 import { useHelper, composeMailViaHelper } from "@/lib/client/helper/use-helper";
 import { fakturaOrgMeta, type FakturaOrgMeta, type FakturaOrgSettings } from "@/lib/client/kostnadsrakning/faktura-org-meta";
@@ -69,8 +71,14 @@ type SpecFetcher = (a: { matterId: MatterId; invoiceId: InvoiceId }) => Promise<
 /** Byråns inställningar (namn, org.nr, logga) till bilagans sidhuvud (#1439). */
 type OrgFetcher = () => Promise<FakturaOrgSettings | null | undefined>;
 
+/** Byråns fakturamall (#2313); `null` = standardmallen. */
+type TemplateFetcher = () => Promise<AgencyTemplate>;
+
 /** Underlaget bilagan hämtar när den byggs. */
-interface PdfSources { spec: SpecFetcher; org: OrgFetcher }
+interface PdfSources { spec: SpecFetcher; org: OrgFetcher; template: TemplateFetcher }
+
+/** Meningen i utskicket när standardmallen fick ersätta byråns mall (#2313). */
+const FALLBACK_NOTE = "Byråns fakturamall kunde inte användas, så fakturan ritades med standardmallen.";
 
 /** Byråfälten — utan dem (fel/offline) blir bilagan bara utan logga. */
 async function fetchOrgMeta(fetcher: OrgFetcher): Promise<FakturaOrgMeta> {
@@ -86,13 +94,14 @@ async function fetchSpec(fetcher: SpecFetcher, p: SendInvoiceModalProps): Promis
 }
 
 /**
- * Bilagan renderas ur SAMMA vy-modell som det arkiverade fakturadokumentet
- * (#938) → sammanställning på sida 1, specifikation därefter.
+ * Bilagan renderas ur SAMMA vy-modell och samma mall som det arkiverade
+ * fakturadokumentet (#938, #2313) → sammanställning på sida 1, specifikation
+ * därefter. `fallback` = byråns mall gick inte att rita, standardmallen användes.
  */
-async function buildPdf(p: SendInvoiceModalProps, recipient: string, sources: PdfSources): Promise<Uint8Array> {
+async function buildPdf(p: SendInvoiceModalProps, recipient: string, sources: PdfSources): Promise<FakturaPdf> {
   const { buildFakturaView } = await import("@/lib/client/kostnadsrakning/faktura-template");
-  const { renderFakturaPdf } = await import("@/lib/client/documents/faktura-pdf");
-  const [spec, org] = await Promise.all([fetchSpec(sources.spec, p), fetchOrgMeta(sources.org)]);
+  const { fakturaPdfDate, renderAgencyFakturaPdf } = await import("@/lib/client/documents/faktura-pdf");
+  const [spec, org, agency] = await Promise.all([fetchSpec(sources.spec, p), fetchOrgMeta(sources.org), sources.template()]);
   const view = buildFakturaView({
     invoice: {
       id: p.invoiceId, amount: p.amount, vatOre: p.vatOre,
@@ -103,7 +112,12 @@ async function buildPdf(p: SendInvoiceModalProps, recipient: string, sources: Pd
     meta: { matterNumber: p.matterNumber, matterTitle: p.matterTitle, ...org },
     spec, breakdown: p.settlementBreakdown,
   });
-  return renderFakturaPdf(view);
+  return renderAgencyFakturaPdf(view, fakturaPdfDate(p.invoiceDate), agency);
+}
+
+/** Utskickets besked, med reserven först när standardmallen användes. */
+function withFallback(pdf: FakturaPdf, message: string): string {
+  return pdf.fallback ? `${FALLBACK_NOTE} ${message}` : message;
 }
 
 interface SendInvoiceState {
@@ -129,10 +143,12 @@ function useSendInvoice(props: SendInvoiceModalProps): SendInvoiceState {
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const helper = useHelper();
-  const t = useTRPC(), queryClient = useQueryClient();
+  const t = useTRPC(), queryClient = useQueryClient(), billing = useBillingQueryUtils();
   const sources: PdfSources = {
     spec: (a) => queryClient.query(t.billingRun.invoiceSpecification.queryOptions(a)),
     org: () => queryClient.query(t.organization.getSettings.queryOptions()),
+    // Samma läsning som fakturadokumentet (`billingQueryUtils`, utan cache).
+    template: () => billing.documentTemplate.forEngineKey.fetch({ key: "FAKTURA" }),
   };
 
   const record = useMutation(t.invoiceDispatch.recordManual.mutationOptions({
@@ -166,7 +182,8 @@ function useSendInvoice(props: SendInvoiceModalProps): SendInvoiceState {
   };
 
   const onEmail = () => void run(async () => {
-    const bytes = await buildPdf(props, recipient, sources);
+    const pdf = await buildPdf(props, recipient, sources);
+    const { bytes } = pdf;
     const opened = Boolean(helper.version) && await composeMailViaHelper({
       ...(recipient ? { to: recipient } : {}),
       fileName: pdfFileName(props),
@@ -175,15 +192,15 @@ function useSendInvoice(props: SendInvoiceModalProps): SendInvoiceState {
       subject: `Faktura ${props.invoiceNumber ?? props.matterNumber}`,
       body: mailBody(props),
     });
-    if (opened) return "Mailklienten öppnades med fakturan bifogad. Tryck skicka där.";
+    if (opened) return withFallback(pdf, "Mailklienten öppnades med fakturan bifogad. Tryck skicka där.");
     downloadBytes(pdfFileName(props), new Uint8Array(bytes), "application/pdf");
-    return "Ingen helper hittades — PDF:en laddades ner. Bifoga den själv i din mailklient.";
+    return withFallback(pdf, "Ingen helper hittades — PDF:en laddades ner. Bifoga den själv i din mailklient.");
   });
 
   const onDownload = () => void run(async () => {
-    const bytes = await buildPdf(props, recipient, sources);
-    downloadBytes(pdfFileName(props), new Uint8Array(bytes), "application/pdf");
-    return "PDF:en laddades ner.";
+    const pdf = await buildPdf(props, recipient, sources);
+    downloadBytes(pdfFileName(props), new Uint8Array(pdf.bytes), "application/pdf");
+    return withFallback(pdf, "PDF:en laddades ner.");
   });
 
   const confirmSent = () => {

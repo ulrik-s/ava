@@ -16,7 +16,7 @@ const PNG_LOGO = orgImageSchema.parse("data:image/png;base64,iVBORw0KGgoAAAANSUh
 const PAGE = `width="600" height="800" margin="50"`;
 
 const render = (template: string, context: object = {}, images: Record<string, OrgImage | null> = {}): Promise<Uint8Array> =>
-  renderDocumentPdf({ source: { template, partials: {} }, context, images });
+  renderDocumentPdf({ source: { template, partials: {} }, context, images, date: new Date(0) });
 
 const docOf = (body: string, attrs = PAGE): string => `<document ${attrs}>${body}</document>`;
 
@@ -189,5 +189,26 @@ describe("renderDocumentPdf — tabeller", () => {
     expect(lines.length).toBeGreaterThan(1);
     expect(lines.map((l) => l.text).join(" ")).toBe(long);
     expect(find(page, "Nästa")?.y).toBe(750 - lines.length * 12);
+  });
+});
+
+describe("renderDocumentPdf — samma indata ger samma fil (#2313)", () => {
+  const DATE = new Date("2026-06-30T00:00:00Z");
+  const doc = (date: Date): Promise<Uint8Array> =>
+    renderDocumentPdf({ source: { template: docOf(`<text>Hej</text>`), partials: {} }, context: {}, images: {}, date });
+
+  it("två renderingar ger samma bytes, oberoende av klockan", async () => {
+    const first = await doc(DATE);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(await doc(DATE)).toEqual(first);
+  });
+
+  it("skapad- och ändrad-datum är dokumentets datum; tillverkaren är AVA", async () => {
+    const { PDFDocument } = await import("pdf-lib");
+    const pdf = await PDFDocument.load(await doc(DATE), { updateMetadata: false });
+    expect(pdf.getCreationDate()).toEqual(DATE);
+    expect(pdf.getModificationDate()).toEqual(DATE);
+    expect(pdf.getProducer()).toBe("AVA");
+    expect(pdf.getCreator()).toBe("AVA");
   });
 });

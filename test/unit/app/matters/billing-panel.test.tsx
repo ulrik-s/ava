@@ -76,6 +76,8 @@ function handlers(): TrpcHandlers {
     // KR-dokumentet slås upp i ärendets alla mappar (#1308).
     "document.tree": () => ({ folders: [], ...documentListData }),
     "document.register": () => ({}),
+    // Byrån har ingen egen fakturamall: standardmallen (#2313).
+    "documentTemplate.forEngineKey": () => null,
     // Kuvertform sedan #1014 — panelen läser `data.items`.
     "invoice.list": () => ({ items: invoiceListData, total: invoiceListData.length }),
     "invoice.createRadgivning": radgivningAnswer,

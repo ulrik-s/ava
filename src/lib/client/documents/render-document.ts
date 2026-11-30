@@ -6,7 +6,8 @@
  *   Handlebars-mall + kontext → layoutmarkering → validerat layoutträd → PDF
  *
  * Allt sker i webbläsaren (offline), med pdf-lib via `PdfWriter`. Samma
- * indata ger samma layout. Huvudflödet ritas först; sidhuvud och sidfot ritas
+ * indata ger samma bytes (#2313): metadatan sätts ur dokumentets datum, inte
+ * ur klockan. Huvudflödet ritas först; sidhuvud och sidfot ritas
  * sist på varje sida, när sidantalet är känt — de står i marginalerna, som
  * mallen själv dimensionerar.
  */
@@ -30,7 +31,12 @@ export interface RenderDocumentInput {
   context: object;
   /** Bilderna mallen når med `<image src="namn">`; null = bilden saknas. */
   images: Readonly<Record<string, OrgImage | null>>;
+  /** Dokumentets datum (fakturan: fakturadagen) — PDF:ens skapad- och ändrad-datum. */
+  date: Date;
 }
+
+/** PDF:ens tillverkare i metadatan. */
+const PDF_PRODUCER = "AVA";
 
 type FontNames = Record<keyof Omit<PdfFonts, "sans">, keyof typeof StandardFonts>;
 
@@ -81,9 +87,14 @@ async function drawBands(ctx: DrawCtx, layout: LayoutDocument): Promise<void> {
 }
 
 /** Rita ett validerat layoutträd till PDF-bytes. */
-export async function drawLayoutPdf(layout: LayoutDocument, images: RenderDocumentInput["images"]): Promise<Uint8Array> {
+export async function drawLayoutPdf(layout: LayoutDocument, images: RenderDocumentInput["images"], date: Date): Promise<Uint8Array> {
   const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
-  const pdf = await PDFDocument.create();
+  // Ingen klocka i metadatan: samma indata ska ge samma fil (#2313).
+  const pdf = await PDFDocument.create({ updateMetadata: false });
+  pdf.setCreationDate(date);
+  pdf.setModificationDate(date);
+  pdf.setProducer(PDF_PRODUCER);
+  pdf.setCreator(PDF_PRODUCER);
   if (layout.title) pdf.setTitle(layout.title);
   if (layout.subject) pdf.setSubject(layout.subject);
   const fonts = await embedFonts(pdf, layout.fontFamily, StandardFonts);
@@ -101,5 +112,5 @@ export async function drawLayoutPdf(layout: LayoutDocument, images: RenderDocume
 
 /** Rendera en dokumentmall till PDF. Fel i mallen blir `LayoutError` med rad och element. */
 export async function renderDocumentPdf(input: RenderDocumentInput): Promise<Uint8Array> {
-  return drawLayoutPdf(buildLayout(compileDocumentMarkup(input.source, input.context)), input.images);
+  return drawLayoutPdf(buildLayout(compileDocumentMarkup(input.source, input.context)), input.images, input.date);
 }
