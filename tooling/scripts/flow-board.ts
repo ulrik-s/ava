@@ -47,6 +47,8 @@ export interface SyncResult {
 }
 
 const APPROVE_WORK_ORDER = `<!-- tavlan -->\nGodkänd av Ulrik på tavlan: \`blockerad\` borttagen och arbetsordern släppt. Dess PR får röra skyddade sökvägar — tavlans synk sätter \`${HUMAN_APPROVED}\` på den.`;
+/** Granskningens tillstånd i flow.yaml (L3). */
+const REVIEW_STATE = "att-granska";
 const DECLINE_WORK_ORDER = "Avböjd av Ulrik på tavlan. Arbetsordern stängs utan att byggas.";
 
 /**
@@ -245,9 +247,10 @@ function approveWorkOrder(code: CodeSide, wo: OpenItem): void {
   code.gh.comment(wo.number, APPROVE_WORK_ORDER);
   // En borttagen flagga startar inget; en tillståndsetikett gör det (flödesvakten).
   const state = code.states.find((s) => wo.labels.includes(s));
-  if (state === undefined) return;
-  code.gh.removeLabel(wo.number, state);
-  code.gh.addLabel(wo.number, state);
+  if (state !== undefined) code.gh.removeLabel(wo.number, state);
+  // Utan tillstånd (agenten tog bort pågår när den blockerade, #2249): till granskningen, så
+  // att en arbetsorder som aldrig granskats inte hoppar över L3.
+  code.gh.addLabel(wo.number, state ?? REVIEW_STATE);
 }
 
 function declineWorkOrder(code: CodeSide, n: number): void {

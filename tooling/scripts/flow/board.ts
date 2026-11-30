@@ -94,7 +94,7 @@ const DECLINABLE: readonly Column[] = ["Ny", "Att besluta", "Godkänns automatis
 export function decideColumn(labels: readonly string[], board: string | null): ColumnAction {
   const derived = columnFor(labels);
   if (board === derived) return { kind: "none" };
-  return ulrikMove(board, derived) ?? { kind: "set", column: derived };
+  return ulrikMove(board, derived, labels) ?? { kind: "set", column: derived };
 }
 
 /**
@@ -122,8 +122,19 @@ function approveMove(base: Column): ColumnAction | null {
   return base === "Svara" ? { kind: "follow" } : null;
 }
 
-function ulrikMove(board: string | null, base: Column): ColumnAction | null {
-  if (board === "Godkänd") return approveMove(base);
+/** Flaggorna en agent sätter på en förfrågan som redan kan vara godkänd. */
+const AGENT_FLAGS: readonly string[] = ["blockerad", AUTO_LABEL];
+
+/**
+ * Redan godkänd (verifierad, design-godkänd) och sedan flaggad av en agent: Godkänd på tavlan är bara
+ * kolumnen kortet stod i före flaggan, inte Ulriks flytt (ava-feedback#158, #160).
+ */
+function approvedBeforeFlag(labels: readonly string[]): boolean {
+  return columnFor(labels.filter((l) => !AGENT_FLAGS.includes(l))) === "Godkänd";
+}
+
+function ulrikMove(board: string | null, base: Column, labels: readonly string[]): ColumnAction | null {
+  if (board === "Godkänd") return approvedBeforeFlag(labels) ? null : approveMove(base);
   if (board === "Avböjd" && DECLINABLE.includes(base)) return { kind: "decline" };
   const vetoTo = board === "Att besluta" || board === "Svara";
   return vetoTo && base === "Godkänns automatiskt" ? { kind: "veto" } : null;
