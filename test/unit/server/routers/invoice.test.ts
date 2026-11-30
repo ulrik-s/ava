@@ -740,7 +740,7 @@ describe("invoice.getById", () => {
   });
 
   it("returnerar faktura när i egen org", async () => {
-    const full = { id: "inv-1", matter: { id: "m1" }, payments: [], paymentPlan: null };
+    const full = { id: "inv-1", matter: { id: "m1" }, payments: [], paymentPlan: null, billingRuns: [] };
     mockPrisma.invoice.findFirst.mockResolvedValue(full);
 
     const res = await makeCaller("org-a").getById({ id: "inv-1" });

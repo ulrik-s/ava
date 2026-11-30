@@ -11,7 +11,9 @@ import type { Principal } from "@/lib/server/auth/principal";
 import { buildContext } from "@/lib/server/build-context";
 import { DemoDataStore } from "@/lib/server/data-store/DemoDataStore";
 import { appRouter } from "@/lib/server/routers/_app";
-import { PAID_REDO_REASON, WRITTEN_OFF_REDO_REASON } from "@/lib/shared/billing/invoice-redo";
+import {
+  KOSTNADSRAKNING_REDO_REASON, PAID_REDO_REASON, WRITTEN_OFF_REDO_REASON, redoFactsOf, redoOption,
+} from "@/lib/shared/billing/invoice-redo";
 import { asId, type InvoiceId } from "@/lib/shared/schemas/ids";
 
 const PRINCIPAL: Principal = {
@@ -216,8 +218,33 @@ describe("kreditera och gör om (#2260)", () => {
         proposedAmountOre: 100_000, amountOre: 100_000, invoiceId: "inv-kr", deductedBillingRunIds: [], periodTo: new Date(),
       }],
     });
-    await expect(c.invoice.voidDraft({ invoiceId: asId<"InvoiceId">("inv-kr") })).rejects.toThrow(/kostnadsräkning/);
+    await expect(c.invoice.voidDraft({ invoiceId: asId<"InvoiceId">("inv-kr") })).rejects.toThrow(KOSTNADSRAKNING_REDO_REASON);
+    await expect(c.invoice.creditAndRedo({ invoiceId: asId<"InvoiceId">("inv-kr") })).rejects.toThrow(KOSTNADSRAKNING_REDO_REASON);
     expect((await c.billingRun.byId({ id: asId("run-kr") })).status).toBe("SENT");
+  });
+
+  it("getById svarar med körningarna, och dialogens regel ger serverns skäl (#2357)", async () => {
+    const { c } = setup("OFFENTLIGT_UPPDRAG", {
+      invoices: [{ id: "inv-kr", matterId: "m-1", invoiceNumber: "F-2026-0100", amount: 100_000, invoiceType: "FINAL", status: "DRAFT", invoiceDate: new Date() }],
+      billingRuns: [{
+        id: "run-kr", matterId: "m-1", type: "KOSTNADSRAKNING", recipient: "DOMSTOL", status: "SENT", workValueOreAtRun: 100_000,
+        proposedAmountOre: 100_000, amountOre: 100_000, invoiceId: "inv-kr", deductedBillingRunIds: [], periodTo: new Date(),
+      }],
+    });
+    const inv = await c.invoice.getById({ id: asId<"InvoiceId">("inv-kr") });
+    expect(inv.billingRuns).toEqual([expect.objectContaining({ id: "run-kr", type: "KOSTNADSRAKNING", status: "SENT" })]);
+    const option = redoOption(redoFactsOf(inv, { ledgerRef: null, paidOre: 0, writtenOffOre: 0 }));
+    expect(option).toEqual({ kind: "blocked", reason: KOSTNADSRAKNING_REDO_REASON });
+  });
+
+  it("en faktura utan körning svarar med tomma körningar, och dialogen och servern makulerar båda", async () => {
+    const { c } = setup("OFFENTLIGT_UPPDRAG", {
+      invoices: [{ id: "inv-x", matterId: "m-1", invoiceNumber: "F-2026-0101", amount: 100_000, invoiceType: "FINAL", status: "DRAFT", invoiceDate: new Date() }],
+    });
+    const inv = await c.invoice.getById({ id: asId<"InvoiceId">("inv-x") });
+    expect(inv.billingRuns).toEqual([]);
+    expect(redoOption(redoFactsOf(inv, { ledgerRef: null, paidOre: 0, writtenOffOre: 0 }))).toEqual({ kind: "void" });
+    expect((await c.invoice.voidDraft({ invoiceId: inv.id })).status).toBe("CANCELLED");
   });
 });
 

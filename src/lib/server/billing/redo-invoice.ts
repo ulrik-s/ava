@@ -47,17 +47,13 @@ export async function releaseInvoicePosts(repos: Repositories, invoiceId: Invoic
 }
 
 /**
- * Regelns svar för fakturan, med serverns egna avräkning och verifikat. En
- * faktura som en kostnadsräkning pekar på (domstolens beslut) görs inte om här:
- * beslutet och kostnadsräkningen står fast.
+ * Regelns svar för fakturan, med serverns egna avräkning och verifikat.
+ * Fakturans ursprung (t.ex. en kostnadsräkning) läses ur `getByIdFull`
+ * (`billingRuns`) av `redoFactsOf`, precis som i dialogen (#2357).
  */
 async function redoOptionFor(repos: Repositories, orgId: OrganizationId, invoiceId: InvoiceId): Promise<{ inv: Invoice; option: RedoOption }> {
   const inv = await repos.invoices.getByIdFull(invoiceId, orgId);
   if (!inv) throw new TRPCError({ code: "NOT_FOUND" });
-  const runs = await repos.billingRuns.listByInvoice(inv.id);
-  if (runs.some((r) => r.type === "KOSTNADSRAKNING")) {
-    return { inv, option: { kind: "blocked", reason: "Fakturan bygger på domstolens beslut om en kostnadsräkning och görs inte om här." } };
-  }
   const { paid, writtenOff } = await gatherInvoiceLedger(repos, orgId, inv);
   return { inv, option: redoOption(redoFactsOf(inv, { ledgerRef: ledgerRefOf(inv), paidOre: paid, writtenOffOre: writtenOff })) };
 }
