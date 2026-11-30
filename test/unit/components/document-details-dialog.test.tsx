@@ -4,30 +4,27 @@
  * Spara är avstängd när inget ändrats.
  */
 
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest-compat";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest-compat";
 import { DocumentDetailsDialog } from "@/components/documents/_document-details-dialog";
 import { detailsChanges, detailsFromDocument } from "@/components/documents/_document-details-input";
 import { kindOptions, toggleKind } from "@/components/documents/_document-kinds-picker";
-
-const mutate = vi.fn();
-vi.mock("@/lib/client/trpc", () => ({
-  trpc: {
-    useUtils: () => ({ document: { invalidate: vi.fn() } }),
-    document: { updateDetails: { useMutation: () => ({ mutate, isPending: false, error: null }) } },
-    organization: { getSettings: { useQuery: () => ({ data: { documentKinds: ["Korrespondens"] } }) } },
-  },
-}));
+import { callsTo } from "../../helpers/trpc-both-fake";
+import { invalidatedPaths } from "../../helpers/trpc-fake";
+import { renderWithSeededTrpc, seedQuery, type SeededTrpcRender } from "../../helpers/trpc-seeded";
 
 const DOC = {
   fileName: "scan_001.pdf", title: "Skannat", kinds: ["KALLELSE"],
   direction: "INKOMMANDE" as const, recipient: null, summary: "Kallelse till förhandling",
 };
 
-beforeEach(() => mutate.mockReset());
-
-function openDialog(doc: Record<string, unknown> = {}) {
-  render(<DocumentDetailsDialog docId={"d1" as never} doc={{ ...DOC, ...doc }} open onClose={() => {}} />);
+/** Öppnar dialogen med byråns egna typer redan i cachen; `updateDetails` svarar tomt. */
+function openDialog(doc: Record<string, unknown> = {}): SeededTrpcRender {
+  return renderWithSeededTrpc(
+    <DocumentDetailsDialog docId={"d1" as never} doc={{ ...DOC, ...doc }} open onClose={() => {}} />,
+    { "document.updateDetails": () => ({}) },
+    (t, qc) => seedQuery(qc, t.organization.getSettings.queryKey(), { documentKinds: ["Korrespondens"] }),
+  );
 }
 
 describe("detailsChanges", () => {
@@ -79,15 +76,19 @@ describe("DocumentDetailsDialog", () => {
     expect(within(direction).getByRole("option", { name: "Utgående" })).toHaveValue("UTGAENDE");
   });
 
-  it("flera typer + nytt namn skickas, med förhandsvisning av filnamnet och huvudtypen markerad", () => {
-    openDialog();
+  it("flera typer + nytt namn skickas, med förhandsvisning av filnamnet och huvudtypen markerad", async () => {
+    const view = openDialog();
     fireEvent.click(screen.getByRole("checkbox", { name: "Förordnande" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Korrespondens" }));
     expect(screen.getByText("huvudtyp")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Filnamn"), { target: { value: "Förordnande" } });
     expect(screen.getByText("Sparas som: Förordnande.pdf")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Spara" }));
-    expect(mutate).toHaveBeenCalledWith({ documentId: "d1", kinds: ["KALLELSE", "FORORDNANDE", "Korrespondens"], fileName: "Förordnande" });
+    await waitFor(() => expect(callsTo(view.fake, "document.updateDetails")).toEqual([
+      { documentId: "d1", kinds: ["KALLELSE", "FORORDNANDE", "Korrespondens"], fileName: "Förordnande" },
+    ]));
+    // Hela dokument-routern läses om (träd, listor, delar) efter sparandet.
+    await waitFor(() => expect(invalidatedPaths(view.invalidate)).toEqual(["document"]));
   });
 
   it("en äldre fritexttyp på dokumentet går att välja bort och behålla", () => {

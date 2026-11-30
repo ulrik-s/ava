@@ -6,12 +6,15 @@
  * versionerar via git.
  */
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { ExternalEditTracker, setExternalEditTracker, type CommitPayload } from "@/lib/client/fsa/external-edit-tracker";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC, useTRPCClient } from "@/lib/client/trpc";
 
 export function ExternalEditRegistrar(): null {
-  const utils = trpc.useUtils();
+  const t = useTRPC();
+  const client = useTRPCClient();
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     const tracker = new ExternalEditTracker({
@@ -19,13 +22,13 @@ export function ExternalEditRegistrar(): null {
       debounceMs: 90_000,
       onCommit: async (p: CommitPayload) => {
         try {
-          await utils.client.document.markExternallyEdited.mutate({
+          await client.document.markExternallyEdited.mutate({
             id: p.docId,
             saves: p.saves,
             sessionStartedAt: new Date(p.sessionStartedAt).toISOString(),
             sizeBytes: p.bytes.byteLength,
           });
-          await utils.document.tree.invalidate();
+          await queryClient.invalidateQueries(t.document.tree.queryFilter());
         } catch (err) {
           console.error("[external-edit] commit misslyckades", p.path, err);
         }
@@ -36,7 +39,7 @@ export function ExternalEditRegistrar(): null {
       tracker.dispose();
       setExternalEditTracker(null);
     };
-  }, [utils]);
+  }, [client, queryClient, t]);
 
   return null;
 }

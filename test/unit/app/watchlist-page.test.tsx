@@ -15,7 +15,7 @@ const handlers: TrpcHandlers = {
   "task.create": () => ({ id: "t9" }),
 };
 
-/** Renderar sidan under båda bindningarna (`useCompleteWatch` är fortfarande klassisk). */
+/** Renderar sidan under appens egna tRPC-providers (`renderWithFakeTrpc`). */
 async function renderPage() {
   const view = renderWithFakeTrpc(<WatchlistPage />, handlers);
   if (listData !== undefined) await settled(view);

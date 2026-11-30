@@ -76,7 +76,7 @@ vi.mock("@/lib/client/helper/use-helper", () => ({
 }));
 vi.mock("@/lib/client/fsa/read-from-fsa", () => ({ readFromFsa: vi.fn(async () => null) }));
 
-/** Renderar `ui` under båda tRPC-bindningarna (MatterNumber läser ännu den klassiska). */
+/** Renderar `ui` under appens egna tRPC-providers (`renderWithFakeTrpc`). */
 function renderWithTrpc(ui: ReactElement): FakeTrpcRender {
   view = renderWithFakeTrpc(ui, {
     ...DATA_TABLE_HANDLERS,

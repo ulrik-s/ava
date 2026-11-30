@@ -2,53 +2,44 @@
  * useTimeChartView (#2111) — personens förvalda vy i rutan Stapeldiagram:
  * läses ur `prefs` under `chart.time`, byts lokalt direkt och sparas.
  */
-import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest-compat";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest-compat";
+import { useTimeChartView } from "@/components/time/use-time-chart-view";
+import { callsTo, settled } from "../../../helpers/trpc-both-fake";
+import { fakeTrpcWrapper, invalidatedPaths, never, type TrpcHandlers } from "../../../helpers/trpc-fake";
 
-const stored: { data: { user: unknown; org: unknown } | undefined } = { data: undefined };
-const useQuery = vi.fn((_input: { key: string }) => stored);
-const save = vi.fn();
-const invalidate = vi.fn(() => Promise.resolve());
-const mutate = (input: unknown, opts?: { onSuccess?: () => void }): void => { save(input); opts?.onSuccess?.(); };
-
-vi.mock("@/lib/client/trpc", () => ({
-  trpc: {
-    useUtils: () => ({ prefs: { get: { invalidate } } }),
-    prefs: { get: { useQuery }, save: { useMutation: () => ({ mutate }) } },
-  },
-}));
-
-const { useTimeChartView } = await import("@/components/time/use-time-chart-view");
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  stored.data = undefined;
-});
+/** Kör hooken under den nya bindningen; `prefs.get` svarar med `stored`. */
+function renderView(get: TrpcHandlers[string] = never) {
+  const { wrapper, fake, queryClient } = fakeTrpcWrapper({ "prefs.get": get, "prefs.save": () => ({}) });
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+  return { ...renderHook(() => useTimeChartView(), { wrapper }), fake, invalidate, queryClient };
+}
 
 describe("useTimeChartView", () => {
-  it("visar Vecka till dess inställningen lästs, under nyckeln chart.time", () => {
-    const { result } = renderHook(() => useTimeChartView());
+  it("visar Vecka till dess inställningen lästs, under nyckeln chart.time", async () => {
+    const { result, fake } = renderView();
     expect(result.current[0]).toBe("week");
-    expect(useQuery).toHaveBeenCalledWith({ key: "chart.time" });
+    await waitFor(() => expect(callsTo(fake, "prefs.get")).toEqual([{ key: "chart.time" }]));
   });
 
-  it("läser personens sparade vy, inte byråns", () => {
-    stored.data = { user: { view: "month" }, org: { view: "year" } };
-    const { result } = renderHook(() => useTimeChartView());
-    expect(result.current[0]).toBe("month");
+  it("läser personens sparade vy, inte byråns", async () => {
+    const { result } = renderView(() => ({ user: { view: "month" }, org: { view: "year" } }));
+    await waitFor(() => expect(result.current[0]).toBe("month"));
   });
 
-  it("ett ogiltigt värde ger Vecka", () => {
-    stored.data = { user: { view: "decade" }, org: null };
-    const { result } = renderHook(() => useTimeChartView());
+  it("ett ogiltigt värde ger Vecka", async () => {
+    const view = renderView(() => ({ user: { view: "decade" }, org: null }));
+    await waitFor(() => expect(callsTo(view.fake, "prefs.get")).toHaveLength(1));
+    await settled(view);
+    const { result } = view;
     expect(result.current[0]).toBe("week");
   });
 
-  it("ett byte syns direkt, sparas och läser om nyckeln", () => {
-    const { result } = renderHook(() => useTimeChartView());
+  it("ett byte syns direkt, sparas och läser om nyckeln", async () => {
+    const { result, fake, invalidate } = renderView();
     act(() => result.current[1]("year"));
     expect(result.current[0]).toBe("year");
-    expect(save).toHaveBeenCalledWith({ key: "chart.time", prefs: { view: "year" } });
-    expect(invalidate).toHaveBeenCalledWith({ key: "chart.time" });
+    await waitFor(() => expect(callsTo(fake, "prefs.save")).toEqual([{ key: "chart.time", prefs: { view: "year" } }]));
+    await waitFor(() => expect(invalidatedPaths(invalidate)).toEqual(['prefs.get {"key":"chart.time"}']));
   });
 });

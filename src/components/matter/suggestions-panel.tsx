@@ -1,7 +1,8 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import type { MatterId } from "@/lib/shared/schemas/ids";
 import { SuggestionRow, type SuggestionGroup } from "./_suggestion-row";
 
@@ -10,24 +11,25 @@ interface SuggestionsPanelProps {
 }
 
 export function SuggestionsPanel({ matterId }: SuggestionsPanelProps) {
-  const utils = trpc.useUtils();
-  const groups = trpc.document.pendingSuggestionsGrouped.useQuery({ matterId });
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const groups = useQuery(t.document.pendingSuggestionsGrouped.queryOptions({ matterId }));
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const invalidateAll = () => {
-    void utils.document.pendingSuggestionsGrouped.invalidate({ matterId });
-    void utils.document.pendingSuggestions.invalidate({ matterId });
-    void utils.matter.getById.invalidate({ id: matterId });
+    void queryClient.invalidateQueries(t.document.pendingSuggestionsGrouped.queryFilter({ matterId }));
+    void queryClient.invalidateQueries(t.document.pendingSuggestions.queryFilter({ matterId }));
+    void queryClient.invalidateQueries(t.matter.getById.queryFilter({ id: matterId }));
   };
 
-  const acceptGroup = trpc.document.acceptSuggestionGroup.useMutation({
+  const acceptGroup = useMutation(t.document.acceptSuggestionGroup.mutationOptions({
     onSuccess: invalidateAll,
     onSettled: () => setBusyKey(null),
-  });
-  const rejectGroup = trpc.document.rejectSuggestionGroup.useMutation({
+  }));
+  const rejectGroup = useMutation(t.document.rejectSuggestionGroup.mutationOptions({
     onSuccess: invalidateAll,
     onSettled: () => setBusyKey(null),
-  });
+  }));
 
   if (groups.isLoading) return null;
   const list = (groups.data ?? []) as SuggestionGroup[];

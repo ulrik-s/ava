@@ -6,10 +6,11 @@
  * `MoveToMatterDialog`, som anropar `timeEntry.moveToMatter` (#2042).
  */
 
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { MoveToMatterDialog } from "@/components/matter/move-to-matter-dialog";
 import { useRowSelection, type RowSelectionState } from "@/components/ui/data-table-selection";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { asId, type MatterId } from "@/lib/shared/schemas/ids";
 import { isLockedEntry, type LockableEntry } from "@/lib/shared/time-entry-lock";
 
@@ -37,9 +38,10 @@ interface Props {
 /** **Flytta till ärende… (N)** när minst en post är markerad, och dialogen den öppnar. */
 export function MoveTimeEntriesButton({ selected, excludeMatterId, refresh, onMoved }: Props) {
   const [open, setOpen] = useState(false);
-  const move = trpc.timeEntry.moveToMatter.useMutation({
+  const t = useTRPC();
+  const move = useMutation(t.timeEntry.moveToMatter.mutationOptions({
     onError: (e) => console.error("[timeEntry.moveToMatter] misslyckades:", e),
-  });
+  }));
   if (selected.size === 0) return null;
   const onMove = (matterId: MatterId): void => {
     const ids = [...selected].map((id) => asId<"TimeEntryId">(id));

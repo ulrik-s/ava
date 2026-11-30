@@ -1,8 +1,9 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { MatterCombobox, type MatterOption } from "@/components/matter/matter-combobox";
 import { HoursInput, hasInvalidHours } from "@/components/ui/hours-input";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { isPerDayKind } from "@/lib/shared/billing/brottmalstaxa";
 import { toIsoDate, toLocalTime } from "@/lib/shared/iso-date";
 import { formatDecimalHoursWithUnit } from "@/lib/shared/kr-format";
@@ -74,7 +75,8 @@ function withKind<T extends { kind: TimeEntryKind; minutes: number }>(form: T, k
 /** Byråns standardåtgärder (#956) som gäller ärendet — org-inställning, samma
  *  lista för alla på byrån. Tom lista döljer väljaren helt. */
 export function useStandardAtgarder(paymentMethod: PaymentMethod | undefined): StandardAtgard[] {
-  const settings = trpc.organization.getSettings.useQuery();
+  const t = useTRPC();
+  const settings = useQuery(t.organization.getSettings.queryOptions());
   return applicableStandardAtgarder(settings.data?.standardAtgarder, paymentMethod);
 }
 

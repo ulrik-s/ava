@@ -10,12 +10,13 @@
  * lokala storen (ADR 0016), så rutan fungerar offline.
  */
 
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { BarChart } from "@/components/ui/bar-chart";
 import { DayStepper } from "@/components/ui/day-stepper";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { EntityLink } from "@/lib/client/demo/entity-link";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { periodContaining } from "@/lib/shared/calendar-periods";
 import { formatDecimalHoursWithUnit } from "@/lib/shared/kr-format";
 import type { UserId } from "@/lib/shared/schemas/ids";
@@ -98,7 +99,8 @@ export function TimeChartPanel({ userId, anchorDay }: TimeChartPanelProps) {
   const [selectedDay, setSelectedDay] = useSelectedDay(anchorDay);
   const period = periodContaining(selectedDay, view);
   const granularity = TIME_CHART_GRANULARITY[view];
-  const chart = trpc.timeEntry.chart.useQuery({ ...(userId !== undefined ? { userId } : {}), from: period.from, to: period.to, granularity });
+  const t = useTRPC();
+  const chart = useQuery(t.timeEntry.chart.queryOptions({ ...(userId !== undefined ? { userId } : {}), from: period.from, to: period.to, granularity }));
   const title = timeChartPeriodTitle(view, selectedDay, new Date());
 
   return (

@@ -6,10 +6,11 @@
  * State och omvandling till `matter.update`-indata: `usePaymentMethodForm`.
  */
 
+import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import { HourlyRatesFields } from "@/components/billing/hourly-rates-fields";
 import { paymentMethodOptions } from "@/lib/client/labels";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { paymentMethodSchema, type PaymentMethod } from "@/lib/shared/schemas/enums";
 import type { HourlyRates } from "@/lib/shared/schemas/hourly-rates";
 import type { PaymentMethodFormValues } from "./use-payment-method-form";
@@ -114,7 +115,8 @@ function ClientShareField({ value, onChange }: { value: string; onChange: (v: st
  * byråns (placeholdern visar byråns — juristens beror på vem som skriver tid).
  */
 function MatterRateField({ value, onChange }: { value: HourlyRates; onChange: (v: HourlyRates) => void }) {
-  const org = trpc.organization.getSettings.useQuery();
+  const t = useTRPC();
+  const org = useQuery(t.organization.getSettings.queryOptions());
   return (
     <details open={Object.keys(value).length > 0} className="rounded border border-gray-200 px-3 py-2">
       <summary className="cursor-pointer text-xs font-medium text-gray-600">Avvikande timpris för ärendet</summary>

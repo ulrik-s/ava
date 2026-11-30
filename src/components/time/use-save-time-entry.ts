@@ -1,6 +1,7 @@
 "use client";
 
-import { trpc } from "@/lib/client/trpc";
+import { useMutation } from "@tanstack/react-query";
+import { useTRPC } from "@/lib/client/trpc";
 import type { MatterId, TimeEntryId } from "@/lib/shared/schemas/ids";
 import { timeEntryInput, type EditForm } from "./time-entry-form";
 
@@ -33,8 +34,9 @@ export interface SaveCallbacks {
 export function useSaveTimeEntry({ refresh, done }: SaveCallbacks) {
   // Ett sparande som misslyckas får aldrig vara tyst (#1170) — felet visas i
   // dialogen och loggas i konsolen.
-  const update = trpc.timeEntry.update.useMutation({ onError: (e) => console.error("[timeEntry.update] misslyckades:", e) });
-  const move = trpc.timeEntry.moveToMatter.useMutation({ onError: (e) => console.error("[timeEntry.moveToMatter] misslyckades:", e) });
+  const t = useTRPC();
+  const update = useMutation(t.timeEntry.update.mutationOptions({ onError: (e) => console.error("[timeEntry.update] misslyckades:", e) }));
+  const move = useMutation(t.timeEntry.moveToMatter.mutationOptions({ onError: (e) => console.error("[timeEntry.moveToMatter] misslyckades:", e) }));
 
   function moveIfChanged(target: SaveTarget): void {
     if (!isMove(target)) { done(); return; }

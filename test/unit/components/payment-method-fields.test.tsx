@@ -4,18 +4,19 @@
  * ändrade fältet är nytt.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest-compat";
 import { PaymentMethodFields, usesClientShare } from "@/components/matter/payment-method-fields";
 import type { PaymentMethodFormValues } from "@/components/matter/use-payment-method-form";
+import { renderWithSeededTrpc, seedQuery } from "../../helpers/trpc-seeded";
 
-vi.mock("@/lib/client/trpc", () => ({
-  trpc: {
-    organization: {
-      getSettings: { useQuery: () => ({ data: { hourlyRates: { ARBETE: 250000 } } }) },
-    },
-  },
-}));
+/** Renderar med byråns timpris redan i cachen. */
+function render(ui: ReactElement) {
+  return renderWithSeededTrpc(ui, {}, (t, qc) => {
+    seedQuery(qc, t.organization.getSettings.queryKey(), { hourlyRates: { ARBETE: 250000 } });
+  });
+}
 
 const BASE: PaymentMethodFormValues = {
   method: "RATTSSKYDD", note: "", decidedAt: "", sharePct: "", rsMaxKr: "", rhMaxTim: "",

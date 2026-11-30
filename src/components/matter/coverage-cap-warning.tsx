@@ -7,7 +7,8 @@
  * betalningssätt / under taket.
  */
 
-import { trpc } from "@/lib/client/trpc";
+import { useQuery } from "@tanstack/react-query";
+import { useTRPC } from "@/lib/client/trpc";
 import { coverageStatus, type CoverageStatus } from "@/lib/shared/billing/coverage-cap";
 import { formatKr } from "@/lib/shared/kr-format";
 import type { PaymentMethod } from "@/lib/shared/schemas/enums";
@@ -50,7 +51,8 @@ function usageText(s: CoverageStatus): { used: string; cap: string } {
 
 export function CoverageCapWarning({ matterId, paymentMethod, rattsskyddMaxOre, rattshjalpMaxTimmar, layout = "panel" }: Props) {
   const enabled = usesCap(paymentMethod);
-  const usage = trpc.matter.coverageUsage.useQuery({ matterId }, { enabled });
+  const t = useTRPC();
+  const usage = useQuery(t.matter.coverageUsage.queryOptions({ matterId }, { enabled }));
   if (!enabled || !usage.data) return null;
   const status = coverageStatus({
     method: paymentMethod,

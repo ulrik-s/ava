@@ -7,8 +7,9 @@
  * sparade träffar får en uppmaning att köra kontrollen igen.
  */
 
+import { useQuery } from "@tanstack/react-query";
 import { EntityLink } from "@/lib/client/demo/entity-link";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { MATTER_ROLE_LABELS } from "@/lib/shared/schemas/enums";
 import type { MatterId } from "@/lib/shared/schemas/ids";
 import type { ConflictHit } from "@/lib/shared/schemas/misc";
@@ -30,7 +31,8 @@ function visibleConflictHits(m: HitsMatter | undefined): readonly ConflictHit[] 
 
 /** Träffarna som listan visar, ur den cachade `matter.getById`-frågan. */
 export function useVisibleConflictHits(matterId: MatterId): readonly ConflictHit[] {
-  const matter = trpc.matter.getById.useQuery({ id: matterId });
+  const t = useTRPC();
+  const matter = useQuery(t.matter.getById.queryOptions({ id: matterId }));
   return visibleConflictHits(matter.data);
 }
 
@@ -48,7 +50,8 @@ function HitRow({ hit }: { hit: ConflictHit }) {
 
 /** Listan; `className` placerar den i gruppen eller ovanför bedömningen. */
 export function ConflictHitList({ matterId, className = "mt-2" }: { matterId: MatterId; className?: string }) {
-  const matter = trpc.matter.getById.useQuery({ id: matterId });
+  const t = useTRPC();
+  const matter = useQuery(t.matter.getById.queryOptions({ id: matterId }));
   const m: HitsMatter | undefined = matter.data;
   if (m?.conflictCheckStatus === "HITS" && !m.conflictCheckResults) {
     return <p className={`${className} text-sm text-gray-600`}>Kör jävskontrollen igen för att se träffarna.</p>;

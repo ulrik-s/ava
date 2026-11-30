@@ -64,7 +64,7 @@ let fake: FakeTrpcLink = fakeTrpcLink(handlers);
 const recorded = (): unknown[] => fake.calls.filter((c) => c.path === "kostnadsrakning.record").map((c) => c.input);
 
 /** Renderar modalen och väntar tills postlistan har lästs in (eller fastnat i inläsning). */
-/** Under båda bindningarna: domstolsväljaren (#1891) läser fortfarande den klassiska `trpc`. */
+/** Under appens egna tRPC-providers (`renderWithFakeTrpc`), med domstolsväljaren (#1891). */
 async function renderModal(ui: ReactElement): Promise<void> {
   const view = renderWithFakeTrpc(ui, handlers);
   fake = view.fake;

@@ -3,34 +3,33 @@
  */
 
 import { screen, fireEvent } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, describe, it, expect, vi } from "vitest-compat";
 import { DocumentsListView } from "@/components/documents/_documents-list-view";
 import { asId } from "@/lib/shared/schemas/ids";
-import { NEW_TRPC_BINDING, renderWithNewTrpc } from "../../helpers/trpc-classic-mock";
+import { DATA_TABLE_HANDLERS } from "../../helpers/trpc-both-fake";
+import type { TrpcHandlers } from "../../helpers/trpc-fake";
+import { renderWithSeededTrpc, seedDataTable, type SeededTrpcRender } from "../../helpers/trpc-seeded";
 
 /** Sparade kolumninställningar (DataTable läser dem via `prefs.get`). */
 const persisted = { data: undefined as undefined | { user: unknown; org: unknown } };
 
 // Office 365-konfigurationen (#1951): av som standard, så att Maila… inte syns.
 vi.mock("@/components/documents/use-office365-configured", () => ({ useOffice365Configured: () => false }));
-vi.mock("@/lib/client/trpc", () => ({
-  ...NEW_TRPC_BINDING,
-  trpc: {
-    useUtils: () => ({ prefs: { get: { invalidate: vi.fn() } }, document: { partsByMatter: { invalidate: vi.fn() }, tree: { invalidate: vi.fn() } } }),
-    user: { current: { useQuery: () => ({ data: { id: "u1", role: "LAWYER" } }) } },
-    document: {
-      takeoverLease: { useMutation: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }) },
-      setPartKind: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-    },
-    prefs: {
-      get: { useQuery: () => ({ data: persisted.data, isLoading: false }) },
-      save: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clear: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      setOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clearOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-    },
-  },
-}));
+/** Svaren listan och dess rader kan be om: kolumnval, lease-övertagande och delarnas typ. */
+const HANDLERS: TrpcHandlers = {
+  ...DATA_TABLE_HANDLERS,
+  "document.takeoverLease": () => ({}),
+  "document.setPartKind": () => ({}),
+  "prefs.save": () => ({}),
+  "prefs.clear": () => ({}),
+};
+
+/** Renderar under den nya bindningen, med listans sparade kolumnval och den inloggade i cachen. */
+function renderView(ui: ReactElement): SeededTrpcRender {
+  return renderWithSeededTrpc(ui, HANDLERS, seedDataTable("list.matter-documents.m1", persisted.data, { id: "u1", role: "LAWYER" }));
+}
+
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const baseDoc = (overrides: any = {}) => ({
@@ -67,7 +66,7 @@ const baseFolder = (id: string, name: string, parentId: string | null = null) =>
 
 describe("DocumentsListView", () => {
   it("tipset säger Mapp-vy när ärendet har mappar (#1804)", () => {
-    renderWithNewTrpc(
+    renderView(
       <DocumentsListView
         matterId={asId<"MatterId">("m1")} folders={[baseFolder("f1", "Inlagor")]}
         documents={[]} onDelete={() => {}} onReanalyze={() => {}} {...idle}
@@ -78,7 +77,7 @@ describe("DocumentsListView", () => {
   });
 
   it("#1220: Typ-kolumnen visar etiketter (inte koder) och delarna i sammansatta dokument", () => {
-    renderWithNewTrpc(
+    renderView(
       <DocumentsListView
         matterId={asId<"MatterId">("m1")} folders={[]}
         documents={[
@@ -99,7 +98,7 @@ describe("DocumentsListView", () => {
   });
 
   it("renderar tomt-state när inga docs", () => {
-    renderWithNewTrpc(
+    renderView(
       <DocumentsListView
         matterId={asId<"MatterId">("m1")} documents={[]} folders={[]}
         onDelete={() => {}} onReanalyze={() => {}} {...idle}
@@ -111,7 +110,7 @@ describe("DocumentsListView", () => {
   it("renderar dokumentens filnamn, typ, mapp-path", () => {
     const folder = baseFolder("f1", "Underlag");
     const doc = baseDoc({ folderId: "f1" });
-    renderWithNewTrpc(
+    renderView(
       <DocumentsListView
         matterId={asId<"MatterId">("m1")} documents={[doc]} folders={[folder]}
         onDelete={() => {}} onReanalyze={() => {}} {...idle}
@@ -126,7 +125,7 @@ describe("DocumentsListView", () => {
     const f1 = baseFolder("f1", "Parent");
     const f2 = baseFolder("f2", "Child", "f1");
     const doc = baseDoc({ folderId: "f2" });
-    renderWithNewTrpc(
+    renderView(
       <DocumentsListView
         matterId={asId<"MatterId">("m1")} documents={[doc]} folders={[f1, f2]}
         onDelete={() => {}} onReanalyze={() => {}} {...idle}
@@ -138,7 +137,7 @@ describe("DocumentsListView", () => {
   it("uploadedBy=undefined kraschar inte — visar '—'", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const doc = baseDoc({ uploadedBy: undefined } as any);
-    renderWithNewTrpc(
+    renderView(
       <DocumentsListView
         matterId={asId<"MatterId">("m1")} documents={[doc]} folders={[]}
         onDelete={() => {}} onReanalyze={() => {}} {...idle}
@@ -150,7 +149,7 @@ describe("DocumentsListView", () => {
 
   it("filnamnet renderas som klickbar knapp (default: openDocumentSmart)", () => {
     const doc = baseDoc();
-    renderWithNewTrpc(
+    renderView(
       <DocumentsListView
         matterId={asId<"MatterId">("m1")} documents={[doc]} folders={[]}
         onDelete={() => {}} onReanalyze={() => {}} {...idle}
@@ -168,7 +167,7 @@ describe("DocumentsListView", () => {
     const sibling = baseDoc({
       id: "d2", fileName: "minnesanteckning (din ändring 2027-03-14 09:15).txt", documentType: "Anteckning",
     });
-    renderWithNewTrpc(
+    renderView(
       <DocumentsListView
         matterId={asId<"MatterId">("m1")} documents={[original, sibling]} folders={[]}
         onDelete={() => {}} onReanalyze={() => {}} {...idle}
@@ -189,7 +188,7 @@ describe("DocumentsListView", () => {
  */
 describe("DocumentsListView — kebab-menyn (#983)", () => {
   function renderRow() {
-    renderWithNewTrpc(
+    renderView(
       <DocumentsListView
         matterId={asId<"MatterId">("m1")} documents={[baseDoc()]} folders={[]}
         onDelete={() => {}} onReanalyze={() => {}} {...idle}
@@ -210,7 +209,7 @@ describe("DocumentsListView — kebab-menyn (#983)", () => {
     const onDelete = vi.fn();
     const confirmSpy = vi.spyOn(globalThis, "confirm").mockReturnValue(true);
     try {
-      renderWithNewTrpc(
+      renderView(
         <DocumentsListView
           matterId={asId<"MatterId">("m1")} documents={[baseDoc()]} folders={[]}
           onDelete={onDelete} onReanalyze={() => {}} {...idle}
@@ -233,7 +232,7 @@ describe("DocumentsListView — kebab-menyn (#983)", () => {
  */
 describe("DocumentsListView — kolumner på små skärmar (#983)", () => {
   it("sekundära kolumner bär responsiv döljning; filnamnet gör det inte", () => {
-    renderWithNewTrpc(
+    renderView(
       <DocumentsListView
         matterId={asId<"MatterId">("m1")} documents={[baseDoc()]} folders={[]}
         onDelete={() => {}} onReanalyze={() => {}} {...idle}
@@ -258,7 +257,7 @@ describe("DocumentsListView — ingen kolumn Storlek (#1803)", () => {
   afterEach(() => { persisted.data = undefined; });
 
   function renderList(): void {
-    renderWithNewTrpc(
+    renderView(
       <DocumentsListView
         matterId={asId<"MatterId">("m1")} documents={[baseDoc({ sizeBytes: 5_000_000 })]} folders={[]}
         onDelete={() => {}} onReanalyze={() => {}} {...idle}
@@ -293,7 +292,7 @@ describe("DocumentsListView — ingen kolumn Storlek (#1803)", () => {
  */
 describe("DocumentsListView — namncellen och statusen (#1796)", () => {
   function renderList(docs: ReturnType<typeof baseDoc>[], props: Partial<typeof idle> = {}) {
-    renderWithNewTrpc(
+    renderView(
       <DocumentsListView
         matterId={asId<"MatterId">("m1")} documents={docs} folders={[]}
         onDelete={() => {}} onReanalyze={() => {}} {...idle} {...props}
@@ -346,7 +345,7 @@ describe("DocumentsListView — namncellen och statusen (#1796)", () => {
 
   it("\"Analysera (AI)\" går att välja när ingen analys pågår", () => {
     const onReanalyze = vi.fn();
-    renderWithNewTrpc(
+    renderView(
       <DocumentsListView
         matterId={asId<"MatterId">("m1")} documents={[baseDoc()]} folders={[]}
         onDelete={() => {}} onReanalyze={onReanalyze} {...idle}

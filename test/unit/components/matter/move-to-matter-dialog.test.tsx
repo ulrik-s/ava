@@ -5,26 +5,32 @@
  * aktiva ärendena.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import type { QueryClient } from "@tanstack/react-query";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest-compat";
 import { MoveToMatterDialog, type MoveToMatterDialogProps } from "@/components/matter/move-to-matter-dialog";
 import { asId } from "@/lib/shared/schemas/ids";
+import { callsTo } from "../../../helpers/trpc-both-fake";
+import { never } from "../../../helpers/trpc-fake";
+import { renderWithSeededTrpc, seedQuery, type TrpcProxy } from "../../../helpers/trpc-seeded";
 
 const MATTERS = [
   { id: asId<"MatterId">("m1"), matterNumber: "2026-0001", title: "Vårdnad" },
   { id: asId<"MatterId">("m2"), matterNumber: "2026-0002", title: "Arvskifte" },
 ];
 
-const listQuery = vi.fn((_input: unknown): { data: { matters: typeof MATTERS } | undefined } => ({ data: { matters: MATTERS } }));
-vi.mock("@/lib/client/trpc", () => ({
-  trpc: { matter: { list: { useQuery: (input: unknown) => listQuery(input) } } },
-}));
+const ACTIVE = { pageSize: 500, status: "ACTIVE" } as const;
 
-function renderDialog(over: Partial<MoveToMatterDialogProps> = {}) {
+/** De aktiva ärendena i cachen, som efter första hämtningen. */
+const seedMatters = (t: TrpcProxy, qc: QueryClient): void => {
+  seedQuery(qc, t.matter.list.queryKey(ACTIVE), { matters: MATTERS });
+};
+
+function renderDialog(over: Partial<MoveToMatterDialogProps> = {}, seed: typeof seedMatters = seedMatters) {
   const props: MoveToMatterDialogProps = {
     open: true, onClose: vi.fn(), count: 3, noun: "tidsposter", onMove: vi.fn(), ...over,
   };
-  const view = render(<MoveToMatterDialog {...props} />);
+  const view = renderWithSeededTrpc(<MoveToMatterDialog {...props} />, { "matter.list": never }, seed);
   return { ...view, props };
 }
 
@@ -40,14 +46,13 @@ describe("MoveToMatterDialog", () => {
     expect(options(container)).toEqual(["2026-0001 — Vårdnad", "2026-0002 — Arvskifte"]);
   });
 
-  it("hämtar själv de aktiva ärendena", () => {
-    renderDialog();
-    expect(listQuery).toHaveBeenCalledWith({ pageSize: 500, status: "ACTIVE" });
+  it("hämtar själv de aktiva ärendena", async () => {
+    const { fake } = renderDialog({}, () => {});
+    await waitFor(() => expect(callsTo(fake, "matter.list")).toEqual([ACTIVE]));
   });
 
   it("utan svar än: inga ärenden att välja", () => {
-    listQuery.mockReturnValueOnce({ data: undefined });
-    const { container } = renderDialog();
+    const { container } = renderDialog({}, () => {});
     expect(options(container)).toEqual([]);
   });
 

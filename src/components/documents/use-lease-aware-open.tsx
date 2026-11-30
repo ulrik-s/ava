@@ -7,11 +7,12 @@
  * "Öppna ändå". Tar över via `document.takeoverLease` och öppnar om.
  */
 
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ModalState } from "@/components/documents/external-edit-modal";
 import { LeaseModal } from "@/components/documents/lease-modal";
 import type { OpenOpts } from "@/lib/client/firma/open-document-externally";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 
 interface OpenableDoc {
   id: string;
@@ -33,7 +34,8 @@ export interface LeaseAwareOpen {
 
 export function useLeaseAwareOpen(): LeaseAwareOpen {
   const [pending, setPending] = useState<Pending | null>(null);
-  const takeover = trpc.document.takeoverLease.useMutation();
+  const t = useTRPC();
+  const takeover = useMutation(t.document.takeoverLease.mutationOptions());
 
   const run = async (doc: OpenableDoc, onModal: (m: ModalState) => void, opts: OpenOpts = {}): Promise<void> => {
     const { openDocumentSmart } = await import("@/lib/client/firma/open-document-externally");

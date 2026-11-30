@@ -19,8 +19,8 @@ vi.mock("@/components/shell/ledger-reconnect-banner", () => ({ LedgerReconnectBa
 const currentQuery = { data: undefined as { name?: string } | undefined };
 
 /**
- * Renderar skalet under båda tRPC-bindningarna: AppShell läser `user.current`
- * med den nya, ExternalEditRegistrar (som skalet monterar) ännu med den klassiska.
+ * Renderar skalet under appens egna tRPC-providers (`renderWithFakeTrpc`):
+ * AppShell läser `user.current`, och skalet monterar ExternalEditRegistrar.
  */
 function renderShell(children: React.ReactNode) {
   return renderWithFakeTrpc(<AppShell>{children}</AppShell>, { "user.current": () => currentQuery.data ?? null });

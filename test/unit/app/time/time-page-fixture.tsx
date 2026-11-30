@@ -1,9 +1,9 @@
 /**
  * Gemensam rendering av `/time` (`TimePage`) för sidans tester (#1928): svar på
  * alla procedurer sidan och dess barn läser, ur ett tillstånd som testet
- * ändrar före renderingen. Sidan använder `useTRPC()`, men barnen (formuläret,
- * flytten, sparandet) är ännu klassiska, så båda bindningarna monteras
- * (`renderWithFakeTrpc`). Förebild: `test/unit/app/matters/time-section-fixture.tsx`.
+ * ändrar före renderingen. Sidan och barnen (formuläret, flytten, sparandet)
+ * monteras under appens egna tRPC-providers (`renderWithFakeTrpc`).
+ * Förebild: `test/unit/app/matters/time-section-fixture.tsx`.
  */
 
 import { act } from "@testing-library/react";

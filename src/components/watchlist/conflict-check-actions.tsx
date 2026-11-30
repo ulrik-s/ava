@@ -8,8 +8,9 @@
  * alla ärenden.
  */
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { mayReviewConflicts } from "@/lib/shared/conflict-roles";
 import { userRoleSchema } from "@/lib/shared/schemas/enums";
 import type { MatterId } from "@/lib/shared/schemas/ids";
@@ -20,17 +21,19 @@ const PRIMARY = "px-3 py-1.5 text-sm rounded bg-blue-600 text-white hover:bg-blu
 
 /** Invalidera allt som visar kontrollen: ärendet, Att bevaka och Att åtgärda (#1734). */
 function useRefresh(matterId: MatterId): () => void {
-  const utils = trpc.useUtils();
+  const t = useTRPC();
+  const queryClient = useQueryClient();
   return () => {
-    void utils.watchlist.list.invalidate();
-    void utils.watchlist.actionItems.invalidate();
-    void utils.matter.getById.invalidate({ id: matterId });
+    void queryClient.invalidateQueries(t.watchlist.list.queryFilter());
+    void queryClient.invalidateQueries(t.watchlist.actionItems.queryFilter());
+    void queryClient.invalidateQueries(t.matter.getById.queryFilter({ id: matterId }));
   };
 }
 
 export function ConflictCheckActions({ matterId, hasHits }: { matterId: MatterId; hasHits: boolean }) {
   const refresh = useRefresh(matterId);
-  const recheck = trpc.matter.checkConflicts.useMutation({ onSuccess: refresh });
+  const t = useTRPC();
+  const recheck = useMutation(t.matter.checkConflicts.mutationOptions({ onSuccess: refresh }));
   return (
     <div className="mt-2 space-y-2">
       <button type="button" disabled={recheck.isPending} onClick={() => recheck.mutate({ id: matterId })} className={SECONDARY}>
@@ -43,7 +46,8 @@ export function ConflictCheckActions({ matterId, hasHits }: { matterId: MatterId
 
 /** Bedömningen: bara för advokat och admin. */
 function ReviewHits({ matterId, onDone }: { matterId: MatterId; onDone: () => void }) {
-  const me = trpc.user.current.useQuery();
+  const t = useTRPC();
+  const me = useQuery(t.user.current.queryOptions());
   const [open, setOpen] = useState(false);
   if (!me.data) return null;
   const role = userRoleSchema.safeParse(me.data.role);
@@ -65,7 +69,8 @@ function ReviewForm({ matterId, onDone, onCancel }: { matterId: MatterId; onDone
   const noteId = useId();
   const [note, setNote] = useState("");
   const hits = useVisibleConflictHits(matterId);
-  const reviewed = trpc.matter.markConflictsReviewed.useMutation({ onSuccess: onDone, onError: onDone });
+  const t = useTRPC();
+  const reviewed = useMutation(t.matter.markConflictsReviewed.mutationOptions({ onSuccess: onDone, onError: onDone }));
   const submit = (e: React.FormEvent): void => {
     e.preventDefault();
     const seen = hits.map(({ contactId, matterId: hitMatterId, role }) => ({ contactId, matterId: hitMatterId, role }));

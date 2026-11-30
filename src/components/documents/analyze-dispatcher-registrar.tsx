@@ -6,13 +6,15 @@
  * i DemoBootstrap-trädet under tRPC-providern.
  */
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { setAnalyzeDispatcher } from "@/lib/client/jobs/analyze-dispatch";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 
 export function AnalyzeDispatcherRegistrar() {
-  const updateMetadata = trpc.document.updateMetadata.useMutation();
-  const utils = trpc.useUtils();
+  const t = useTRPC();
+  const updateMetadata = useMutation(t.document.updateMetadata.mutationOptions());
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     setAnalyzeDispatcher(async ({ documentId, kind, analyzedAt, analysisStatus }) => {
@@ -24,10 +26,10 @@ export function AnalyzeDispatcherRegistrar() {
         analysisStatus,
       });
       // Invalidera så document-tree i UI:n re-fetchar med uppdaterad metadata
-      await utils.document.tree.invalidate();
+      await queryClient.invalidateQueries(t.document.tree.queryFilter());
     });
     return () => setAnalyzeDispatcher(null);
-  }, [updateMetadata, utils]);
+  }, [updateMetadata, queryClient, t]);
 
   return null;
 }

@@ -13,7 +13,7 @@ const statusActions = { close: vi.fn(), reopen: vi.fn(), keepActive: vi.fn(), is
 vi.mock("@/components/matter/use-matter-status-actions", () => ({ useMatterStatusActions: () => statusActions }));
 vi.mock("@/components/sync/stale-devices-notice", () => ({ StaleDevicesNotice: () => <p>stale-devices-stub</p> }));
 vi.mock("@/components/sync/rejected-changes-notice", () => ({ RejectedChangesNotice: () => <p>rejected-changes-stub</p> }));
-/** Renderar sidan under båda bindningarna (listans jävskontroll-knappar är fortfarande klassiska). */
+/** Renderar sidan under appens egna tRPC-providers (`renderWithFakeTrpc`). */
 async function renderPage() {
   const view = renderWithFakeTrpc(<ActionItemsPage />, {
     "watchlist.actionItems": () => (itemsData === undefined ? never() : itemsData),

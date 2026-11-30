@@ -10,11 +10,11 @@
  */
 
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest-compat";
 import { DocumentBrowser } from "@/components/documents/document-browser";
 import { asId } from "@/lib/shared/schemas/ids";
-import { NEW_TRPC_BINDING, renderWithNewTrpc } from "../../helpers/trpc-classic-mock";
+import { callsTo, DATA_TABLE_HANDLERS, renderWithFakeTrpc, settled, type FakeTrpcRender } from "../../helpers/trpc-both-fake";
+import type { TrpcHandlers } from "../../helpers/trpc-fake";
 
 vi.mock("@/components/documents/use-office365-configured", () => ({ useOffice365Configured: () => false }));
 vi.mock("@/lib/client/fsa/handle-store", () => ({
@@ -41,69 +41,40 @@ vi.mock("@/lib/client/backend/save-document-content", () => ({ saveDocumentConte
 
 type Doc = Record<string, unknown>;
 
-/** `document.tree` som ett litet lager: en ändring renderar om vyn, som React Query. */
-const tree = {
-  data: { folders: [] as Doc[], documents: [] as Doc[] },
-  listeners: new Set<() => void>(),
-  set(documents: Doc[]): void {
-    tree.data = { folders: [], documents };
-    for (const l of tree.listeners) l();
-  },
-};
-const subscribe = (l: () => void): (() => void) => { tree.listeners.add(l); return () => { tree.listeners.delete(l); }; };
-function useTree() {
-  return { data: useSyncExternalStore(subscribe, () => tree.data), isLoading: false };
+/** Lagrets rader: det `document.tree` svarar med när trädet läses om. */
+let stored: Doc[] = [];
+
+/** Lagrets rad för ett registrerat dokument. */
+function storedRow(input: unknown): Doc {
+  return {
+    ...(typeof input === "object" && input !== null ? input : {}),
+    version: 1, uploadedById: "u1", uploadedBy: { name: "Lena Lawyer" }, createdAt: new Date("2026-11-27"),
+    title: null, documentType: null, summary: null, analyzedAt: null, analysisError: null,
+  };
 }
 
-/** Lagrets rad för det registrerade dokumentet (efter omläsningen av trädet). */
-let stored: Doc[] = [];
-const register = {
-  mutateAsync: vi.fn(async (input: Doc) => {
+/** Svaren: trädet ur lagret, register väntar på grinden och lägger raden i lagret. */
+const HANDLERS: TrpcHandlers = {
+  ...DATA_TABLE_HANDLERS,
+  "document.tree": () => ({ folders: [], documents: stored }),
+  "document.partsByMatter": () => [],
+  "organization.getSettings": () => ({ documentKinds: [] }),
+  "document.register": async (input) => {
     await registerGate.promise;
-    stored = [{
-      ...input, version: 1, uploadedById: "u1", uploadedBy: { name: "Lena Lawyer" }, createdAt: new Date("2026-11-27"),
-      title: null, documentType: null, summary: null, analyzedAt: null, analysisError: null,
-    }];
-  }),
-  mutate: vi.fn(),
-  isPending: false,
-};
-/** Omläsningen: trädet hämtas om och visar lagrets rader. */
-const treeInvalidate = vi.fn(() => { tree.set(stored); return Promise.resolve(); });
-
-const stub = () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false });
-vi.mock("@/lib/client/trpc", () => ({
-  ...NEW_TRPC_BINDING,
-  trpc: {
-    useUtils: () => ({
-      client: { document: { uploadContent: { mutate: vi.fn() } } },
-      document: { tree: { invalidate: treeInvalidate }, partsByMatter: { invalidate: vi.fn() } },
-    }),
-    document: {
-      tree: { useQuery: useTree },
-      partsByMatter: { useQuery: () => ({ data: [] }) },
-      setPartKind: { useMutation: stub },
-      createFolder: { useMutation: stub },
-      renameFolder: { useMutation: stub },
-      deleteFolder: { useMutation: stub },
-      moveDocument: { useMutation: stub },
-      moveFolder: { useMutation: stub },
-      delete: { useMutation: stub },
-      analyze: { useMutation: stub },
-      register: { useMutation: () => register },
-      takeoverLease: { useMutation: stub },
-    },
-    organization: { getSettings: { useQuery: () => ({ data: { documentKinds: [] } }) } },
-    prefs: {
-      get: { useQuery: () => ({ data: undefined, isLoading: false }) },
-      save: { useMutation: stub },
-      clear: { useMutation: stub },
-      setOrgDefault: { useMutation: stub },
-      clearOrgDefault: { useMutation: stub },
-    },
-    user: { current: { useQuery: () => ({ data: { id: "u1", role: "LAWYER" } }) } },
+    stored = [storedRow(input)];
+    return {};
   },
-}));
+};
+
+/** Renderar dokumentvyn och väntar tills trädet hämtats första gången. */
+async function renderBrowser(): Promise<FakeTrpcRender> {
+  const view = renderWithFakeTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />, HANDLERS);
+  await settled(view);
+  return view;
+}
+
+/** Anropen till `document.register`. */
+const registers = (view: FakeTrpcRender): unknown[] => callsTo(view.fake, "document.register");
 
 const FILE = "brev.pdf";
 
@@ -134,7 +105,6 @@ beforeEach(() => {
   registerGate = gate();
   bytesGate = gate();
   stored = [];
-  tree.set([]);
 });
 
 afterEach(() => {
@@ -145,22 +115,19 @@ describe.each([["list"], ["tree"]])("en uppladdad fil, en rad (#2249) — %s", (
   beforeEach(() => { window.localStorage.setItem("ava.documents.viewMode", viewMode); });
 
   it("placeholder → id-byte → registrering → omläst träd → bytes: alltid en rad", async () => {
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    const view = await renderBrowser();
     upload();
 
     // Placeholdern, och id-bytet: register får dokumentets riktiga id.
-    await waitFor(() => expect(register.mutateAsync).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(registers(view)).toHaveLength(1));
     expect(oneRow()).toMatchObject({ uploading: true });
 
     // Lagret har raden och trädet läses om medan register pågår: placeholdern
     // (samma id) står kvar bredvid lagrets rad. Här blev det två rader.
-    act(() => {
-      const input = register.mutateAsync.mock.calls[0]?.[0];
-      stored = [{ ...input, uploadedById: "u1", uploadedBy: { name: "Lena Lawyer" }, createdAt: new Date("2026-11-27") }];
-      tree.set(stored);
-    });
+    stored = [storedRow(registers(view)[0])];
+    await act(() => view.queryClient.invalidateQueries());
+    await waitFor(() => expect(oneRow().text).toContain("2026-11-27")); // lagrets rad, inte placeholderns dagens datum
     expect(oneRow()).toMatchObject({ uploading: true });
-    expect(oneRow().text).toContain("2026-11-27"); // lagrets rad, inte placeholderns dagens datum
 
     // Registreringen klar och trädet omläst; bytes:en laddas fortfarande upp.
     await act(() => { registerGate.open(); return Promise.resolve(); });
@@ -170,13 +137,13 @@ describe.each([["list"], ["tree"]])("en uppladdad fil, en rad (#2249) — %s", (
     // Bytes:en uppe: raden är klar.
     await act(() => { bytesGate.open(); return Promise.resolve(); });
     await waitFor(() => expect(oneRow().uploading).toBe(false));
-    expect(register.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(registers(view)).toHaveLength(1);
   });
 
   it("fel vid bytes:en: markeringen tas bort och raden står kvar en gång", async () => {
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    const view = await renderBrowser();
     upload();
-    await waitFor(() => expect(register.mutateAsync).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(registers(view)).toHaveLength(1));
     await act(() => { registerGate.open(); return Promise.resolve(); });
     await waitFor(() => expect(saveDocumentContent).toHaveBeenCalledTimes(1));
     await act(() => { bytesGate.fail(new Error("nätet borta")); return Promise.resolve(); });
@@ -185,9 +152,9 @@ describe.each([["list"], ["tree"]])("en uppladdad fil, en rad (#2249) — %s", (
   });
 
   it("fel vid registreringen: ingen rad blir kvar", async () => {
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    const view = await renderBrowser();
     upload();
-    await waitFor(() => expect(register.mutateAsync).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(registers(view)).toHaveLength(1));
     await act(() => { registerGate.fail(new Error("för stor")); return Promise.resolve(); });
     await waitFor(() => expect(screen.getByText(/brev\.pdf: för stor/)).toBeInTheDocument());
     expect(rowsFor(FILE)).toHaveLength(0);

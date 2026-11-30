@@ -1831,9 +1831,6 @@
   "test/unit/components/extract-text-dispatcher-registrar.test.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
-    },
-    "@typescript-eslint/require-await": {
-      "count": 1
     }
   },
   "test/unit/components/helper-auto-config.test.tsx": {

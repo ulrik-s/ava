@@ -8,7 +8,8 @@
  * inkomstdata, och gränsbeloppet ändras) — texten påminner om kontrollen.
  */
 
-import { trpc } from "@/lib/client/trpc";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTRPC } from "@/lib/client/trpc";
 import { toIsoDate } from "@/lib/shared/iso-date";
 import type { PaymentMethod } from "@/lib/shared/schemas/enums";
 import type { MatterId } from "@/lib/shared/schemas/ids";
@@ -18,10 +19,11 @@ export function RattsskyddNekadBanner({ matterId, paymentMethod, rattsskyddNekad
   paymentMethod: PaymentMethod;
   rattsskyddNekadAt: Date | string | null | undefined;
 }) {
-  const utils = trpc.useUtils();
-  const update = trpc.matter.update.useMutation({
-    onSuccess: () => { void utils.matter.getById.invalidate({ id: matterId }); },
-  });
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const update = useMutation(t.matter.update.mutationOptions({
+    onSuccess: () => { void queryClient.invalidateQueries(t.matter.getById.queryFilter({ id: matterId })); },
+  }));
   if (paymentMethod !== "RATTSSKYDD" || !rattsskyddNekadAt) return null;
   return (
     <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
