@@ -1,6 +1,6 @@
 # ADR 0041 — Webbappens React-bindning för tRPC: `@trpc/tanstack-react-query`
 
-**Status:** Antagen · **Datum:** 2026-11-25 · **Issue:** #1926 · **Intag:** ava-feedback#54
+**Status:** Antagen · Genomförd 2026-11-30 (#1930) · **Datum:** 2026-11-25 · **Issue:** #1926 · **Intag:** ava-feedback#54
 **Bygger på:** [ADR 0016](0016-server-first-med-offline-first-klient.md), [ADR 0031](0031-helpern-som-tunn-trpc-klient.md), [ADR 0035](0035-ava-cli-och-mcp-over-approuter.md)
 
 ## Kontext
@@ -27,7 +27,9 @@ Under flytten finns båda bindningarna, med samma klient och samma QueryClient
 (`src/components/shell/trpc-providers.tsx`), så att en invalidering på ena sidan
 når den andra. Spärrtestet `test/unit/lib/client/classic-trpc-allowlist.test.ts`
 låter bara de gamla filerna importera den klassiska `trpc`, och listan får bara
-krympa. Ny kod skrivs på det nya sättet. Komponenttester använder
+krympa. Ny kod skrivs på det nya sättet. När listan var tom togs den klassiska
+bindningen, `@trpc/react-query` och spärrtestet bort (#1930); typkontrollen tar
+över. Komponenttester använder
 `test/helpers/trpc-fake.tsx` (`fakeTrpcLink`, `TrpcTestProvider`).
 
 Kontext-varianten, inte `createTRPCOptionsProxy`: tRPC-klienten byggs först när

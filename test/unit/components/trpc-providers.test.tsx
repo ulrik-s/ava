@@ -1,18 +1,18 @@
 /**
- * Båda tRPC-bindningarna delar klient och cache (#1926, ADR 0041): en
- * mutation på det nya sättet som invaliderar med `queryFilter()` gör att en
- * klassisk `trpc.x.useQuery` hämtar om.
+ * `TrpcProviders` ger en klient och en cache (#1926, ADR 0041): en mutation
+ * som invaliderar med `queryFilter()` gör att en fråga i en annan komponent
+ * hämtar om.
  */
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, it, expect } from "vitest-compat";
 import { TrpcProviders } from "@/components/shell/trpc-providers";
-import { trpc, useTRPC, useTRPCClient } from "@/lib/client/trpc";
+import { useTRPC, useTRPCClient } from "@/lib/client/trpc";
 import { fakeTrpcClient, fakeTrpcLink, testQueryClient } from "../../helpers/trpc-fake";
 import { mutationDefaultsProbe } from "../../helpers/trpc-mutation-defaults";
 
-function ClassicReader() {
-  const q = trpc.prefs.get.useQuery({ key: "k" });
+function Reader() {
+  const q = useQuery(useTRPC().prefs.get.queryOptions({ key: "k" }));
   const n = q.data?.user?.["n"];
   return <p>värde: {typeof n === "number" ? n : "–"}</p>;
 }
@@ -39,7 +39,7 @@ function setup() {
   });
   render(
     <TrpcProviders trpcClient={fakeTrpcClient(fake.link)} queryClient={testQueryClient()}>
-      <ClassicReader />
+      <Reader />
       <NewClearer />
       <RawClientUser />
     </TrpcProviders>,
@@ -47,8 +47,8 @@ function setup() {
   return fake;
 }
 
-describe("TrpcProviders – en klient och en cache för båda bindningarna", () => {
-  it("en ny mutation som invaliderar får den klassiska frågan att hämta om", async () => {
+describe("TrpcProviders – en klient och en cache", () => {
+  it("en mutation som invaliderar får frågan att hämta om", async () => {
     const fake = setup();
     await screen.findByText("värde: 1");
     fireEvent.click(screen.getByText("rensa"));
@@ -63,7 +63,7 @@ describe("TrpcProviders – en klient och en cache för båda bindningarna", () 
     await waitFor(() => expect(fake.calls.at(-1)).toEqual({ path: "prefs.clear", type: "mutation", input: { key: "rå" } }));
   });
 
-  it("den nya bindningen får samma QueryClient (mutationsstandarder når fram)", async () => {
+  it("bindningen får samma QueryClient (mutationsstandarder når fram)", async () => {
     const qc = testQueryClient();
     const { onSuccess, Probe } = mutationDefaultsProbe(qc);
     const fake = fakeTrpcLink({ "prefs.clear": () => ({ ok: true }) });
