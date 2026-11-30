@@ -91,6 +91,8 @@ test("Maila… skickar dokumentet till klienten via Graph, med de uppladdade byt
   await page.getByRole("dialog", { name: "Namnge dokumentet" }).getByRole("button", { name: "Spara" }).click();
   const row = page.getByRole("row").filter({ hasText: fileName });
   await expect(row).toBeVisible({ timeout: 30_000 });
+  // En uppladdad fil är EN rad, också medan bytes:en laddas upp (#2249).
+  await expect(row).toHaveCount(1);
 
   await row.getByLabel("Dokumentåtgärder").click();
   await page.getByRole("menuitem", { name: /Maila…/ }).click();
