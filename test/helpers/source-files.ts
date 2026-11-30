@@ -1,8 +1,8 @@
 /**
  * Gemensam filskanning för kontraktstester som läser källkoden (#1926).
  *
- * Spärrarna `classic-trpc-allowlist.test.ts` och `no-detail-link-regression.test.ts`
- * gick båda igenom en katalog rekursivt. Här finns den skanningen en gång, utan cast:
+ * Spärrar som `no-detail-link-regression.test.ts` går igenom en katalog
+ * rekursivt. Här finns den skanningen en gång, utan cast:
  * `Dirent.parentPath` är katalogen som posten ligger i.
  */
 

@@ -1,11 +1,10 @@
 /**
- * Båda tRPC-bindningarna över en falsk länk (ADR 0041, #1929).
+ * Appens tRPC-providers över en falsk länk (ADR 0041, #1929).
  *
- * En flyttad komponent (`useTRPC()`) kan rendera barn som fortfarande läser den
- * klassiska `trpc` (t.ex. `DataTable`, `ClientPickerDialog`). `TrpcTestProvider`
- * ger bara den nya bindningen; här monteras appens egna `TrpcProviders` med
- * `fakeTrpcLink`, så att båda bindningarna svarar ur samma karta och delar
- * QueryClient — utan `vi.mock` av `@/lib/client/trpc`.
+ * Här monteras appens egna `TrpcProviders` med `fakeTrpcLink`, så att
+ * komponenten och dess barn (t.ex. `DataTable`, `ClientPickerDialog`) svarar
+ * ur samma karta och delar QueryClient — utan `vi.mock` av `@/lib/client/trpc`.
+ * Den klassiska bindningen är borttagen (#1930).
  */
 
 import type { QueryClient } from "@tanstack/react-query";

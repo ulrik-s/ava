@@ -7,7 +7,7 @@ import { screen, fireEvent, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest-compat";
 import JobsPage from "@/app/jobs/page";
 import type { Job } from "@/lib/client/jobs/job-queue";
-import { NEW_TRPC_BINDING, renderWithNewTrpc } from "../../../helpers/trpc-classic-mock";
+import { renderWithNewTrpc } from "../../../helpers/trpc-classic-mock";
 
 // Importeras efter mockarna (bun/vitest hoistar vi.mock).
 
@@ -24,21 +24,6 @@ vi.mock("@/components/layout/panel-page", () => ({
   ),
 }));
 
-vi.mock("@/lib/client/trpc", () => ({
-  ...NEW_TRPC_BINDING,
-  trpc: {
-    useUtils: () => ({ prefs: { get: { invalidate: vi.fn() } } }),
-    // DataTable (#1146) läser/sparar vy-inställningar.
-    prefs: {
-      get: { useQuery: () => ({ data: undefined, isLoading: false }) },
-      save: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clear: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      setOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clearOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-    },
-    user: { current: { useQuery: () => ({ data: { id: "u1", role: "LAWYER" } }) } },
-  },
-}));
 vi.mock("@/lib/client/jobs/use-jobs", () => ({ useJobs: () => JOBS }));
 vi.mock("@/lib/client/jobs/job-queue", () => ({
   jobQueue: { cancel, retry, clearFinished },

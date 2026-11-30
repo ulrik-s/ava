@@ -1,21 +1,14 @@
-import { createTRPCReact } from "@trpc/react-query";
 import { createTRPCContext } from "@trpc/tanstack-react-query";
 import type { AppRouter } from "@/lib/server/routers/_app";
 
 /**
- * Den klassiska React-bindningen (`trpc.x.y.useQuery(…)`). Utfasad: ny kod
- * använder `useTRPC()` nedan. Filerna flyttas en i taget, och spärrtestet
- * `test/unit/lib/client/classic-trpc-allowlist.test.ts` listar de som får
- * använda den (ADR 0041).
+ * Webbappens React-bindning för tRPC (ADR 0041): `@trpc/tanstack-react-query`.
+ * Den klassiska `createTRPCReact` ur `@trpc/react-query` togs bort när alla
+ * filer flyttats (#1930).
  */
-export const trpc = createTRPCReact<AppRouter>();
-
 const context = createTRPCContext<AppRouter>();
 
-/**
- * Providern för den nya bindningen. Får samma `trpcClient` och `queryClient`
- * som `trpc.Provider`, så att cachen och invalideringarna delas (ADR 0041).
- */
+/** Providern: får appens `trpcClient` och `queryClient` (`TrpcProviders`). */
 export const TRPCProvider = context.TRPCProvider;
 
 /**
