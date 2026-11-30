@@ -159,6 +159,8 @@ export function buildRelations(getSource: GetSource): DemoRelations {
       documents: r("documents", "invoiceId", "id"), // genererade faktura-/underlag-dokument
       creditNote: r("invoices", "creditedInvoiceId", "id", "one"),
       creditedInvoice: r("invoices", "id", "creditedInvoiceId", "one"),
+      // Körningarna som pekar på fakturan: fakturans ursprung (#2357).
+      billingRuns: r("billingRuns", "invoiceId", "id", "many"),
     },
     invoiceDispatches: {
       // dispatch→invoice→matter: ger workern faktura-detaljer (include) + org-

@@ -6,13 +6,13 @@
 
 import { describe, expect, it } from "vitest-compat";
 import {
-  ISSUED_CANCEL_REASON, PAID_REDO_REASON, WRITTEN_OFF_REDO_REASON, redoFactsOf, redoOption, type RedoFacts,
+  ISSUED_CANCEL_REASON, KOSTNADSRAKNING_REDO_REASON, PAID_REDO_REASON, WRITTEN_OFF_REDO_REASON, redoFactsOf, redoOption, type RedoFacts,
 } from "@/lib/shared/billing/invoice-redo";
 import { asId } from "@/lib/shared/schemas/ids";
 import { releasePatch } from "@/lib/shared/time-entry-lock";
 
 const base: RedoFacts = {
-  status: "DRAFT", invoiceType: "FINAL", purpose: null, hasSettlementBreakdown: false,
+  origin: { kind: "none" }, status: "DRAFT", invoiceType: "FINAL", purpose: null, hasSettlementBreakdown: false,
   ledgerRef: null, hasCreditNote: false, paidOre: 0, writtenOffOre: 0, liveDeductingFinals: [],
 };
 
@@ -39,6 +39,8 @@ describe("redoOption", () => {
     ["betald", { status: "PAID", paidOre: 100 }, PAID_REDO_REASON],
     ["delbetald", { status: "SENT", paidOre: 1 }, PAID_REDO_REASON],
     ["kundförlust", { status: "BAD_DEBT", writtenOffOre: 100 }, WRITTEN_OFF_REDO_REASON],
+    ["utkast ur en kostnadsräkning", { origin: { kind: "kostnadsrakning" } }, KOSTNADSRAKNING_REDO_REASON],
+    ["skickad ur en kostnadsräkning", { origin: { kind: "kostnadsrakning" }, status: "SENT" }, KOSTNADSRAKNING_REDO_REASON],
     ["delvis avskriven", { status: "SENT", writtenOffOre: 1 }, WRITTEN_OFF_REDO_REASON],
   ];
   for (const [name, facts, reason] of blocked) {
@@ -48,6 +50,11 @@ describe("redoOption", () => {
       if (option.kind === "blocked") expect(option.reason).toMatch(reason);
     });
   }
+
+  it("ursprunget kostnadsräkning ger serverns skäl före alla andra (som före #2357)", () => {
+    const option = redoOption({ ...base, origin: { kind: "kostnadsrakning" }, status: "CANCELLED", paidOre: 1 });
+    expect(option).toEqual({ kind: "blocked", reason: KOSTNADSRAKNING_REDO_REASON });
+  });
 
   it("en ACCONTO med settlementBreakdown (acontots nedbrytning) är ingen slutreglering", () => {
     expect(redoOption({ ...base, invoiceType: "ACCONTO", hasSettlementBreakdown: true })).toEqual({ kind: "void" });
@@ -70,6 +77,7 @@ describe("redoFactsOf", () => {
       ],
     }, { ledgerRef: "A/1", paidOre: 5, writtenOffOre: 6 });
     expect(facts).toEqual({
+      origin: { kind: "none" },
       status: "SENT", invoiceType: "ACCONTO", purpose: undefined, hasSettlementBreakdown: true, hasCreditNote: false,
       liveDeductingFinals: ["F-2", "(utan nummer)"], ledgerRef: "A/1", paidOre: 5, writtenOffOre: 6,
     });
@@ -77,7 +85,15 @@ describe("redoFactsOf", () => {
 
   it("utan relationer: inga avdragande slutfakturor och ingen kreditnota", () => {
     const facts = redoFactsOf({ status: "DRAFT", invoiceType: "FINAL" }, { ledgerRef: null, paidOre: 0, writtenOffOre: 0 });
-    expect(facts).toMatchObject({ hasCreditNote: false, hasSettlementBreakdown: false, liveDeductingFinals: [] });
+    expect(facts).toMatchObject({ origin: { kind: "none" }, hasCreditNote: false, hasSettlementBreakdown: false, liveDeductingFinals: [] });
+  });
+
+  it("ursprunget: en KOSTNADSRAKNING-körning ger kostnadsräkning, andra körningar inget (#2357)", () => {
+    const ledger = { ledgerRef: null, paidOre: 0, writtenOffOre: 0 };
+    const inv = { status: "DRAFT", invoiceType: "FINAL" } as const;
+    expect(redoFactsOf({ ...inv, billingRuns: [{ type: "FINAL" }, { type: "KOSTNADSRAKNING" }] }, ledger).origin)
+      .toEqual({ kind: "kostnadsrakning" });
+    expect(redoFactsOf({ ...inv, billingRuns: [{ type: "FINAL" }] }, ledger).origin).toEqual({ kind: "none" });
   });
 });
 

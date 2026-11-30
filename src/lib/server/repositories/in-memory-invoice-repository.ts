@@ -48,9 +48,12 @@ export class InMemoryInvoiceRepository extends InMemoryRepository<Invoice> imple
         deductedOnFinals: { include: { finalInvoice: true } },
         creditedInvoice: true,
         creditNote: true,
+        billingRuns: true,
       },
     })) as InvoiceFull | null;
-    return row && !(row as { deletedAt?: unknown }).deletedAt ? row : null;
+    if (!row || (row as { deletedAt?: unknown }).deletedAt) return null;
+    // Raderade körningar utelämnas, som `billingRuns.listByInvoice` (#2357).
+    return { ...row, billingRuns: row.billingRuns.filter((r) => !r.deletedAt) };
   }
 
   async getByIdWithRelations(id: InvoiceId, organizationId: OrganizationId): Promise<InvoiceWithRelations | null> {

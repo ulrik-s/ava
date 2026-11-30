@@ -11,7 +11,7 @@
  */
 
 import type {
-  AccontoDeduction, Expense, Invoice, Payment, PaymentPlan, PaymentPlanReminder, TimeEntry, WriteOff,
+  AccontoDeduction, BillingRun, Expense, Invoice, Payment, PaymentPlan, PaymentPlanReminder, TimeEntry, WriteOff,
 } from "@/lib/shared/schemas/billing";
 import type { Document } from "@/lib/shared/schemas/document";
 import type { InvoiceId, MatterId, OrganizationId } from "@/lib/shared/schemas/ids";
@@ -46,6 +46,11 @@ export interface InvoiceFull extends InvoiceWithRelations {
   deductedOnFinals: Array<AccontoDeduction & { finalInvoice: Invoice | null }>;
   creditedInvoice: Pick<Invoice, "id" | "invoiceDate" | "amount" | "invoiceType"> | null;
   creditNote: Pick<Invoice, "id" | "invoiceDate" | "amount"> | null;
+  /**
+   * Körningarna som pekar på fakturan (`billingRun.invoiceId`), ej raderade.
+   * Ger fakturans ursprung till "Fel på fakturan?" (`redoFactsOf`, #2357).
+   */
+  billingRuns: BillingRun[];
 }
 
 /** Filter för `listForOrg` (alla optional → org-bred lista). */

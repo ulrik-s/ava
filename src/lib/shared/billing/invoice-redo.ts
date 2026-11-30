@@ -14,10 +14,22 @@
  * Ren logik, inga I/O.
  */
 
-import type { InvoicePurpose, InvoiceStatus, InvoiceType } from "../schemas/enums";
+import type { BillingRunType, InvoicePurpose, InvoiceStatus, InvoiceType } from "../schemas/enums";
+
+/**
+ * Varifrån fakturan kom (#2357): från ett flöde som regeln måste känna till,
+ * eller inget särskilt. En diskriminerad union, så att nästa ursprung kan
+ * läggas till med sitt eget fall.
+ *   - `none`: fakturan skapades direkt (aconto, slutfaktura, rådgivning …),
+ *   - `kostnadsrakning`: en KOSTNADSRAKNING-körning pekar på fakturan
+ *     (domstolens beslut om en kostnadsräkning).
+ */
+export type InvoiceOrigin = { kind: "none" } | { kind: "kostnadsrakning" };
 
 /** Fakturans läge, så som regeln behöver det. */
 export interface RedoFacts {
+  /** Fakturans ursprung, ur körningarna som pekar på den. */
+  origin: InvoiceOrigin;
   status: InvoiceStatus;
   invoiceType: InvoiceType;
   purpose?: InvoicePurpose | null | undefined;
@@ -63,6 +75,19 @@ function closedBlocker(f: RedoFacts): string | null {
   return null;
 }
 
+/** Skälet när fakturan bygger på domstolens beslut om en kostnadsräkning. */
+export const KOSTNADSRAKNING_REDO_REASON =
+  "Fakturan bygger på domstolens beslut om en kostnadsräkning och görs inte om här.";
+
+/**
+ * Ursprung som inte görs om här, med skälet (uttömmande per `kind`). Prövas
+ * först, så att skälet är detsamma som servern gav före #2357.
+ */
+const ORIGIN_BLOCKERS: Readonly<Record<InvoiceOrigin["kind"], string | null>> = {
+  none: null,
+  kostnadsrakning: KOSTNADSRAKNING_REDO_REASON,
+};
+
 /** Fakturor som skapats av ett flöde som inte görs om här. */
 function flowBlocker(f: RedoFacts): string | null {
   if (f.purpose === "RADGIVNING") {
@@ -87,7 +112,7 @@ function ledgerBlocker(f: RedoFacts): string | null {
  * bokförd) faktura krediteras och görs om. Annars ingen väg, med skälet.
  */
 export function redoOption(f: RedoFacts): RedoOption {
-  const reason = closedBlocker(f) ?? flowBlocker(f) ?? ledgerBlocker(f);
+  const reason = ORIGIN_BLOCKERS[f.origin.kind] ?? closedBlocker(f) ?? flowBlocker(f) ?? ledgerBlocker(f);
   if (reason !== null) return { kind: "blocked", reason };
   return f.status === "DRAFT" && f.ledgerRef === null ? { kind: "void" } : { kind: "credit" };
 }
@@ -100,6 +125,14 @@ export interface RedoInvoice {
   settlementBreakdown?: unknown;
   creditNote?: unknown;
   deductedOnFinals?: ReadonlyArray<{ finalInvoice: { status: InvoiceStatus; invoiceNumber?: string | null | undefined } | null }> | undefined;
+  /** Körningarna som pekar på fakturan (`InvoiceFull.billingRuns`). */
+  billingRuns?: ReadonlyArray<{ type: BillingRunType }> | undefined;
+}
+
+/** Fakturans ursprung ur körningarna som pekar på den. */
+function originOf(inv: RedoInvoice): InvoiceOrigin {
+  const fromKostnadsrakning = (inv.billingRuns ?? []).some((r) => r.type === "KOSTNADSRAKNING");
+  return fromKostnadsrakning ? { kind: "kostnadsrakning" } : { kind: "none" };
 }
 
 /** Numren på de levande slutfakturor som drar av fakturan. */
@@ -108,13 +141,14 @@ function liveFinals(inv: RedoInvoice): string[] {
     .flatMap((d) => (d.finalInvoice && d.finalInvoice.status !== "CANCELLED" ? [d.finalInvoice.invoiceNumber ?? "(utan nummer)"] : []));
 }
 
-/** Regelns fakta ur fakturan, dess verifikat och dess avräkning. */
+/** Regelns fakta ur fakturan, dess körningar, dess verifikat och dess avräkning. */
 export function redoFactsOf(
   inv: RedoInvoice,
   ledger: { ledgerRef: string | null; paidOre: number; writtenOffOre: number },
 ): RedoFacts {
   return {
     status: inv.status, invoiceType: inv.invoiceType, purpose: inv.purpose,
+    origin: originOf(inv),
     hasSettlementBreakdown: inv.settlementBreakdown != null,
     hasCreditNote: inv.creditNote != null,
     liveDeductingFinals: liveFinals(inv),
