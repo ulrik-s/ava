@@ -4,10 +4,12 @@
  * Importera från `@/lib/server/db/schema`, inte direkt från den här modulen.
  */
 
-import { index, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import type {
   CalendarEventKind, CalendarEventVisibility, TaskPriority, TaskStatus,
 } from "@/lib/shared/schemas/calendar";
+import type { DocumentEngineKey } from "@/lib/shared/schemas/enums";
 import type {
   CalendarEventId, ConflictCheckId, DocumentTemplateId, MatterId, OrganizationId, OrgPreferenceId, ServiceNoteId,
   TaskId, UserId, UserPreferenceId,
@@ -92,7 +94,13 @@ export const documentTemplates = pgTable("document_templates", {
   category: text("category"),
   content: text("content").notNull(),
   createdById: uuid("created_by_id").notNull().$type<UserId>(),
-});
+  engineKey: text("engine_key").$type<DocumentEngineKey>(),
+  basedOnVersion: integer("based_on_version"),
+}, (t) => [
+  // En mall per sort och byrå (#2312, migrering 0064).
+  uniqueIndex("document_templates_org_engine_key_uq").on(t.organizationId, t.engineKey)
+    .where(sql`${t.engineKey} IS NOT NULL AND ${t.deletedAt} IS NULL`),
+]);
 
 export const conflictChecks = pgTable("conflict_checks", {
   ...baseColumns,

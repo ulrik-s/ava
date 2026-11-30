@@ -332,3 +332,16 @@ export const CONTACT_TYPE_LABELS = {
 } as const satisfies Record<string, string>;
 export const contactTypeSchema = enumFromLabels(CONTACT_TYPE_LABELS);
 export type ContactType = z.infer<typeof contactTypeSchema>;
+
+// ─── Dokumentmallens sort (#2312, ADR 0042) ──────────────────────────────
+
+/**
+ * Motordokumenten som byrån kan ha en egen mall för. Varje nyckel har en
+ * standardmall i `STANDARD_TEMPLATES` (`documents/templates/standard.ts`).
+ * En mall utan nyckel är en HTML-mall för Generera dokument.
+ */
+export const DOCUMENT_ENGINE_KEY_LABELS = {
+  FAKTURA: "Faktura",
+} as const satisfies Record<string, string>;
+export const documentEngineKeySchema = enumFromLabels(DOCUMENT_ENGINE_KEY_LABELS);
+export type DocumentEngineKey = z.infer<typeof documentEngineKeySchema>;

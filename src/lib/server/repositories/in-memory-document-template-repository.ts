@@ -2,6 +2,7 @@
  * In-memory `DocumentTemplateRepository` (ADR 0020) — browser/offline-impl.
  */
 
+import type { DocumentEngineKey } from "@/lib/shared/schemas/enums";
 import type { DocumentTemplateId, OrganizationId } from "@/lib/shared/schemas/ids";
 import type { DocumentTemplate } from "@/lib/shared/schemas/misc";
 import type { IDataStore } from "../data-store/IDataStore";
@@ -24,6 +25,7 @@ export class InMemoryDocumentTemplateRepository
       where: { organizationId },
       select: {
         id: true, name: true, description: true, category: true,
+        engineKey: true, basedOnVersion: true,
         createdAt: true, updatedAt: true, createdBy: { select: { name: true } },
       },
       orderBy: [{ category: "asc" }, { name: "asc" }],
@@ -33,6 +35,8 @@ export class InMemoryDocumentTemplateRepository
       name: r.name,
       description: r.description ?? null,
       category: r.category ?? null,
+      engineKey: r.engineKey ?? null,
+      basedOnVersion: r.basedOnVersion ?? null,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt ?? null,
       createdBy: (r.createdBy ?? null) as { name: string } | null,
@@ -40,8 +44,17 @@ export class InMemoryDocumentTemplateRepository
   }
 
   async getByIdInOrg(id: DocumentTemplateId, organizationId: OrganizationId): Promise<DocumentTemplateRow | null> {
+    return this.findOneInOrg({ id, organizationId });
+  }
+
+  async getByEngineKeyInOrg(key: DocumentEngineKey, organizationId: OrganizationId): Promise<DocumentTemplateRow | null> {
+    return this.findOneInOrg({ engineKey: key, organizationId });
+  }
+
+  /** En mall i byrån som matchar `where`, inte raderad, med skaparens namn. */
+  private async findOneInOrg(where: Partial<DocumentTemplate>): Promise<DocumentTemplateRow | null> {
     const row = (await this.delegate.findFirst({
-      where: { id, organizationId },
+      where,
       include: { createdBy: { select: { name: true } } },
     })) as DocumentTemplateRow | null;
     return row && !(row as { deletedAt?: unknown }).deletedAt ? row : null;

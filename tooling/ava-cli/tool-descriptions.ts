@@ -112,6 +112,7 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   // ── Dokumentmallar ───────────────────────────────────────────────
   "documentTemplate.list": "Byråns dokumentmallar.",
   "documentTemplate.getById": "Hämta en enskild dokumentmall.",
+  "documentTemplate.forEngineKey": "Byråns mall för ett motordokument (t.ex. fakturan), eller null om standardmallen gäller.",
   "documentTemplate.create": "Lägg upp en ny dokumentmall.",
   "documentTemplate.update": "Uppdatera en dokumentmall.",
   "documentTemplate.delete": "Radera en dokumentmall.",

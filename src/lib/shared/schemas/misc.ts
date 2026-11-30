@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { baseFields, orgScopedFields, dateLike } from "./common";
-import { matterRoleSchema } from "./enums";
+import { documentEngineKeySchema, matterRoleSchema } from "./enums";
 import { documentTemplateIdSchema, conflictCheckIdSchema, contactIdSchema, matterIdSchema, userIdSchema } from "./ids";
 
 /**
@@ -16,6 +16,10 @@ export const documentTemplateSchema = z.object({
   /** Handlebars-HTML. */
   content: z.string(),
   createdById: userIdSchema,
+  /** Motordokumentet mallen gäller (#2312); saknas = HTML-mall för Generera dokument. */
+  engineKey: documentEngineKeySchema.nullish(),
+  /** Standardversionen byråns kopia utgick från (#2312). */
+  basedOnVersion: z.number().int().positive().nullish(),
 }).passthrough();
 
 export type DocumentTemplate = z.infer<typeof documentTemplateSchema>;
