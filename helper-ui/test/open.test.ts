@@ -218,6 +218,19 @@ describe("offline content-cache (ADR 0028 §3)", () => {
     expect(rec.opened).toEqual([join(rec.sessionDir, "a.pdf")]); // öppnades trots hämtningsfel
   });
 
+  test("felloggen (#2343): ett server-dokument som inte gick att hämta rapporteras", async () => {
+    const reported: Array<{ id: string; auth: string | undefined }> = [];
+    const rec = recorder({
+      download: () => Promise.reject(new Error("offline")),
+      restore: () => Promise.resolve(false),
+      onDocumentError: (document, _err, auth) => { reported.push({ id: document.id, auth }); },
+    });
+    const document = { id: asId<"DocumentId">("d1"), trpcUrl: "https://ava-crm.io/api/trpc" };
+    await handleOpen(openReq({ document, fileName: "a.pdf", authHeader: "Bearer b" }), rec.deps);
+    await handleOpen(openReq({ downloadUrl: "http://x/f", fileName: "b.pdf" }), rec.deps); // demo: ingen server
+    expect(reported).toEqual([{ id: "d1", auth: "Bearer b" }]);
+  });
+
   test("hämtning misslyckas + ingen cache → 502", async () => {
     const rec = recorder({
       download: async () => { throw new Error("offline"); },

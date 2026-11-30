@@ -160,6 +160,32 @@ Bufferten och posten ur ett fel finns i den delade modulen
 (`src/lib/shared/observability/error-report.ts`), så att AVA Helper och
 Outlook-tillägget kan använda samma kod.
 
+### AVA Helper och Outlook-tillägget (#2343)
+
+Båda använder den delade modulen, utan kopia.
+
+**AVA Helper** (källa `helper`, `helper-ui/src/engine/error-reports.ts`) har
+ingen egen serveradress:
+
+| Plats | Händelse | Vart |
+|---|---|---|
+| `helper.document` | `helper.document_failed` | Direkt till dokumentets server med dokumentets tRPC-klient: en hämtning som misslyckas, och en uppladdning eller keep-both-kopia som misslyckas första gången (inte varje omförsök). |
+| `helper.start` | `helper.start_failed` | HTTP- eller HTTPS-servern som inte startar eller får fel. |
+| `helper.update` | `helper.update_failed` | Uppdateringskollen som misslyckas. |
+| `helper.process` | `helper.uncaught_exception` / `helper.unhandled_rejection` | Ohanterade fel i processen; skrivs innan processen beter sig som förut. |
+
+Fel utan server buffras i `error-reports.json` i Helperns datakatalog (högst
+50; en trasig fil ger en tom buffert). Bufferten skickas till den första
+godkända https-server som anropar Helpern, på `<origin>/api/trpc`, med token
+bara genom `tokenOnlyToApprovedServers` (#1838). Ett dokumentfel som inte
+kommer fram läggs i samma buffert. `helper.log` finns kvar som förut.
+
+**Outlook-tillägget** (källa `outlook`, `src/lib/client/addin/error-report.ts`):
+`addin.save`, `addin.login`, `addin.search`, `addin.connect` och `addin.start`
+(händelsen `<plats>_failed`). Statusraden är oförändrad. Bufferten ligger i
+`localStorage` (`ava.addin.errorReports`, högst 50), med minnet som reserv, och
+skickas med tilläggets klient när panelen har loggat in.
+
 ## Grinden
 
 `no-console` är **error** i `src/lib/server/**`. Att lägga till en logger utan
@@ -174,10 +200,6 @@ UI loggar till konsolen med flit och berörs inte.
 **Felrapportering ut från servern.** Inga fel skickas ut från servern; de finns
 i serverns logg och i felloggen i databasen, som båda stannar på byråns server
 (ADR 0043).
-
-**Klienternas fel.** Webbläsaren rapporterar sina fel (se ovan). AVA Helper och
-Outlook-tillägget gör det inte än, och vyn för administratörer saknas; båda är
-egna arbetsordrar.
 
 **Produktanalys** — medvetet inte gjort. Beteendedata från en
 advokatbyrå kan avslöja vem som arbetar med vad; det är en sekretessfråga, inte

@@ -6,8 +6,8 @@
 import { describe, expect, it } from "vitest-compat";
 import {
   bufferErrorReport, errorCodeOf, errorReportEntry, errorReportEntrySchema, errorReportSchema, flushErrorReports,
-  MAX_BUFFERED_ERROR_REPORTS, MAX_ERROR_REPORT_ENTRIES, MAX_ERROR_REPORT_MESSAGE, withoutQuery,
-  type ErrorReportEntry, type ErrorReportStorage,
+  MAX_BUFFERED_ERROR_REPORTS, MAX_ERROR_REPORT_ENTRIES, MAX_ERROR_REPORT_MESSAGE, parseErrorReportBuffer, stringStoreErrorBuffer, withoutQuery,
+  type ErrorReportEntry, type ErrorReportStorage, type StringStore,
 } from "@/lib/shared/observability/error-report";
 import { newRequestId } from "@/lib/shared/observability/request-id";
 
@@ -129,6 +129,17 @@ describe("errorReportEntry", () => {
   });
 });
 
+describe("parseErrorReportBuffer (#2343)", () => {
+  it("en lista ges som den är; posterna prövas först när bufferten läses", () => {
+    expect(parseErrorReportBuffer('[{"event":"x"},42]')).toEqual([{ event: "x" }, 42]);
+  });
+
+  it("trasig text eller något annat än en lista ger []", () => {
+    expect(parseErrorReportBuffer("{inte json")).toEqual([]);
+    expect(parseErrorReportBuffer('{"a":1}')).toEqual([]);
+  });
+});
+
 describe("bufferErrorReport", () => {
   it("lägger till sist och tappar de äldsta vid 50", () => {
     const storage = memoryStorage();
@@ -192,5 +203,56 @@ describe("flushErrorReports", () => {
     let calls = 0;
     await flushErrorReports(memoryStorage(), () => { calls++; return Promise.resolve(); });
     expect(calls).toBe(0);
+  });
+});
+
+describe("stringStoreErrorBuffer", () => {
+  const entry: ErrorReportEntry = { source: "web", level: "error", event: "sync.failed" };
+
+  /** En lagring i minnet, som kan fås att kasta vid läsning eller skrivning. */
+  function fakeStore(): StringStore & { data: Map<string, string>; failRead: boolean; failWrite: boolean } {
+    const store = {
+      data: new Map<string, string>(), failRead: false, failWrite: false,
+      getItem: (key: string): string | null => {
+        if (store.failRead) throw new Error("SecurityError");
+        return store.data.get(key) ?? null;
+      },
+      setItem: (key: string, value: string): void => {
+        if (store.failWrite) throw new Error("QuotaExceededError");
+        store.data.set(key, value);
+      },
+    };
+    return store;
+  }
+
+  it("läser och skriver under sin nyckel; tom eller trasig text ger []", () => {
+    const store = fakeStore();
+    const buffer = stringStoreErrorBuffer("k", () => store);
+    expect(buffer.read()).toEqual([]);
+    buffer.write([entry]);
+    expect(store.data.get("k")).toBe(JSON.stringify([entry]));
+    expect(buffer.read()).toEqual([entry]);
+    store.data.set("k", "{trasig");
+    expect(buffer.read()).toEqual([]);
+  });
+
+  it("håller posterna i minnet när skrivningen kastar, och lämnar minnet när den går igen", () => {
+    const store = fakeStore();
+    const buffer = stringStoreErrorBuffer("k", () => store);
+    store.failWrite = true;
+    buffer.write([entry]);
+    expect(buffer.read()).toEqual([entry]);
+    store.failWrite = false;
+    buffer.write([]);
+    store.data.set("k", JSON.stringify([entry, entry]));
+    expect(buffer.read()).toEqual([entry, entry]);
+  });
+
+  it("en läsning som kastar ger minnet", () => {
+    const store = fakeStore();
+    const buffer = stringStoreErrorBuffer("k", () => store);
+    buffer.write([entry]);
+    store.failRead = true;
+    expect(buffer.read()).toEqual([entry]);
   });
 });

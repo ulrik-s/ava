@@ -69,6 +69,14 @@ describe("CORS", () => {
     expect(unknown).toEqual(["https://ava-crm.io"]);
   });
 
+  test("anrop från en godkänd origin rapporteras (felloggens buffert, #2343)", async () => {
+    const calls: string[] = [];
+    const h = handler({ extraOrigins: ["https://ok.example"], onApprovedCall: (o) => calls.push(o) });
+    await h(req("/ping", { headers: { Origin: "https://ok.example" } }));
+    await h(req("/ping", { headers: { Origin: "https://evil.example" } }));
+    expect(calls).toEqual(["https://ok.example"]);
+  });
+
   test("custom origin via extraOrigins", async () => {
     const h = handler({ extraOrigins: ["https://firma.ava.se"] });
     const res = await h(req("/ping", { method: "OPTIONS", headers: { Origin: "https://firma.ava.se" } }));

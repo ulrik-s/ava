@@ -79,14 +79,15 @@ export interface OriginFileDeps {
   writeText: (path: string, text: string) => void;
 }
 
-const defaultDeps: OriginFileDeps = {
+/** Riktiga fs-anrop för filerna i Helperns datakatalog. */
+export const defaultFileDeps: OriginFileDeps = {
   readText: (p) => readFileSync(p, "utf8"),
   mkdirp: (d) => mkdirSync(d, { recursive: true }),
   writeText: (p, t) => writeFileSync(p, t, "utf8"),
 };
 
 /** Godkända origins ur data-dir:en; [] om filen saknas eller är trasig. */
-export function loadAllowedOrigins(dir: string | null, deps: OriginFileDeps = defaultDeps): string[] {
+export function loadAllowedOrigins(dir: string | null, deps: OriginFileDeps = defaultFileDeps): string[] {
   if (!dir) return [];
   try {
     const parsed: unknown = JSON.parse(deps.readText(join(dir, FILE)));
@@ -111,7 +112,7 @@ export class OriginGate {
   constructor(
     private readonly dir: string | null,
     private readonly confirm: ConfirmOrigin | undefined,
-    private readonly deps: OriginFileDeps = defaultDeps,
+    private readonly deps: OriginFileDeps = defaultFileDeps,
   ) {
     this.approved = new Set(loadAllowedOrigins(dir, deps));
   }

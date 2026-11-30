@@ -37,6 +37,8 @@ export interface ServerDeps {
   approvedOrigins?: () => readonly string[];
   /** Anrop från en origin som inte släpps in → skalet kan fråga användaren. */
   onUnknownOrigin?: (origin: string) => void;
+  /** Anrop från en godkänd origin (felloggens filbuffert skickas dit, #2343). */
+  onApprovedCall?: (origin: string) => void;
   onOpen?: (req: Request) => Promise<Response>;
   onComposeMail?: (req: Request) => Promise<Response>;
   /** Trigga uppdaterings-kontroll. undefined → endpointen svarar 500 (ej konfigurerad). */
@@ -72,7 +74,7 @@ export function createHandler(deps: ServerDeps): (req: Request) => Promise<Respo
 /** Släpp in origin? Okända rapporteras så skalet kan fråga användaren (#1149). */
 function corsAllowed(origin: string, deps: ServerDeps): boolean {
   const allowed = isAllowedOrigin(origin, [...(deps.extraOrigins ?? []), ...(deps.approvedOrigins?.() ?? [])]);
-  if (!allowed && origin !== "") deps.onUnknownOrigin?.(origin);
+  if (origin !== "") (allowed ? deps.onApprovedCall : deps.onUnknownOrigin)?.(origin);
   return allowed;
 }
 

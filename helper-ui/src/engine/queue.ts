@@ -62,6 +62,8 @@ export interface QueueDeps {
    * användarens bytes som ett syskon-dokument. `label` = lokal tidsstämpel.
    */
   saveConflictCopy: (document: HelperDocumentRef, body: Uint8Array, authHeader: string | undefined, label: string) => Promise<ConflictCopy>;
+  /** Felloggen (#2343): en posts första misslyckade försök, inte varje omförsök. Valfri. */
+  onDocumentError?: (document: HelperDocumentRef, err: unknown, authHeader?: string) => void;
 }
 
 export const defaultQueueDeps: QueueDeps = {
@@ -277,6 +279,7 @@ export class UploadQueue {
         status = await this.deps.put(entry.uploadUrl ?? "", bytes, auth);
       }
     } catch (err) {
+      this.reportFirstFailure(entry, err);
       await this.markFailed(entry, msg(err));
       res.failed++;
       return;
@@ -310,9 +313,15 @@ export class UploadQueue {
       res.conflicted++;
       log(`queue: KONFLIKT på ${entry.fileName} — sparade din version separat som "${copy.fileName}"`);
     } catch (err) {
+      this.reportFirstFailure(entry, err);
       await this.markFailed(entry, `keep-both: ${msg(err)}`);
       res.failed++;
     }
+  }
+
+  /** Ett dokumentfel till felloggen, bara första gången (offline ger annars ett per omförsök). */
+  private reportFirstFailure(entry: QueueEntry, err: unknown): void {
+    if (entry.document && entry.attempts === 0) this.deps.onDocumentError?.(entry.document, err, entry.authHeader);
   }
 
   private async markFailed(entry: QueueEntry, error: string): Promise<void> {

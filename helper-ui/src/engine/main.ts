@@ -38,6 +38,7 @@ import {
   sourceCacheKey,
   type FetchSourceDeps,
 } from "./document-source.ts";
+import { createHelperErrorReporter, fileErrorBuffer, recordProcessErrors, type HelperErrorReporter } from "./error-reports.ts";
 import { envWithConfig, loadHelperConfig, saveHelperConfig } from "./helper-config.ts";
 import { installService, uninstallService, type InstallDeps } from "./install.ts";
 import { defaultLeaseTimers, startLeaseHeartbeat } from "./lease-session.ts";
@@ -54,7 +55,7 @@ import {
 } from "./open.ts";
 import { dataDir } from "./paths.ts";
 import { currentPlatform } from "./platform/runtime.ts";
-import { UploadQueue } from "./queue.ts";
+import { defaultQueueDeps, UploadQueue } from "./queue.ts";
 import { createHandler } from "./server.ts";
 import { loadOrCreateTls } from "./tls/certs.ts";
 import { installCaTrust, isCaTrusted, removeCaTrust, type TrustResult } from "./tls/trust.ts";
@@ -147,7 +148,9 @@ type Handler = (req: Request) => Promise<Response>;
  * material i data-dir. Returnerar undefined om data-dir saknas eller TLS
  * inte kan startas — HTTP fortsätter ändå (Chromium/Firefox behöver inte HTTPS).
  */
-function startHttpsServer(handler: Handler, dir: string | null, port: number): ReturnType<typeof serveFetchHandler> | undefined {
+function startHttpsServer(
+  handler: Handler, dir: string | null, port: number, onStartError: (err: unknown) => void,
+): ReturnType<typeof serveFetchHandler> | undefined {
   if (dir === null) {
     log("ingen data-dir → hoppar över HTTPS (endast HTTP)");
     return undefined;
@@ -158,12 +161,13 @@ function startHttpsServer(handler: Handler, dir: string | null, port: number): R
       port,
       hostname: "127.0.0.1",
       tls: { cert: tls.leaf.cert, key: tls.leaf.key },
-      onError: (err) => log(`HTTPS-server-fel (fortsätter med HTTP): ${err.message}`),
+      onError: (err) => { log(`HTTPS-server-fel (fortsätter med HTTP): ${err.message}`); onStartError(err); },
     });
     log(`ava-helper HTTPS på localhost:${port}`);
     return server;
   } catch (err) {
     log(`HTTPS-start misslyckades (fortsätter med HTTP): ${String(err)}`);
+    onStartError(err);
     return undefined;
   }
 }
@@ -185,7 +189,12 @@ const UPDATE_LOOP: LoopConfig = { checkIntervalMs: 24 * 60 * 60_000, initialDela
 /** Färsk `Authorization`-header från helperns OIDC-token, eller undefined. */
 type AuthHeaderProvider = () => Promise<string | undefined>;
 
-export function queueBackedOnOpen(queue: UploadQueue, content: ContentStore, authHeader?: ServerAuth): (req: Request) => Promise<Response> {
+/** Ett dokumentfel till felloggen (#2343). */
+type DocumentErrorSink = NonNullable<OpenDeps["onDocumentError"]>;
+
+export function queueBackedOnOpen(
+  queue: UploadQueue, content: ContentStore, authHeader?: ServerAuth, onDocumentError?: DocumentErrorSink,
+): (req: Request) => Promise<Response> {
   // Browserns authHeader först; annars helperns egen OIDC-token (autonom, ADR 0028 §2),
   // och den bara till en godkänd AVA-server (#1838).
   const fallback = async (browserAuth: string | undefined, target: string): Promise<string | undefined> =>
@@ -197,6 +206,7 @@ export function queueBackedOnOpen(queue: UploadQueue, content: ContentStore, aut
   };
   const deps: OpenDeps = {
     ...defaultOpenDeps,
+    ...(onDocumentError ? { onDocumentError } : {}),
     // Local-first (ADR 0032): osynkad lokal ändring i kön slår serverns version.
     pendingBytes: (ref) => queue.peekByKey(sourceCacheKey(ref) ?? ""),
     download: async (ref, browserAuth) => {
@@ -251,13 +261,13 @@ export function reloadableAuth(
   return { provider: async () => (current ? current() : undefined), reload };
 }
 
-function startStores(dir: string | null, signal: AbortSignal, authHeader?: ServerAuth): Stores | undefined {
+function startStores(dir: string | null, signal: AbortSignal, authHeader: ServerAuth, onDocumentError: DocumentErrorSink): Stores | undefined {
   if (dir === null) {
     log("ingen data-dir → durabla lager inaktiverade (direkt-upload, ingen offline-cache)");
     return undefined;
   }
   // Kön får token-providern → drar färsk Bearer vid varje upload-försök (ADR 0028 §2).
-  const queue = new UploadQueue(join(dir, "queue"), undefined, authHeader);
+  const queue = new UploadQueue(join(dir, "queue"), { ...defaultQueueDeps, onDocumentError }, authHeader);
   void queue.recover().then(() => queue.startDrainLoop(signal));
   const content = new ContentStore(join(dir, "content"));
   content.startEvictionLoop(signal, resolveCacheTtlMs(process.env.AVA_HELPER_CACHE_TTL_DAYS));
@@ -287,6 +297,8 @@ export interface EngineHandle {
   checkForUpdate: () => Promise<UpdateStatus>;
   /** Finns sparade inloggningsuppgifter? (statusfönstret) */
   isLoggedIn: () => Promise<boolean>;
+  /** Felloggens rapportör (#2343); entryn kopplar processfelen hit. */
+  errors: HelperErrorReporter;
 }
 
 /**
@@ -305,12 +317,6 @@ export function startEngine(opts: EngineOpts = {}): EngineHandle {
   log(`ava-helper ${VERSION} startar på 127.0.0.1:${port}`);
 
   const abort = new AbortController();
-  // Uppdaterings-notis (ADR 0030 §2): daglig koll i bakgrunden + on-demand via
-  // `/check-update` (web-appen) och skalets "Sök efter uppdatering". Ingen
-  // self-replace — bara senaste status som skalet visar i menyraden.
-  const updates = createUpdateTracker(() => checkForUpdate(updateCheckConfig()));
-  void runUpdateLoop(UPDATE_LOOP, updates.check, abort.signal);
-
   // Helperns egen OIDC-auth (om parad/konfigurerad) → autonom Bearer mot servern.
   // Byggs om när webbappen pushar ny config (#1149) — förr krävdes omstart.
   const tokenStore = selectTokenStore(currentPlatform(), dir, { tokenFile: process.env.AVA_HELPER_TOKEN_FILE });
@@ -320,12 +326,23 @@ export function startEngine(opts: EngineOpts = {}): EngineHandle {
   const extra = extraOrigins();
   const allowedOrigins = (): string[] => [...extra, ...origins.list()];
   const authHeader = tokenOnlyToApprovedServers(auth.provider, allowedOrigins);
+  // Felloggen (#2343): dokumentfel till dokumentets server, övriga via filbufferten.
+  const errors = createHelperErrorReporter({ storage: fileErrorBuffer(dir), approved: allowedOrigins, serverAuth: authHeader });
+  const reportDocument: DocumentErrorSink = (document, err, auth) => { void errors.reportDocument(document, err, auth); };
+  const reportStart = (err: unknown): void => { errors.report(err, "helper.start"); };
 
-  const stores = startStores(dir, abort.signal, authHeader);
+  // Uppdaterings-notis (ADR 0030 §2): daglig koll i bakgrunden + on-demand via
+  // `/check-update` (web-appen) och skalets "Sök efter uppdatering". Ingen
+  // self-replace — bara senaste status som skalet visar i menyraden.
+  const updates = createUpdateTracker(() => checkForUpdate(updateCheckConfig()), undefined, (err) => errors.report(err, "helper.update"));
+  void runUpdateLoop(UPDATE_LOOP, updates.check, abort.signal);
+
+  const stores = startStores(dir, abort.signal, authHeader, reportDocument);
   const handler = createHandler({
     version: VERSION,
     approvedOrigins: allowedOrigins,
     onUnknownOrigin: (origin) => origins.onUnknown(origin),
+    onApprovedCall: (origin) => { void errors.flushTo(origin); },
     onCheckUpdate: () => { void updates.check(); },
     updateAvailable: () => updates.status().notice !== null,
     // Auto-konfigurering från web-appen (ADR 0029) — alltid på (skriver helper-config.json).
@@ -338,7 +355,7 @@ export function startEngine(opts: EngineOpts = {}): EngineHandle {
     }),
     ...(stores
       ? {
-          onOpen: queueBackedOnOpen(stores.queue, stores.content, authHeader),
+          onOpen: queueBackedOnOpen(stores.queue, stores.content, authHeader, reportDocument),
           onStatus: () => stores.queue.snapshot(),
           onContent: (req: Request) =>
             handleContent(req, {
@@ -354,15 +371,16 @@ export function startEngine(opts: EngineOpts = {}): EngineHandle {
   const httpServer = serveFetchHandler(handler, {
     port,
     hostname: "127.0.0.1",
-    onError: (err) => log(`HTTP-server-fel: ${err.message}`),
+    onError: (err) => { log(`HTTP-server-fel: ${err.message}`); reportStart(err); },
   });
-  const httpsServer = startHttpsServer(handler, dir, hsPort);
+  const httpsServer = startHttpsServer(handler, dir, hsPort, reportStart);
   return {
     port,
     stop: () => { abort.abort(); httpServer.close(); httpsServer?.close(); },
     updateStatus: updates.status,
     checkForUpdate: updates.check,
     isLoggedIn: () => tokenStore.load().then((t) => t !== null, () => false),
+    errors,
   };
 }
 
@@ -422,6 +440,7 @@ function main(): void {
   if (runCliFlag(process.argv)) return;
 
   const engine = startEngine();
+  recordProcessErrors(process, engine.errors);
   for (const sig of ["SIGTERM", "SIGINT"] as const) {
     process.on(sig, () => {
       log(`${sig} — avslutar`);

@@ -9,11 +9,13 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest-compat";
 import type { AddinTokens } from "@/lib/client/addin/addin-auth";
+import { ADDIN_ERROR_STORAGE_KEY } from "@/lib/client/addin/error-report";
 import {
-  searchMatters, mailContext, runSave, renderResults, bootstrap, startAddin, timeFieldMinutes, friendlyError,
+  searchMatters, mailContext, runSave, renderResults, bootstrap, startAddin, launchAddin, timeFieldMinutes, friendlyError,
   type OfficeLike, type MatterHit,
 } from "@/lib/client/addin/taskpane-controller";
 import { GRAPH_BASE } from "@/lib/client/graph/graph-mail";
+import { parseErrorReportBuffer } from "@/lib/shared/observability/error-report";
 import { asId } from "@/lib/shared/schemas/ids";
 
 const saveIncomingMailMock = vi.fn(() => Promise.resolve({ ok: true }));
@@ -23,12 +25,14 @@ vi.mock("@/lib/client/addin/save-incoming-mail", () => ({
 const listQueryMock = vi.fn();
 const findSavedMock = vi.fn(() => Promise.resolve({ saved: false }));
 const clientTokens: string[] = [];
+const reportMock = vi.fn(() => Promise.resolve({ accepted: 1 }));
 vi.mock("@/lib/client/addin/addin-client", () => ({
   createAddinClient: (opts: { baseUrl: string; token: string }) => {
     clientTokens.push(`${opts.baseUrl}|${opts.token}`);
     return {
       matter: { list: { query: (input: unknown) => listQueryMock(input) } },
       mail: { saveIncoming: { mutate: vi.fn() }, findSaved: { query: (input: unknown) => findSavedMock(input) } },
+      errorLog: { report: { mutate: (input: unknown) => reportMock(input) } },
     };
   },
 }));
@@ -71,7 +75,14 @@ beforeEach(() => {
   findSavedMock.mockResolvedValue({ saved: false });
   clientTokens.length = 0;
   document.body.innerHTML = "";
+  localStorage.clear();
 });
+
+/** Platserna i tilläggets buffert till felloggen (#2343). */
+function bufferedLocations(): unknown[] {
+  return parseErrorReportBuffer(localStorage.getItem(ADDIN_ERROR_STORAGE_KEY) ?? "[]")
+    .map((e) => (typeof e === "object" && e !== null ? Reflect.get(e, "location") : undefined));
+}
 
 describe("searchMatters", () => {
   it("mappar matter.list-svaret till vy-träffar", async () => {
@@ -147,6 +158,7 @@ describe("runSave", () => {
     await runSave({ office: makeOffice(), client, tokens: makeTokens(), graphBaseUrl: GRAPH_BASE, matter, minutes: 0, setStatus, setSaving });
     expect(setStatus).toHaveBeenLastCalledWith("Misslyckades: nätfel", "err");
     expect(setSaving).toHaveBeenLastCalledWith(false);
+    expect(bufferedLocations()).toEqual(["addin.save"]);
   });
 });
 
@@ -219,6 +231,23 @@ describe("panelen", () => {
     await flush();
     expect(document.getElementById("status")?.textContent).toContain("finns inte i AVA");
     expect(document.getElementById("status")?.className).toContain("err");
+    expect(bufferedLocations()).toEqual(["addin.login"]);
+    expect(reportMock).not.toHaveBeenCalled();
+  });
+
+  it("inloggad: bufferten skickas till felloggen med tilläggets klient", async () => {
+    setupDom();
+    localStorage.setItem(ADDIN_ERROR_STORAGE_KEY, JSON.stringify([{ source: "outlook", level: "error", event: "addin.start_failed", location: "addin.start" }]));
+    bootstrap(makeOffice(), makeTokens(), OPTS);
+    await flush();
+    expect(reportMock).toHaveBeenCalledWith({ entries: [expect.objectContaining({ location: "addin.start" })] });
+    expect(bufferedLocations()).toEqual([]);
+  });
+
+  it("startAddin som avvisas rapporteras som addin.start, utan ohanterad avvisning", async () => {
+    // Ingen #app i DOM:en → startAddin kastar.
+    await expect(launchAddin(makeOffice(), undefined, "https://ava.example")).resolves.toBeUndefined();
+    expect(bufferedLocations()).toEqual(["addin.start"]);
   });
 
   it("utan konfiguration (config.js) visas det i stället för formuläret", async () => {
@@ -370,6 +399,8 @@ describe("panelen", () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(saveIncomingMailMock).not.toHaveBeenCalled();
       expect(document.getElementById("status")?.textContent).toContain("gått ut");
+      expect(bufferedLocations()).toEqual([]); // skickad efter felet, med klienten från inloggningen
+      expect(reportMock).toHaveBeenCalledWith({ entries: [expect.objectContaining({ location: "addin.connect" })] });
     } finally {
       vi.useRealTimers();
     }
@@ -386,6 +417,7 @@ describe("panelen", () => {
       q.dispatchEvent(new Event("input"));
       await vi.advanceTimersByTimeAsync(350);
       expect(document.getElementById("status")?.textContent).toContain("Sök misslyckades");
+      expect(reportMock).toHaveBeenCalledWith({ entries: [expect.objectContaining({ location: "addin.search" })] });
     } finally {
       vi.useRealTimers();
     }

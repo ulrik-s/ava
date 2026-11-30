@@ -153,13 +153,18 @@ export async function saveConflictCopyViaTrpc(
   return saveConflictCopyBytes(client, document.id, bytes, label);
 }
 
-/** Bygg en tRPC-klient för ett dokument-ref (rå token ur "Bearer <token>"). */
-function clientFor(document: HelperDocumentRef, deps: FetchSourceDeps): ReturnType<typeof createDocumentClient> {
+/** Bygg en tRPC-klient mot en endpoint (rå token ur "Bearer <token>"). */
+export function clientForUrl(trpcUrl: string, deps: FetchSourceDeps = {}): ReturnType<typeof createDocumentClient> {
   return createDocumentClient({
-    trpcUrl: document.trpcUrl,
+    trpcUrl,
     token: (deps.authHeader ?? "").replace(/^Bearer\s+/i, ""),
     ...(deps.fetch ? { fetch: deps.fetch } : {}),
   });
+}
+
+/** Bygg en tRPC-klient för ett dokument-ref. */
+function clientFor(document: HelperDocumentRef, deps: FetchSourceDeps): ReturnType<typeof createDocumentClient> {
+  return clientForUrl(document.trpcUrl, deps);
 }
 
 /** Ta leasen (ADR 0033 §2) via tRPC — helpern tar den vid öppning för redigering. */

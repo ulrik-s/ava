@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { app, BrowserWindow, dialog, Menu, shell, Tray, nativeImage } from "electron";
 
 import { runLogin } from "./engine/auth/login.ts";
+import { recordProcessErrors } from "./engine/error-reports.ts";
 import { caTrustStatus, resolveLoginConfig, startEngine, trustLocalCa, type EngineHandle } from "./engine/main.ts";
 import type { UpdateStatus } from "./engine/update.ts";
 import { VERSION } from "./engine/version.ts";
@@ -242,6 +243,8 @@ app.whenReady().then(() => {
   enableLoginItemOnFirstRun();
   app.dock?.hide(); // tray-only, ingen dock-ikon
   const engine: EngineHandle = startEngine({ confirmOrigin });
+  // Electrons huvudprocess varnar för ohanterade avvisningar och fortsätter.
+  recordProcessErrors(process, engine.errors, "warn");
 
   const tray = new Tray(trayImage());
   const quit = (): void => { engine.stop(); app.quit(); };
