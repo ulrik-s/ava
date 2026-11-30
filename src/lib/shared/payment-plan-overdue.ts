@@ -10,8 +10,8 @@
  */
 
 import { Temporal } from "@js-temporal/polyfill";
-import { stockholmDay } from "./stockholm-time";
-import { dagar, daysBetween, type WatchlistItem } from "./watchlist";
+import { stockholmDay, stockholmDaysBetween } from "./stockholm-time";
+import { dagar, type WatchlistItem } from "./watchlist";
 
 /** Planens fält som regeln läser. Datum kan vara Date eller ISO-sträng. */
 export interface PlanOverdueInput {
@@ -75,7 +75,7 @@ export function paymentPlanOverdue(plan: PlanOverdueInput, now: Date): PlanOverd
   const paid = sum(plan.invoice?.payments) + sum(plan.invoice?.writeOffs);
   if (expected <= paid) return null;
   const dueDate = first.add({ months: Math.floor(paid / plan.monthlyAmount) }).toString();
-  return { dueDate, overdueDays: daysBetween(new Date(dueDate), now), behindOre: expected - paid };
+  return { dueDate, overdueDays: stockholmDaysBetween(new Date(dueDate), now), behindOre: expected - paid };
 }
 
 /** En plan som Att åtgärda läser (#2137): regelns fält plus planens id och fakturans ärende. */
