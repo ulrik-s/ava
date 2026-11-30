@@ -12,6 +12,7 @@ let itemsData: unknown = { items: [] };
 const statusActions = { close: vi.fn(), reopen: vi.fn(), keepActive: vi.fn(), isPending: false };
 vi.mock("@/components/matter/use-matter-status-actions", () => ({ useMatterStatusActions: () => statusActions }));
 vi.mock("@/components/sync/stale-devices-notice", () => ({ StaleDevicesNotice: () => <p>stale-devices-stub</p> }));
+vi.mock("@/components/sync/error-log-notice", () => ({ ErrorLogNotice: () => <p>error-log-stub</p> }));
 vi.mock("@/components/sync/rejected-changes-notice", () => ({ RejectedChangesNotice: () => <p>rejected-changes-stub</p> }));
 /** Renderar sidan under appens egna tRPC-providers (`renderWithFakeTrpc`). */
 async function renderPage() {
@@ -40,6 +41,13 @@ describe("Att åtgärda-sidan (#1734)", () => {
     expect(screen.getByRole("heading", { name: "Att åtgärda" })).toBeInTheDocument();
     expect(screen.getByText("stale-devices-stub")).toBeInTheDocument();
     expect(screen.getByText("rejected-changes-stub")).toBeInTheDocument();
+  });
+
+  it("gårdagens fel står under enhetsrutan (#2344)", async () => {
+    await renderPage();
+    const stale = screen.getByText("stale-devices-stub");
+    const errors = screen.getByText("error-log-stub");
+    expect(stale.compareDocumentPosition(errors) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("säger att inget behöver åtgärdas", async () => {

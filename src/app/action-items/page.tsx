@@ -4,7 +4,7 @@
  * "Att åtgärda" (#1734) — det som kräver ett beslut, inte en frist: takvarningar
  * för rättshjälp och rättsskydd, jävskontroller med träffar som ingen har bedömt,
  * aktiva ärenden utan tid på två månader som kanske ska avslutas (#2100),
- * avbetalningar där klienten ligger efter (#2137), och synkrutorna. Posterna är härledda och försvinner när de är åtgärdade.
+ * avbetalningar där klienten ligger efter (#2137), synkrutorna och gårdagens fel (#2344). Posterna är härledda och försvinner när de är åtgärdade.
  * Samma uppbyggnad som sidan Att bevaka (`@/app/watchlist/page`).
  */
 
@@ -12,6 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ListPage } from "@/components/layout/list-page";
 import { useMatterStatusActions } from "@/components/matter/use-matter-status-actions";
+import { ErrorLogNotice } from "@/components/sync/error-log-notice";
 import { RejectedChangesNotice } from "@/components/sync/rejected-changes-notice";
 import { StaleDevicesNotice } from "@/components/sync/stale-devices-notice";
 import { WatchlistList } from "@/components/watchlist/watchlist-list";
@@ -48,6 +49,7 @@ export default function ActionItemsPage() {
     >
       <RejectedChangesNotice />
       <StaleDevicesNotice />
+      <ErrorLogNotice />
       <WatchlistList items={items} emptyText="Inget att åtgärda just nu." closeActions={closeActions} />
     </ListPage>
   );
