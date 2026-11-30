@@ -245,6 +245,30 @@ describe("UploadQueue.drainOnce", () => {
     expect(entry.lastError).toContain("trpc boom");
   });
 
+  test("felloggen (#2343): bara postens första misslyckande rapporteras, med dokumentet", async () => {
+    const f = fakeDeps([200], true); // uploadDoc kastar
+    const reported: Array<{ id: string; message: string; auth: string | undefined }> = [];
+    const q = new UploadQueue(dir, {
+      ...f.deps,
+      onDocumentError: (document, err, auth) => { reported.push({ id: document.id, message: String(err), auth }); },
+    });
+    await q.enqueue({ document: { id: asId<"DocumentId">("d1"), trpcUrl: "http://s/api/trpc" }, fileName: "a.docx", bytes: bytes("x"), authHeader: "Bearer b" });
+    await q.drainOnce();
+    f.tick();
+    await q.drainOnce();
+    expect(q.snapshot().entries[0]?.lastError).toContain("trpc boom");
+    expect(reported).toEqual([{ id: "d1", message: expect.stringContaining("trpc boom"), auth: "Bearer b" }]);
+  });
+
+  test("felloggen (#2343): keep-both som misslyckas rapporteras", async () => {
+    const f = fakeDeps([200], false, true, true);
+    const reported: string[] = [];
+    const q = new UploadQueue(dir, { ...f.deps, onDocumentError: (document) => { reported.push(document.id); } });
+    await q.enqueue({ document: { id: asId<"DocumentId">("d1"), trpcUrl: "http://s/api/trpc" }, fileName: "a.docx", bytes: bytes("min"), baseVersion: 3 });
+    await q.drainOnce();
+    expect(reported).toEqual(["d1"]);
+  });
+
   test("409 → markerar conflict, slutar retr:a, skriver aldrig över", async () => {
     const { deps, puts } = fakeDeps([409]);
     const q = new UploadQueue(dir, deps);

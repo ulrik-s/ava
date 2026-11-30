@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest-compat";
 import {
   bufferErrorReport, errorCodeOf, errorReportEntry, errorReportEntrySchema, errorReportSchema, flushErrorReports,
-  MAX_BUFFERED_ERROR_REPORTS, MAX_ERROR_REPORT_ENTRIES, MAX_ERROR_REPORT_MESSAGE, withoutQuery,
+  MAX_BUFFERED_ERROR_REPORTS, MAX_ERROR_REPORT_ENTRIES, MAX_ERROR_REPORT_MESSAGE, parseErrorReportBuffer, withoutQuery,
   type ErrorReportEntry, type ErrorReportStorage,
 } from "@/lib/shared/observability/error-report";
 import { newRequestId } from "@/lib/shared/observability/request-id";
@@ -126,6 +126,17 @@ describe("errorReportEntry", () => {
     expect(entry).not.toHaveProperty("location");
     expect(entry.message).toHaveLength(MAX_ERROR_REPORT_MESSAGE);
     expect(errorReportEntry(new Error("x"), CTX, NOW)).not.toHaveProperty("location");
+  });
+});
+
+describe("parseErrorReportBuffer (#2343)", () => {
+  it("en lista ges som den är; posterna prövas först när bufferten läses", () => {
+    expect(parseErrorReportBuffer('[{"event":"x"},42]')).toEqual([{ event: "x" }, 42]);
+  });
+
+  it("trasig text eller något annat än en lista ger []", () => {
+    expect(parseErrorReportBuffer("{inte json")).toEqual([]);
+    expect(parseErrorReportBuffer('{"a":1}')).toEqual([]);
   });
 });
 

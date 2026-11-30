@@ -51,6 +51,8 @@ export interface OpenDeps {
   acquireLease?: (document: HelperDocumentRef, authHeader?: string) => Promise<LeaseInfo>;
   /** Starta lease-heartbeat (förnya + släpp vid timeout) när vi äger leasen. Valfri. */
   startLeaseHeartbeat?: (document: HelperDocumentRef, authHeader: string | undefined, timeoutMs: number) => void;
+  /** Felloggen (#2343): ett dokument som inte gick att hämta. Valfri. */
+  onDocumentError?: (document: HelperDocumentRef, err: unknown, authHeader?: string) => void;
 }
 
 export const defaultOpenDeps: OpenDeps = {
@@ -192,6 +194,7 @@ async function downloadFailureFallback(
   body: HelperOpenRequest, tmpFile: string, key: string, deps: OpenDeps, err: unknown,
 ): Promise<Response | null> {
   log(`/open hämtning misslyckades (${body.fileName}, key=${key}): ${errMsg(err)}`);
+  if (body.document) deps.onDocumentError?.(body.document, err, body.authHeader);
   if (deps.restore && key && (await deps.restore(key, tmpFile))) {
     log(`offline: öppnar cachad kopia av ${body.fileName}`);
     return null;

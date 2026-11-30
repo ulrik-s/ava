@@ -13,6 +13,7 @@
 
 import { type AddinConfig, type AddinTokens, createAddinTokens } from "@/lib/client/addin/addin-auth";
 import { createAddinClient } from "@/lib/client/addin/addin-client";
+import { addinErrors, type AddinErrorLocation, type ErrorLogClient } from "@/lib/client/addin/error-report";
 import { saveIncomingMail, type MailSaverClient } from "@/lib/client/addin/save-incoming-mail";
 import { GRAPH_BASE } from "@/lib/client/graph/graph-mail";
 import { type AuthFailure, authFailureOf } from "@/lib/shared/auth-failure";
@@ -134,7 +135,7 @@ export async function runSave(opts: SaveOptions): Promise<void> {
     if (wasDuplicate(result)) setStatus(`Mejlet fanns redan i ${matter.matterNumber} — inget sparades igen.`, "warn");
     else setStatus(`✓ Sparat i ${matter.matterNumber}`, "ok");
   } catch (e) {
-    setStatus(`Misslyckades: ${friendlyError(e)}`, "err");
+    showError(setStatus, "Misslyckades", e, "addin.save");
   } finally {
     setSaving(false);
   }
@@ -201,6 +202,11 @@ export async function startAddin(office: OfficeLike, config: AddinConfig | undef
   bootstrap(office, tokens, { server: origin, graphBaseUrl: config.graphBaseUrl ?? GRAPH_BASE });
 }
 
+/** Ingången från Office: ett fel i starten rapporteras (`addin.start`) i stället för att lämnas ohanterat. */
+export function launchAddin(...args: Parameters<typeof startAddin>): Promise<void> {
+  return startAddin(...args).catch((e: unknown) => { addinErrors.report(e, "addin.start"); });
+}
+
 /** Koppla upp formuläret: inloggning, sök (debounce), spara. */
 export function initForm(office: OfficeLike, tokens: AddinTokens, opts: PaneOptions): void {
   const $ = (id: string) => el(id) as HTMLInputElement;
@@ -212,6 +218,11 @@ export function initForm(office: OfficeLike, tokens: AddinTokens, opts: PaneOpti
   };
   const setSaving = (saving: boolean) => { $("save").disabled = saving; };
   const client = async () => createAddinClient({ baseUrl: opts.server, token: await tokens.ava() });
+  /** Klienten från inloggningen: bara med den skickas bufferten till felloggen (#2343). */
+  let reportClient: ErrorLogClient | null = null;
+  const flushErrors = (): void => {
+    if (reportClient) void addinErrors.flush(reportClient);
+  };
 
   /** Valt ärende: Spara blir aktiv — om mejlet inte redan finns där. */
   const checkSaved = async (m: MatterHit): Promise<void> => {
@@ -229,10 +240,12 @@ export function initForm(office: OfficeLike, tokens: AddinTokens, opts: PaneOpti
   };
 
   // Hämta AVA-token direkt: då syns vem som är inloggad, eller varför inte.
-  void tokens.ava().then(() => {
+  void tokens.ava().then((token) => {
     const u = tokens.user();
     el("who").textContent = u ? `Inloggad som ${u.name}` : "";
-  }, (e: unknown) => { setStatus(`Inloggningen misslyckades: ${friendlyError(e)}`, "err"); });
+    reportClient = createAddinClient({ baseUrl: opts.server, token });
+    flushErrors();
+  }, (e: unknown) => { showError(setStatus, "Inloggningen misslyckades", e, "addin.login"); });
 
   $("q").addEventListener("input", debounce(async () => {
     const q = $("q").value.trim();
@@ -241,7 +254,8 @@ export function initForm(office: OfficeLike, tokens: AddinTokens, opts: PaneOpti
       const matters = await searchMatters(await client(), q);
       renderResults(el("results"), matters, (m) => { selected = m; void checkSaved(m); });
     } catch (e) {
-      setStatus(`Sök misslyckades: ${friendlyError(e)}`, "err");
+      showError(setStatus, "Sök misslyckades", e, "addin.search");
+      flushErrors();
     }
   }, 300));
 
@@ -254,8 +268,8 @@ export function initForm(office: OfficeLike, tokens: AddinTokens, opts: PaneOpti
     const matter = selected;
     void client().then(
       (c) => runSave({ office, client: c, tokens, graphBaseUrl: opts.graphBaseUrl, matter, minutes: time.minutes, description, setStatus, setSaving }),
-      (e: unknown) => { setStatus(`Misslyckades: ${friendlyError(e)}`, "err"); },
-    );
+      (e: unknown) => { showError(setStatus, "Misslyckades", e, "addin.connect"); },
+    ).then(flushErrors);
   });
 }
 
@@ -276,6 +290,12 @@ export function debounce<A extends unknown[]>(fn: (...a: A) => unknown, ms: numb
 
 export function errMsg(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
+}
+
+/** Ett fel i panelen: statusraden som förut, och posten till felloggen (#2343). */
+function showError(setStatus: StatusFn, prefix: string, e: unknown, location: AddinErrorLocation): void {
+  addinErrors.report(e, location);
+  setStatus(`${prefix}: ${friendlyError(e)}`, "err");
 }
 
 /** Vad juristen ska läsa när servern svarar 401 (skälet: `data.authFailure`, auth-failure.ts). */

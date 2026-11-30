@@ -114,6 +114,7 @@ export interface UpdateTracker {
 export function createUpdateTracker(
   check: () => Promise<UpdateNotice | null>,
   now: () => Date = () => new Date(),
+  onError?: (err: unknown) => void,
 ): UpdateTracker {
   let status: UpdateStatus = { checking: false, notice: null, last: null };
   let inflight: Promise<UpdateStatus> | null = null;
@@ -124,6 +125,7 @@ export function createUpdateTracker(
       status = { checking: false, notice, last: { at: now(), result: notice ? "available" : "up-to-date" } };
     } catch (err) {
       log(`update check failed: ${err instanceof Error ? err.message : String(err)}`);
+      onError?.(err);
       status = { ...status, checking: false, last: { at: now(), result: "error" } };
     }
     return status;

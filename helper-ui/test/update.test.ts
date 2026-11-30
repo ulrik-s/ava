@@ -99,6 +99,13 @@ describe("createUpdateTracker", () => {
     expect(await t.check()).toEqual({ checking: false, notice: NOTICE, last: { at: AT, result: "error" } });
   });
 
+  test("fel → felloggen får felet (#2343)", async () => {
+    const errors: unknown[] = [];
+    const t = createUpdateTracker(() => Promise.reject(new Error("offline")), () => AT, (err) => errors.push(err));
+    await t.check();
+    expect(errors).toEqual([new Error("offline")]);
+  });
+
   test("samtidiga anrop delar på en kontroll", async () => {
     let calls = 0;
     const t = createUpdateTracker(() => { calls++; return Promise.resolve(null); });

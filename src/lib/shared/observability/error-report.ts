@@ -9,6 +9,7 @@
  */
 
 import { z } from "zod";
+import { safeParseJsonWith } from "@/lib/shared/parse-json";
 import { SHAPE as REQUEST_ID_SHAPE } from "./request-id";
 
 /** Klienterna som rapporterar. Servern själv skriver via loggens sink. */
@@ -122,6 +123,17 @@ export interface ErrorReportStorage {
 
 /** Skickar en omgång poster till servern (`errorLog.report`). */
 export type SendErrorReport = (entries: ErrorReportEntry[]) => Promise<unknown>;
+
+const rawBufferSchema = z.array(z.unknown());
+
+/**
+ * Buffertens JSON-text (en fil, `localStorage`) som lagringen ger den: en lista,
+ * där varje post prövas mot schemat när bufferten läses. Trasig text ger [].
+ */
+export function parseErrorReportBuffer(text: string): unknown[] {
+  const parsed = safeParseJsonWith(rawBufferSchema, text);
+  return parsed.success ? parsed.data : [];
+}
 
 /** Posterna i lagringen som passerar schemat; resten tas bort. */
 function bufferedEntries(storage: ErrorReportStorage): ErrorReportEntry[] {
