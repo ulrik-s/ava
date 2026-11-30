@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import type { HelperDocumentRef } from "@/lib/shared/helper/protocol";
 import { parseErrorReportBuffer, type ErrorReportEntry } from "@/lib/shared/observability/error-report";
@@ -223,5 +223,17 @@ describe("recordProcessErrors", () => {
     proc.listeners.get("uncaughtExceptionMonitor")?.(reason);
     expect(buffered()).toMatchObject([{ event: "helper.unhandled_rejection", location: "helper.process" }]);
     expect(buffered().length).toBe(1);
+  });
+
+  test("i läget warn (Electron) skrivs avvisningen och en varning, utan att kastas", () => {
+    const { reporter, buffered } = setup();
+    const proc = fakeProcess();
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    recordProcessErrors(proc, reporter, "warn");
+    const reason = new Error("avvisad");
+    expect(() => proc.listeners.get("unhandledRejection")?.(reason)).not.toThrow();
+    expect(warn).toHaveBeenCalledWith("UnhandledPromiseRejectionWarning:", reason);
+    warn.mockRestore();
+    expect(buffered()).toMatchObject([{ event: "helper.unhandled_rejection", location: "helper.process" }]);
   });
 });

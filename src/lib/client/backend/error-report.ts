@@ -10,35 +10,20 @@
  * `reportClientError` ingenting.
  */
 
-import { z } from "zod";
 import {
-  bufferErrorReport, errorReportEntry, flushErrorReports,
+  bufferErrorReport, errorReportEntry, flushErrorReports, stringStoreErrorBuffer,
   type ErrorReportLevel, type ErrorReportStorage, type SendErrorReport,
 } from "@/lib/shared/observability/error-report";
-import { parseJsonWith } from "@/lib/shared/parse-json";
 import { serverTrpcClient } from "./server-trpc-client";
 
 /** Nyckeln i `localStorage`. */
 export const ERROR_REPORT_STORAGE_KEY = "ava.errorReports";
 
-/** Bufferten i `localStorage`. En lagring som kastar (full, spärrad) fäller inget. */
-export const localStorageErrorBuffer: ErrorReportStorage = {
-  read: () => {
-    try {
-      // Varje post prövas mot schemat när bufferten läses.
-      return parseJsonWith(z.array(z.unknown()), localStorage.getItem(ERROR_REPORT_STORAGE_KEY) ?? "[]");
-    } catch {
-      return [];
-    }
-  },
-  write: (entries) => {
-    try {
-      localStorage.setItem(ERROR_REPORT_STORAGE_KEY, JSON.stringify(entries));
-    } catch {
-      // Bäst-möjligt: utan lagring tappas posterna.
-    }
-  },
-};
+/**
+ * Bufferten i `localStorage` (den delade `stringStoreErrorBuffer`). En lagring
+ * som kastar (full, spärrad) fäller inget: posterna hålls då i minnet.
+ */
+export const localStorageErrorBuffer: ErrorReportStorage = stringStoreErrorBuffer(ERROR_REPORT_STORAGE_KEY, () => localStorage);
 
 const sendToServer: SendErrorReport = (entries) => serverTrpcClient().errorLog.report.mutate({ entries });
 

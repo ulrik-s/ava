@@ -109,6 +109,12 @@ describe("localStorageErrorBuffer", () => {
     expect(() => localStorageErrorBuffer.write([])).not.toThrow();
   });
 
+  it("en lagring som kastar håller posterna i minnet", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("QuotaExceededError"); });
+    localStorageErrorBuffer.write([{ source: "web", level: "error", event: "sync.failed" }]);
+    expect(localStorageErrorBuffer.read()).toEqual([{ source: "web", level: "error", event: "sync.failed" }]);
+  });
+
   it("webbläsarens rapportör skickar till servern; utan server ligger posten kvar", async () => {
     stop = startErrorReporter(browserErrorReporter);
     reportClientError(new Error("x"), "render.failed");

@@ -135,6 +135,42 @@ export function parseErrorReportBuffer(text: string): unknown[] {
   return parsed.success ? parsed.data : [];
 }
 
+/** Den del av en strängnyckel-lagring (`localStorage`) bufferten använder. */
+export interface StringStore {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/**
+ * Bufferten under en nyckel i en strängnyckel-lagring (`localStorage` i
+ * webbläsaren och i Outlook-tillägget), med minnet som reserv: går lagringen
+ * inte att läsa eller skriva (full, spärrad) hålls posterna i minnet så länge
+ * sidan är öppen. Lagringen injiceras, så modulen rör inget `window`.
+ */
+export function stringStoreErrorBuffer(key: string, store: () => StringStore): ErrorReportStorage {
+  let memory: ErrorReportEntry[] = [];
+  let inMemory = false;
+  return {
+    read: () => {
+      if (inMemory) return memory;
+      try {
+        return parseErrorReportBuffer(store().getItem(key) ?? "[]");
+      } catch {
+        return memory;
+      }
+    },
+    write: (entries) => {
+      memory = entries;
+      try {
+        store().setItem(key, JSON.stringify(entries));
+        inMemory = false;
+      } catch {
+        inMemory = true;
+      }
+    },
+  };
+}
+
 /** Posterna i lagringen som passerar schemat; resten tas bort. */
 function bufferedEntries(storage: ErrorReportStorage): ErrorReportEntry[] {
   const raw = storage.read();

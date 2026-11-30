@@ -6,9 +6,9 @@
 
 import { beforeEach, describe, expect, it } from "vitest-compat";
 import {
-  ADDIN_ERROR_STORAGE_KEY, addinErrorBuffer, addinErrors, createAddinErrorReporter, type ErrorLogClient, type StringStore,
+  ADDIN_ERROR_STORAGE_KEY, addinErrorBuffer, addinErrors, createAddinErrorReporter, type ErrorLogClient,
 } from "@/lib/client/addin/error-report";
-import { parseErrorReportBuffer, type ErrorReportEntry } from "@/lib/shared/observability/error-report";
+import { parseErrorReportBuffer, type ErrorReportEntry, type StringStore } from "@/lib/shared/observability/error-report";
 
 /** En klient som samlar det som skickas, eller som alltid misslyckas. */
 function fakeClient(fail = false): ErrorLogClient & { sent: ErrorReportEntry[][] } {

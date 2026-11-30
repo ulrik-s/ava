@@ -243,7 +243,8 @@ app.whenReady().then(() => {
   enableLoginItemOnFirstRun();
   app.dock?.hide(); // tray-only, ingen dock-ikon
   const engine: EngineHandle = startEngine({ confirmOrigin });
-  recordProcessErrors(process, engine.errors);
+  // Electrons huvudprocess varnar för ohanterade avvisningar och fortsätter.
+  recordProcessErrors(process, engine.errors, "warn");
 
   const tray = new Tray(trayImage());
   const quit = (): void => { engine.stop(); app.quit(); };

@@ -126,12 +126,27 @@ export interface ProcessLike {
 }
 
 /**
+ * Vad som händer med en ohanterad avvisning när den är buffrad: samma som
+ * processens standardläge utan lyssnaren. Node och Bun har `throw` (processen
+ * avslutas). Electrons huvudprocess har `warn`: Electron 44 skriver
+ * `UnhandledPromiseRejectionWarning` och fortsätter (provat med ett minimalt
+ * huvudprocess-skript, och Nodes `--unhandled-rejections`,
+ * https://nodejs.org/api/cli.html#--unhandled-rejectionsmode).
+ */
+export type UnhandledRejectionMode = "throw" | "warn";
+
+/**
  * Processfelen till filbufferten (`helper.process`) innan processen beter sig
  * som i dag. `uncaughtExceptionMonitor` ändrar inget beteende. En lyssnare på
- * `unhandledRejection` stänger av standardbeteendet, så avvisningen kastas
- * vidare som ett ohanterat fel, som utan lyssnaren; det fångas inte två gånger.
+ * `unhandledRejection` stänger av standardbeteendet, så `mode` återställer det:
+ * `throw` kastar avvisningen vidare som ett ohanterat fel (det fångas inte två
+ * gånger), `warn` skriver en varning och processen fortsätter.
  */
-export function recordProcessErrors(proc: ProcessLike, reporter: Pick<HelperErrorReporter, "report">): void {
+export function recordProcessErrors(
+  proc: ProcessLike,
+  reporter: Pick<HelperErrorReporter, "report">,
+  mode: UnhandledRejectionMode = "throw",
+): void {
   const rethrown = new Set<unknown>();
   proc.on("uncaughtExceptionMonitor", (err) => {
     if (rethrown.has(err)) return;
@@ -139,6 +154,10 @@ export function recordProcessErrors(proc: ProcessLike, reporter: Pick<HelperErro
   });
   proc.on("unhandledRejection", (reason) => {
     reporter.report(reason, "helper.process", "helper.unhandled_rejection");
+    if (mode === "warn") {
+      console.warn("UnhandledPromiseRejectionWarning:", reason);
+      return;
+    }
     rethrown.add(reason);
     throw reason;
   });

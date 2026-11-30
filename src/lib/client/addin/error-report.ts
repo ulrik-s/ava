@@ -10,8 +10,8 @@
  */
 
 import {
-  bufferErrorReport, errorReportEntry, flushErrorReports, parseErrorReportBuffer,
-  type ErrorReportEntry, type ErrorReportStorage,
+  bufferErrorReport, errorReportEntry, flushErrorReports, stringStoreErrorBuffer,
+  type ErrorReportEntry, type ErrorReportStorage, type StringStore,
 } from "@/lib/shared/observability/error-report";
 
 /** Nyckeln i `localStorage` (skild från webbappens `ava.errorReports`). */
@@ -25,40 +25,14 @@ export interface ErrorLogClient {
   errorLog: { report: { mutate: (input: { entries: ErrorReportEntry[] }) => Promise<unknown> } };
 }
 
-/** Den del av `Storage` bufferten använder. */
-export type StringStore = Pick<Storage, "getItem" | "setItem">;
-
 /** Webbvyns `localStorage`; att bara läsa den kan kasta när den är spärrad. */
 function windowLocalStorage(): StringStore {
   return window.localStorage;
 }
 
-/**
- * Bufferten i `localStorage`, med minnet som reserv: går lagringen inte att
- * läsa eller skriva hålls posterna i minnet så länge panelen är öppen.
- */
+/** Tilläggets buffert: den delade `stringStoreErrorBuffer` under tilläggets nyckel. */
 export function addinErrorBuffer(store: () => StringStore = windowLocalStorage): ErrorReportStorage {
-  let memory: ErrorReportEntry[] = [];
-  let inMemory = false;
-  return {
-    read: () => {
-      if (inMemory) return memory;
-      try {
-        return parseErrorReportBuffer(store().getItem(ADDIN_ERROR_STORAGE_KEY) ?? "[]");
-      } catch {
-        return memory;
-      }
-    },
-    write: (entries) => {
-      memory = entries;
-      try {
-        store().setItem(ADDIN_ERROR_STORAGE_KEY, JSON.stringify(entries));
-        inMemory = false;
-      } catch {
-        inMemory = true;
-      }
-    },
-  };
+  return stringStoreErrorBuffer(ADDIN_ERROR_STORAGE_KEY, store);
 }
 
 /** Rapportören: buffra ett fel och skicka bufferten med en inloggad klient. */
