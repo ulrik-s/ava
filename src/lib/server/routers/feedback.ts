@@ -23,6 +23,7 @@ import { log } from "@/lib/shared/observability/logger";
 import type { Principal } from "../auth/principal";
 import { attachmentMarkdown, attachmentPathsIn, attachmentTypeOf, uploadAttachments, withoutAttachments } from "../feedback/feedback-attachments";
 import { withProgress } from "../feedback/feedback-progress";
+import { createHourlyLimit } from "../hourly-limit";
 import { releaseLabel } from "../http/health";
 import type { FeedbackComment, FeedbackIssue, IFeedbackSink } from "../ports";
 import { orgProcedure, router } from "../trpc";
@@ -31,23 +32,17 @@ import { orgProcedure, router } from "../trpc";
 export const FEEDBACK_PER_HOUR = 10;
 /** Högst så många svar i dialogen per användare och timme. */
 export const REPLIES_PER_HOUR = 20;
-const HOUR_MS = 3_600_000;
-
-// ponytail: gränsen ligger i processens minne — en omstart nollställer den, och
-// server-first är en enda process. Flytta till Postgres om servern skalas ut.
-const recent = new Map<string, number[]>();
+const limit = createHourlyLimit();
 
 /** Nollställ gränsen (tester). */
 export function resetFeedbackRateLimit(): void {
-  recent.clear();
+  limit.reset();
 }
 
 function assertWithinLimit(key: string, max: number, what: string, now: number): void {
-  const times = (recent.get(key) ?? []).filter((t) => now - t < HOUR_MS);
-  if (times.length >= max) {
+  if (!limit.take(key, max, now)) {
     throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: `Högst ${max} ${what} i timmen — försök igen senare.` });
   }
-  recent.set(key, [...times, now]);
 }
 
 /** Spara bilagorna (#1788) och ge raderna att lägga sist i texten — tomt utan bilagor. */

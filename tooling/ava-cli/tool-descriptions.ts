@@ -223,6 +223,11 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   "sync.devices": "Lista byråns enheter och deras synkläge (senaste synk, osynkade ändringar). Bara för admin.",
   "sync.forgetDevice": "Glöm en utrangerad enhet i synkuppföljningen. Bara för admin.",
 
+  // ── Felloggen (#2341, ADR 0043) ──────────────────────────────────
+  "errorLog.list": "Byråns sparade fel och varningar (servern och klienterna) för en period: `from` och `to` är svenska dagar (YYYY-MM-DD, båda med). Filtrera på event, code, level eller source; nyast först. Felloggen sparar 30 dagar. Bara för admin, bara på servern.",
+  "errorLog.summary": "Ett dygns fel grupperade på händelse, kod, nivå och källa, störst antal först, plus nattens AI-text om dygnet om byrån har AVA:s egen AI (annars null). Utan `day`: i går, svensk tid. Bara för admin, bara på servern.",
+  "errorLog.report": "Rapportera en klients egna fel (webbläsaren, AVA Helper eller Outlook-tillägget) till felloggen, 1–20 poster per anrop. Högst 60 poster per användare och timme; resten räknas som dropped. Maskinväg.",
+
   // ── Backup ───────────────────────────────────────────────────────
   "backup.status": "Visa om en backup pågår och vilken den senaste krypterade backupen är (tid, storlek, sha256). Bara för admin, bara på servern.",
   "backup.request": "Starta en krypterad backup av databasen och dokumenten nu (samma som nattjobbet). Vägras om en pågår eller om förra togs för mindre än tio minuter sedan. Bara för admin.",

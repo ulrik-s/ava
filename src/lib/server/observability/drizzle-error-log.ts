@@ -8,18 +8,17 @@ import { stockholmDay } from "@/lib/shared/stockholm-time";
 import { uuidv7 } from "@/lib/shared/uuid";
 import { errorLog, errorLogDigest } from "../db/schema";
 import type { AppDb } from "../db/types";
-import type {
-  ErrorLogDigestKey, ErrorLogEntry, ErrorLogGroup, ErrorLogItem, ErrorLogLevel, ErrorLogPage, ErrorLogQuery,
-  ErrorLogRange, ErrorLogSource, ErrorLogStore,
+import {
+  ERROR_LOG_SOURCES, type ErrorLogDigestKey, type ErrorLogEntry, type ErrorLogGroup, type ErrorLogItem, type ErrorLogLevel, type ErrorLogPage,
+  type ErrorLogQuery, type ErrorLogRange, type ErrorLogSource, type ErrorLogStore,
 } from "./error-log-store";
 
 type Row = typeof errorLog.$inferSelect;
 
-const SOURCES: readonly ErrorLogSource[] = ["server", "web", "helper", "outlook"];
 
 /** Kolumnen är `text`; bara sinken och API:t skriver, med de här värdena. */
 const toLevel = (level: string): ErrorLogLevel => (level === "warn" ? "warn" : "error");
-const toSource = (source: string): ErrorLogSource => SOURCES.find((s) => s === source) ?? "server";
+const toSource = (source: string): ErrorLogSource => ERROR_LOG_SOURCES.find((s) => s === source) ?? "server";
 
 function toItem(r: Row): ErrorLogItem {
   return { ...r, level: toLevel(r.level), source: toSource(r.source) };

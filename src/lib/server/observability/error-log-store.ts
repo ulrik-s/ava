@@ -7,13 +7,17 @@
  * Att åtgärda och nattens text bygger på samma port i stället för egna.
  */
 
+import { ERROR_REPORT_SOURCES } from "@/lib/shared/observability/error-report";
 import type { LogLevel } from "@/lib/shared/observability/logger";
 
 /** Nivåerna felloggen sparar. `info` och `debug` stannar i containerloggen. */
 export type ErrorLogLevel = Extract<LogLevel, "warn" | "error">;
 
+/** Var en post kan komma ifrån: servern själv eller en av klienterna (#2341). */
+export const ERROR_LOG_SOURCES = ["server", ...ERROR_REPORT_SOURCES] as const;
+
 /** Var posten kom ifrån: servern själv eller en av klienterna. */
-export type ErrorLogSource = "server" | "web" | "helper" | "outlook";
+export type ErrorLogSource = (typeof ERROR_LOG_SOURCES)[number];
 
 /** De nullbara fälten, gemensamma för en ny post och en läst. */
 interface ErrorLogFields {

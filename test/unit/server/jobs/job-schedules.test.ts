@@ -47,10 +47,12 @@ describe("JOB_SCHEDULES", () => {
       { queue: "ledger-keepalive", cron: "0 3 * * 1" },
       { queue: "content-integrity", cron: "0 2 * * *" },
       { queue: "error-log-retention", cron: "30 2 * * *" },
+      { queue: "error-log-digest", cron: "0 1 * * *" },
     ]);
     expect(Object.values(JOB_QUEUES)).toContain("ledger-keepalive");
     expect(Object.values(JOB_QUEUES)).toContain("content-integrity");
     expect(Object.values(JOB_QUEUES)).toContain("error-log-retention");
+    expect(Object.values(JOB_QUEUES)).toContain("error-log-digest");
   });
 });
 

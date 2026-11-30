@@ -10,30 +10,11 @@
  */
 
 import { KIND_DESCRIPTIONS, KNOWN_KINDS, type DocumentKind, isDocumentKind } from "@/lib/shared/document-kind";
-
-export interface LlmConfig {
-  /** OpenAI-kompatibel bas-URL, t.ex. `http://ollama:11434/v1`. */
-  endpoint: string;
-  /** Modellnamn, t.ex. `llama3.2`. */
-  model: string;
-  /** Valfri API-nyckel (hostade tjänster). Ollama lokalt behöver ingen. */
-  apiKey?: string;
-}
+import { createLlmChat, type LlmChat, type LlmConfig, type LlmFetch } from "./llm-chat";
 
 /** Min antal tecken text för att ens fråga LLM:en (annars heuristik). */
 const MIN_TEXT = 50;
 const MAX_TEXT = 6000;
-
-type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
-
-/** Läs LLM-konfig ur env. Saknas endpoint/model → undefined (ingen server-LLM). */
-export function loadLlmConfigFromEnv(env: Record<string, string | undefined> = process.env): LlmConfig | undefined {
-  const endpoint = env.AVA_LLM_ENDPOINT?.trim();
-  const model = env.AVA_LLM_MODEL?.trim();
-  if (!endpoint || !model) return undefined;
-  const key = env.AVA_LLM_API_KEY?.trim();
-  return key ? { endpoint, model, apiKey: key } : { endpoint, model };
-}
 
 /** Hela ord (koderna är ASCII) — "DOM" ska inte träffa i "DOMSTOL". */
 const KIND_WORDS = new RegExp(`\\b(${KNOWN_KINDS.join("|")})\\b`);
@@ -48,44 +29,12 @@ export function matchKind(raw: string): DocumentKind | null {
   return isDocumentKind(first) ? first : null;
 }
 
-/**
- * POST:a en chat-completion (system + user) och returnera svaret som text.
- * null vid nät-/HTTP-/parse-fel. Delas av klassificeraren och tagg-förslagaren
- * (en enda POST-yta mot den OpenAI-kompatibla endpointen).
- */
-async function chat(config: LlmConfig, doFetch: FetchLike, system: string, user: string): Promise<string | null> {
-  try {
-    const res = await doFetch(`${config.endpoint.replace(/\/$/, "")}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...(config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {}),
-      },
-      body: JSON.stringify({
-        model: config.model,
-        stream: false,
-        temperature: 0,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: user },
-        ],
-      }),
-    });
-    if (!res.ok) return null;
-    const body = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    return body.choices?.[0]?.message?.content ?? null;
-  } catch {
-    return null; // nät-/parse-fel → anroparen faller tillbaka (heuristik / tom lista)
-  }
-}
-
 /** "KOD = beskrivning" per rad (#1156 — koderna ensamma räckte inte för en liten modell). */
 const KIND_LINES = KNOWN_KINDS.map((k) => `${k} = ${KIND_DESCRIPTIONS[k]}`).join("\n");
 
 /** Klassificera till EN kategori; null vid fel/okänt svar. */
-async function askOllama(config: LlmConfig, doFetch: FetchLike, text: string): Promise<DocumentKind | null> {
+async function askOllama(chat: LlmChat, text: string): Promise<DocumentKind | null> {
   const out = await chat(
-    config, doFetch,
     "Du klassificerar svenska juridiska dokument. Svara med EXAKT EN kategorikod och inget annat.",
     `Kategorier:\n${KIND_LINES}\n\nSvara med EN kod (ordet före =), t.ex. DOM. Ange aldrig flera koder.\n\nDokument:\n"""${text.slice(0, MAX_TEXT)}"""`,
   );
@@ -110,12 +59,12 @@ function matchKinds(raw: string, vocabulary: readonly string[]): string[] {
  */
 export function createOllamaPartClassifier(
   config: LlmConfig,
-  opts: { fetch?: FetchLike } = {},
+  opts: { fetch?: LlmFetch } = {},
 ): (text: string) => Promise<DocumentKind | null> {
-  const doFetch: FetchLike = opts.fetch ?? ((url, init) => fetch(url, init));
+  const chat = createLlmChat(config, opts);
   return async (text: string): Promise<DocumentKind | null> => {
     if (text.trim().length < MIN_TEXT) return null;
-    return askOllama(config, doFetch, text);
+    return askOllama(chat, text);
   };
 }
 
@@ -127,13 +76,12 @@ export function createOllamaPartClassifier(
  */
 export function createOllamaKindSuggester(
   config: LlmConfig,
-  opts: { fetch?: FetchLike } = {},
+  opts: { fetch?: LlmFetch } = {},
 ): (text: string, vocabulary: readonly string[]) => Promise<string[]> {
-  const doFetch: FetchLike = opts.fetch ?? ((url, init) => fetch(url, init));
+  const chat = createLlmChat(config, opts);
   return async (text: string, vocabulary: readonly string[]): Promise<string[]> => {
     if (vocabulary.length === 0 || text.trim().length < MIN_TEXT) return [];
     const out = await chat(
-      config, doFetch,
       "Du typar svenska juridiska dokument. Välj BARA bland de givna dokumenttyperna. Svara med en kommaseparerad lista (eller tomt om ingen passar).",
       `Giltiga dokumenttyper: ${vocabulary.join(", ")}.\nVilka av dessa passar dokumentet? Hitta inte på egna.\n\nDokument:\n"""${text.slice(0, MAX_TEXT)}"""`,
     );

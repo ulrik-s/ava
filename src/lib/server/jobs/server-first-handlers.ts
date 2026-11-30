@@ -6,14 +6,16 @@
  * Idag: e-postutskick (smtp-sender) när AVA_SMTP_* är satt; dokument-
  * klassificering + sidindexering (#518, #1215); bokföringens keepalive när
  * Fortnox är konfigurerat (#1815); integritetskontrollen när innehållslagret
- * finns (#1993); felloggens rensning när porten finns (#2340).
+ * finns (#1993); felloggens rensning när porten finns (#2340), och nattens
+ * AI-text om gårdagens fel när dessutom AI:n finns (#2341).
  */
 
 import { preparePdfjsForServer } from "@/lib/server/documents/pdfjs-server-runtime";
 import { type SuggestionRepos, writeSuggestionsFromText } from "@/lib/server/documents/suggest-from-text";
 import { isEmailDisabled } from "@/lib/server/integrations/email/disabled-email-sender";
 import { createSmtpSender, type SmtpConfig } from "@/lib/server/integrations/email/smtp-sender";
-import { createOllamaPartClassifier, createOllamaKindSuggester, type LlmConfig } from "@/lib/server/llm/ollama-classifier";
+import { createLlmChat, type LlmConfig } from "@/lib/server/llm/llm-chat";
+import { createOllamaPartClassifier, createOllamaKindSuggester } from "@/lib/server/llm/ollama-classifier";
 import type { IContentStore, IDocumentPageIndex } from "@/lib/server/ports";
 import { extractPages } from "@/lib/shared/extract-text";
 import type { EmailDispatchLog } from "./email-dispatch-log";
@@ -21,6 +23,7 @@ import { createClassifyDocumentHandler, type ClassifyDocumentDeps } from "./hand
 import { createContentIntegrityHandler, type ContentIntegrityJobDeps } from "./handlers/content-integrity-handler";
 import type { ClassifiableDoc, PageDeps } from "./handlers/document-text";
 import { createEmailDispatchHandler } from "./handlers/email-dispatch-handler";
+import { createErrorLogDigestHandler, type ErrorLogDigestDeps } from "./handlers/error-log-digest-handler";
 import { createErrorLogRetentionHandler, type ErrorLogRetentionDeps } from "./handlers/error-log-retention-handler";
 import { createIndexDocumentHandler } from "./handlers/index-document-handler";
 import { createLedgerKeepAliveHandler, type LedgerKeepAliveDeps } from "./handlers/ledger-keepalive-handler";
@@ -62,6 +65,9 @@ export interface JobHandlerConfig {
   /** Felloggen (#2340). Satt (bara i server-first) → `error-log-retention`
    *  får en worker och schemaläggs varje natt. */
   errorLog?: ErrorLogRetentionDeps;
+  /** Felloggen + byråns id (#2341). Satt + llm → `error-log-digest` får en
+   *  worker och schemaläggs kl. 01:00; utan AI skrivs ingen nattext. */
+  errorLogDigest?: Pick<ErrorLogDigestDeps, "store" | "organizationId">;
 }
 
 /**
@@ -134,6 +140,14 @@ function registerDocumentHandlers(handlers: JobHandlers, cfg: JobHandlerConfig &
   }
 }
 
+/** Felloggens jobb: rensningen när porten finns, nattens text när dessutom AI:n finns (#2340, #2341). */
+function registerErrorLogHandlers(handlers: JobHandlers, cfg: JobHandlerConfig): void {
+  if (cfg.errorLog) handlers[JOB_QUEUES.errorLogRetention] = createErrorLogRetentionHandler(cfg.errorLog);
+  if (cfg.llm && cfg.errorLogDigest) {
+    handlers[JOB_QUEUES.errorLogDigest] = createErrorLogDigestHandler({ ...cfg.errorLogDigest, chat: createLlmChat(cfg.llm) });
+  }
+}
+
 /** Bygg handler-kartan ur den tillgängliga integrations-konfigen. */
 export function buildServerFirstJobHandlers(cfg: JobHandlerConfig): JobHandlers {
   const handlers: JobHandlers = {};
@@ -145,7 +159,7 @@ export function buildServerFirstJobHandlers(cfg: JobHandlerConfig): JobHandlers 
     handlers[JOB_QUEUES.ledgerKeepAlive] = createLedgerKeepAliveHandler({ ledger: cfg.ledger.service, orgId: cfg.ledger.orgId });
   }
   if (cfg.integrity) handlers[JOB_QUEUES.contentIntegrity] = createContentIntegrityHandler(cfg.integrity);
-  if (cfg.errorLog) handlers[JOB_QUEUES.errorLogRetention] = createErrorLogRetentionHandler(cfg.errorLog);
+  registerErrorLogHandlers(handlers, cfg);
   return handlers;
 }
 

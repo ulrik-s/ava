@@ -51,7 +51,7 @@ import { makeEmailPort } from "@/lib/server/jobs/queue-backed-email-sender";
 import { buildServerFirstJobHandlers, type JobHandlerConfig, loadActiveSmtpConfig } from "@/lib/server/jobs/server-first-handlers";
 import { runStartupBackfills } from "@/lib/server/jobs/startup-backfills";
 import { InMemoryLeaseStore } from "@/lib/server/lease/lease-store";
-import { loadLlmConfigFromEnv } from "@/lib/server/llm/ollama-classifier";
+import { loadLlmConfigFromEnv } from "@/lib/server/llm/llm-chat";
 import { attachErrorLogSink, type ErrorLogSink } from "@/lib/server/observability/error-log-sink";
 import { installProcessErrorHandlers } from "@/lib/server/observability/process-errors";
 import type { IBackupStore, ILedgerService, IPorts } from "@/lib/server/ports";
@@ -216,6 +216,8 @@ function main(): void {
     } : {}),
     // #2340: felloggens poster äldre än 30 dagar raderas varje natt 02:30.
     errorLog: { store: api.errorLog },
+    // #2341: nattens AI-text om gårdagens fel 01:00, bara med `llm` (ovan).
+    errorLogDigest: { store: api.errorLog, organizationId: config.organizationId },
   });
   void startJobRuntime({ connectionString: config.databaseUrl, handlers })
     .then((rt) => { jobRuntime = rt; log(`jobb-kö startad (pg-boss; ${Object.keys(handlers).length} handlers)`); })

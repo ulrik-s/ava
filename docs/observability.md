@@ -116,6 +116,23 @@ Händelserna som tillkom med felloggen:
 | `jobqueue.start_failed` | error | `message`. Servern fortsätter utan jobbkö. |
 | `process.uncaught` / `process.unhandled_rejection` | error | `message`. Processen väntar högst 2 s på felloggen och avslutas med 1. |
 
+### Log-API:t (#2341)
+
+Routern `errorLog` är log-API:t i CLI, MCP och över HTTP med Bearer (ADR 0035).
+Utan porten (demo, webbläsarens egen router) svarar den `NOT_IMPLEMENTED`.
+
+- **`errorLog.list`** (admin): byråns poster för svenska dagar `from`–`to`, med
+  filter på `event`, `code`, `level` och `source`, nyast först, högst 100 per sida.
+- **`errorLog.summary`** (admin): ett dygns grupper (standard: i går) och
+  nattens text, eller `null`.
+- **`errorLog.report`** (alla i byrån): klienternas egna fel, 1–20 poster
+  (schemat `src/lib/shared/observability/error-report.ts`). Byrå och användare
+  tas från sessionen, tiden kläms till de senaste 30 dagarna, `message`
+  maskeras. Högst 60 poster per användare och timme; resten räknas i `dropped`.
+- **Nattens text:** kön `error-log-digest` kl. 01:00, bara med AVA:s egen AI
+  (`AVA_LLM_*`). Prompten får bara grupperna (händelse, kod, nivå, källa, antal),
+  aldrig meddelandetexten (`error_log.digest`, `error_log.digest_no_answer`).
+
 ```sql
 -- gårdagens fel, grupperade
 SELECT event, code, level, source, count(*) FROM error_log
@@ -138,8 +155,8 @@ i serverns logg och i felloggen i databasen, som båda stannar på byråns serve
 (ADR 0043).
 
 **Klienternas fel.** Webbläsaren, AVA Helper och Outlook-tillägget rapporterar
-inte sina fel än. Felloggen har plats för dem (`source`), men rapporteringen
-(`errorLog.report`), log-API:t och vyn för administratörer är egna arbetsordrar.
+inte sina fel än. Servern tar emot dem (`errorLog.report`), men klienternas
+rapportering och vyn för administratörer är egna arbetsordrar.
 
 **Produktanalys** — medvetet inte gjort. Beteendedata från en
 advokatbyrå kan avslöja vem som arbetar med vad; det är en sekretessfråga, inte
