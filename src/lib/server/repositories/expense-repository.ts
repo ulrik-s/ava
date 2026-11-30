@@ -7,7 +7,7 @@
 import type { Expense } from "@/lib/shared/schemas/billing";
 import type { BillingRunId, ExpenseId, InvoiceId, MatterId, OrganizationId, UserId } from "@/lib/shared/schemas/ids";
 import type { InvoiceRelease } from "@/lib/shared/time-entry-lock";
-import type { ReportMatterRef } from "./time-entry-repository";
+import type { MislockedRepository, ReportMatterRef } from "./time-entry-repository";
 import type { Repository } from "./types";
 
 /** Utlägg för advokatrapporten — med ärende-ref (KLIENT + betalsätt). */
@@ -36,7 +36,7 @@ export interface ExpenseListResult {
   totalAmount: number;
 }
 
-export interface ExpenseRepository extends Repository<Expense> {
+export interface ExpenseRepository extends Repository<Expense>, MislockedRepository<ExpenseId> {
   /** Org-scopad, paginerad utläggslista (nyaste först) + total + summa belopp. */
   listForOrg(organizationId: OrganizationId, opts: ExpenseListOptions): Promise<ExpenseListResult>;
   /** Utlägg by id, org-scopat via ärendet (null om saknas/annan org/raderat). */

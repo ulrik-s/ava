@@ -14,13 +14,13 @@ import { timeEntryValueOre } from "@/lib/shared/billing/whole-kronor";
 import type { TimeEntry } from "@/lib/shared/schemas/billing";
 import { asId, type BillingRunId, type InvoiceId, type MatterId, type OrganizationId, type TimeEntryId, type UserId } from "@/lib/shared/schemas/ids";
 import type { InvoiceRelease } from "@/lib/shared/time-entry-lock";
-import { matters, timeEntries, users } from "../db/schema";
+import { billingRuns, matters, timeEntries, users } from "../db/schema";
 import type { AppDb } from "../db/types";
-import { releaseInvoiceWhere, unlockedWhere } from "./billing-lock-sql";
+import { mislockedByKostnadsrakningWhere, releaseInvoiceWhere, unlockedWhere } from "./billing-lock-sql";
 import { DrizzleRepository, versionedTable } from "./drizzle-repository";
 import { matterOrg } from "./matter-org";
 import type {
-  LawyerReportTimeEntry, TimeEntryListFilter, TimeEntryListResult, TimeEntryListRow,
+  LawyerReportTimeEntry, MislockedEntry, TimeEntryListFilter, TimeEntryListResult, TimeEntryListRow,
   TimeEntryReportFilter, TimeEntryReportRow, TimeEntryRepository,
 } from "./time-entry-repository";
 
@@ -251,5 +251,19 @@ export class DrizzleTimeEntryRepository extends DrizzleRepository<TimeEntry> imp
   async freezeByIds(ids: TimeEntryId[], billingRunId: BillingRunId, now: Date): Promise<void> {
     if (ids.length === 0) return;
     await this.updateWhere(and(inArray(timeEntries.id, ids), unlockedWhere(timeEntries)), { frozenAt: now, frozenByBillingRunId: billingRunId });
+  }
+
+  async listMislockedByKostnadsrakning(organizationId: OrganizationId): Promise<Array<MislockedEntry<TimeEntryId>>> {
+    return await this.db
+      .select({ id: timeEntries.id, billingRunId: billingRuns.id, reference: billingRuns.reference, periodTo: billingRuns.periodTo })
+      .from(timeEntries)
+      .innerJoin(billingRuns, eq(timeEntries.frozenByBillingRunId, billingRuns.id))
+      .innerJoin(matters, eq(timeEntries.matterId, matters.id))
+      .where(and(eq(matters.organizationId, organizationId), mislockedByKostnadsrakningWhere(timeEntries)));
+  }
+
+  async unfreezeByIds(ids: TimeEntryId[]): Promise<void> {
+    if (ids.length === 0) return;
+    await this.updateWhere(and(inArray(timeEntries.id, ids), isNull(timeEntries.invoiceId)), { frozenAt: null, frozenByBillingRunId: null });
   }
 }

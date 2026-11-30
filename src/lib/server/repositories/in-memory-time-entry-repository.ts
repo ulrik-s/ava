@@ -6,18 +6,19 @@
 
 import { timeEntryValueOre } from "@/lib/shared/billing/whole-kronor";
 import type { TimeEntry } from "@/lib/shared/schemas/billing";
-import type { BillingRunId, InvoiceId, MatterId, OrganizationId, TimeEntryId, UserId } from "@/lib/shared/schemas/ids";
+import { asId, type BillingRunId, type InvoiceId, type MatterId, type OrganizationId, type TimeEntryId, type UserId } from "@/lib/shared/schemas/ids";
 import { isInvoicedOutsideCoverage, unlockedMatch, type InvoiceRelease } from "@/lib/shared/time-entry-lock";
 import type { IDataStore } from "../data-store/IDataStore";
 import { releaseInvoiceInMemory } from "./in-memory-invoice-release";
+import { listMislockedInMemory, unfreezeByIdsInMemory } from "./in-memory-mislocked";
 import { InMemoryRepository, withDateObject } from "./in-memory-repository";
 import type {
-  LawyerReportTimeEntry, TimeEntryListFilter, TimeEntryListResult, TimeEntryListRow,
+  LawyerReportTimeEntry, MislockedEntry, TimeEntryListFilter, TimeEntryListResult, TimeEntryListRow,
   TimeEntryReportFilter, TimeEntryReportRow, TimeEntryRepository,
 } from "./time-entry-repository";
 
 /** Delegaten repot behöver — uppfylls av `IDataStore`, `DataStoreTx` och `LocalStore`. */
-export type TimeEntryRepoSource = Pick<IDataStore, "timeEntries">;
+export type TimeEntryRepoSource = Pick<IDataStore, "timeEntries" | "billingRuns">;
 
 function dateRange(from?: Date, to?: Date): Record<string, unknown> {
   if (!from && !to) return {};
@@ -25,8 +26,12 @@ function dateRange(from?: Date, to?: Date): Record<string, unknown> {
 }
 
 export class InMemoryTimeEntryRepository extends InMemoryRepository<TimeEntry> implements TimeEntryRepository {
+  /** Körningarna — urvalet av felaktigt låsta poster (#2356). */
+  private readonly runs: TimeEntryRepoSource["billingRuns"];
+
   constructor(store: TimeEntryRepoSource, now?: () => Date) {
     super(store.timeEntries, now ?? (() => new Date()));
+    this.runs = store.billingRuns;
   }
 
   async listForOrg(organizationId: OrganizationId, opts: TimeEntryListFilter): Promise<TimeEntryListResult> {
@@ -206,5 +211,14 @@ export class InMemoryTimeEntryRepository extends InMemoryRepository<TimeEntry> i
     return (await this.delegate.findMany({
       where: { matter: { organizationId }, billable: true },
     })) as TimeEntry[];
+  }
+
+  async listMislockedByKostnadsrakning(organizationId: OrganizationId): Promise<Array<MislockedEntry<TimeEntryId>>> {
+    const rows = await listMislockedInMemory(this.delegate, this.runs, organizationId);
+    return rows.map((r) => ({ ...r, id: asId<"TimeEntryId">(r.id) }));
+  }
+
+  async unfreezeByIds(ids: TimeEntryId[]): Promise<void> {
+    await unfreezeByIdsInMemory(this.delegate, ids);
   }
 }
