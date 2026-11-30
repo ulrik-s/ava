@@ -36,7 +36,7 @@ import { isOpenMatter } from "./matter-status";
 import type { FinalRuling } from "./schemas/document";
 import type { MatterRole } from "./schemas/enums";
 import type { Organization } from "./schemas/organization";
-import { stockholmDay } from "./stockholm-time";
+import { stockholmDay, stockholmDaysBetween } from "./stockholm-time";
 
 // ─── Trösklar ──────────────────────────────────────────────────────────────
 
@@ -208,12 +208,8 @@ export function sortWatchlist(items: readonly WatchlistItem[], today?: string): 
 
 // ─── Härledning per signal ─────────────────────────────────────────────────
 
-const DAY_MS = 86_400_000;
-
-/** Hela kalenderdagar (svensk tid) mellan två tidpunkter (b − a). Negativt = b ligger före a. */
-export function daysBetween(from: Date, to: Date): number {
-  return Math.round((Date.parse(stockholmDay(to)) - Date.parse(stockholmDay(from))) / DAY_MS);
-}
+/** Hela kalenderdagar (svensk tid) mellan två tidpunkter — regeln bor i `stockholm-time.ts` (#2008). */
+export { stockholmDaysBetween as daysBetween } from "./stockholm-time";
 
 const iso = (d: Date): string => stockholmDay(d);
 
@@ -283,7 +279,7 @@ export interface UnbilledMatter {
  */
 function unbilledReason(m: UnbilledMatter, now: Date, t: WatchlistThresholds): string | null {
   if (m.unbilledOre <= 0) return null;
-  const ålder = m.oldestEntryDate === null ? 0 : daysBetween(new Date(m.oldestEntryDate), now);
+  const ålder = m.oldestEntryDate === null ? 0 : stockholmDaysBetween(new Date(m.oldestEntryDate), now);
   const överBelopp = m.unbilledOre >= t.unbilledThresholdOre;
   const förGammalt = m.oldestEntryDate !== null && ålder >= t.unbilledAgeDays;
   if (överBelopp && förGammalt) return `över tröskeln och ${dagar(ålder)} gammalt`;
@@ -334,7 +330,7 @@ export function deadlineItems(
 ): WatchlistItem[] {
   const out: WatchlistItem[] = [];
   for (const task of tasks) {
-    const kvar = daysBetween(now, new Date(task.dueAt));
+    const kvar = stockholmDaysBetween(now, new Date(task.dueAt));
     if (kvar > t.deadlineHorizonDays) continue;
     const passerad = kvar < 0;
     out.push({
