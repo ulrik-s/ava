@@ -105,6 +105,14 @@ export function TimeSection({ matterId, isTaxeArende, paymentMethod, matterStatu
     done: () => { setShowCreate(false); setCreateForm(emptyForm()); travel.reset(); },
   });
 
+  /** Stäng Registrera tid. Efter ett delvis sparande börjar nästa post från noll. */
+  function closeCreate(): void {
+    setShowCreate(false);
+    if (!creator.reset()) return;
+    setCreateForm(emptyForm());
+    travel.reset();
+  }
+
   const saver = useSaveTimeEntry({
     refresh: refreshMatters,
     done: () => { setEditingId(null); setEditForm(null); },
@@ -133,6 +141,8 @@ export function TimeSection({ matterId, isTaxeArende, paymentMethod, matterStatu
   /** Föreslagen standardåtgärd (#958) → öppna formuläret FÖRIFYLLT. Sparar inget:
    *  datumet är handläggarens val och styr postens årsnorm. */
   function pickStandardAtgard(atgard: StandardAtgard): void {
+    creator.reset();
+    travel.reset();
     setCreateForm(applyStandardAtgard(emptyForm(), atgard));
     setShowCreate(true);
   }
@@ -217,7 +227,7 @@ export function TimeSection({ matterId, isTaxeArende, paymentMethod, matterStatu
         />
       </div>
 
-      <Modal open={showCreate} title="Registrera tid" onClose={() => setShowCreate(false)}>
+      <Modal open={showCreate} title="Registrera tid" onClose={closeCreate}>
         <TimeForm
           form={createForm}
           setForm={setCreateForm}
@@ -228,7 +238,7 @@ export function TimeSection({ matterId, isTaxeArende, paymentMethod, matterStatu
           atgarder={atgarder}
           afterFields={<TravelSuggestion api={travel} />}
           onSubmit={() => creator.save({ entry: { ...timeEntryInput(createForm), matterId }, travel: travel.calls(createForm.date) })}
-          onCancel={() => setShowCreate(false)}
+          onCancel={closeCreate}
         />
         <SaveError error={creator.error} />
       </Modal>

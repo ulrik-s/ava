@@ -78,4 +78,28 @@ describe("TimePage — resförslaget (#2295)", () => {
     fireEvent.click(screen.getByRole("button", { name: /\+ Registrera tid/i }));
     expect(screen.getByLabelText("Beskrivning *")).toHaveValue("");
   });
+
+  it("Avbryt efter ett delvis sparande: nästa post sparas och börjar från noll", async () => {
+    page.errors["expense.create"] = "nätet föll";
+    const view = await renderTimePage();
+    fill("Förhandling på påhitt");
+    spara();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Kunde inte spara: nätet föll");
+    delete page.errors["expense.create"];
+    fireEvent.click(screen.getByRole("button", { name: /^Avbryt$/i }));
+    fill("Klientmöte");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    spara();
+    await waitFor(() => expect(paths(view)).toEqual(["timeEntry.create", "timeEntry.create", "expense.create", "timeEntry.create"]));
+    const last = view.fake.calls.filter((c) => c.path === "timeEntry.create")[2]?.input;
+    expect(last).toMatchObject({ description: "Klientmöte" });
+  });
+
+  it("Avbryt utan något sparat behåller det ifyllda", async () => {
+    await renderTimePage();
+    fill("Klientmöte");
+    fireEvent.click(screen.getByRole("button", { name: /^Avbryt$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /\+ Registrera tid/i }));
+    expect(screen.getByLabelText("Beskrivning *")).toHaveValue("Klientmöte");
+  });
 });

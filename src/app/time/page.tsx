@@ -208,6 +208,13 @@ export default function TimePage() {
     refresh,
     done: () => { setShowForm(false); setForm(emptyTimeForm()); travel.reset(); },
   });
+  /** Dölj formuläret. Efter ett delvis sparande börjar nästa post från noll. */
+  function hideForm(): void {
+    setShowForm(false);
+    if (!creator.reset()) return;
+    setForm(emptyTimeForm());
+    travel.reset();
+  }
 
   return (
     <ListPage
@@ -220,7 +227,7 @@ export default function TimePage() {
             <p className="text-sm text-gray-500 mt-1">Totalt: {formatDecimalHoursWithUnit(timeEntries.data.totalMinutes)}</p>
           )}
         </div>
-        <button onClick={() => setShowForm(!showForm)}
+        <button onClick={() => (showForm ? hideForm() : setShowForm(true))}
           className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700">
           {showForm ? "Avbryt" : "+ Registrera tid"}
         </button>

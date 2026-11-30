@@ -79,8 +79,22 @@ export function useCreateTimeEntry({ refresh, done }: CreateCallbacks) {
     done();
   }
 
+  /**
+   * Formuläret stängs eller byts mot ett nytt: glöm vad som sparats och felet,
+   * så att nästa arbetspost börjar från noll. Sant om något redan hade sparats,
+   * så att anroparen också tömmer formuläret (det sparade står i listan).
+   */
+  function reset(): boolean {
+    const partial = saved.current.size > 0;
+    saved.current.clear();
+    time.reset();
+    expense.reset();
+    return partial;
+  }
+
   return {
     save: (plan: CreatePlan): void => { void run(createSteps(plan)); },
+    reset,
     isPending: time.isPending || expense.isPending,
     error: time.error ?? expense.error,
   };

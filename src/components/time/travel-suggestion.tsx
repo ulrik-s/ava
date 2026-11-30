@@ -10,10 +10,10 @@
 import { useId, type ReactNode } from "react";
 import { DecimalInput } from "@/components/ui/decimal-input";
 import { HoursInput } from "@/components/ui/hours-input";
-import { VAT_RATE_LABELS, VAT_RATES, type VatRate } from "@/lib/shared/billing/vat";
+import { isVatRate, VAT_RATE_LABELS, VAT_RATES } from "@/lib/shared/billing/vat";
 import { formatKr } from "@/lib/shared/kr-format";
-import type { TimeEntryKind } from "@/lib/shared/schemas/enums";
-import { mileageRowOre, type CostRow, type MileageRow, type SpillRow, type TravelMode } from "@/lib/shared/travel-suggestion";
+import { timeEntryKindSchema } from "@/lib/shared/schemas/enums";
+import { isTravelMode, mileageRowOre, type CostRow, type MileageRow, type SpillRow, type TravelMode } from "@/lib/shared/travel-suggestion";
 import { KIND_OPTIONS } from "./time-entry-form";
 import type { TravelSuggestionApi } from "./use-travel-suggestion";
 
@@ -57,7 +57,7 @@ function SpillFields({ row, onChange }: { row: SpillRow; onChange: (r: SpillRow)
       </Field>
       <Field id={`${id}-k`} label="Kategori">
         <select id={`${id}-k`} value={row.kind} className={INPUT_CLASS}
-          onChange={(e) => onChange({ ...row, kind: e.target.value as TimeEntryKind })}>
+          onChange={(e) => { const kind = timeEntryKindSchema.safeParse(e.target.value); if (kind.success) onChange({ ...row, kind: kind.data }); }}>
           {KIND_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </Field>
@@ -108,7 +108,7 @@ function CostFields({ title, row, onChange }: { title: string; row: CostRow; onC
       </Field>
       <Field id={`${id}-v`} label="Momssats">
         <select id={`${id}-v`} value={row.vatRate} className={INPUT_CLASS}
-          onChange={(e) => onChange({ ...row, vatRate: Number(e.target.value) as VatRate })}>
+          onChange={(e) => { const vatRate = Number(e.target.value); if (isVatRate(vatRate)) onChange({ ...row, vatRate }); }}>
           {VAT_RATES.map((r) => <option key={r} value={r}>Moms: {VAT_RATE_LABELS[r]}</option>)}
         </select>
       </Field>
@@ -129,7 +129,7 @@ function Choices({ api, placeId, mode }: { api: TravelSuggestionApi; placeId: st
         </Field>
       )}
       <Field id={`${id}-s`} label="Färdsätt">
-        <select id={`${id}-s`} value={mode} className={INPUT_CLASS} onChange={(e) => api.setMode(e.target.value as TravelMode)}>
+        <select id={`${id}-s`} value={mode} className={INPUT_CLASS} onChange={(e) => { if (isTravelMode(e.target.value)) api.setMode(e.target.value); }}>
           <option value="BIL">Bil</option>
           <option value="TAG">Tåg</option>
         </select>

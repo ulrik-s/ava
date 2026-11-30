@@ -137,4 +137,57 @@ describe("TimeSection — resförslaget (#2295)", () => {
     expect(paths).toEqual(["timeEntry.create", "timeEntry.create", "expense.create", "expense.create"]);
     expect(mutationOrder(view)[3]?.input).toMatchObject({ amount: 30_000, vatRate: 600, description: "Tågbiljett – Påhittade tingsrätten t/r" });
   });
+
+});
+
+/** Byråns enda standardåtgärd, föreslagen när domen är registrerad (#958). */
+const AVSLUTANDE = {
+  id: "avslutande", description: "Avslutande åtgärder", minutes: 45, kind: "ARBETE",
+  stage: "CLOSING", paymentMethods: [], billable: true, active: true,
+};
+
+/** Spara med en resrad som felar: arbetsposten och tidsspillan står sparade. */
+async function savePartially(): Promise<HTMLElement> {
+  expenseFailures = 1;
+  const dialog = openCreate("Förhandling på påhitt");
+  fireEvent.click(within(dialog).getByText("Spara"));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("Kunde inte spara: nätet föll");
+  return dialog;
+}
+
+describe("TimeSection — nästa post efter ett delvis sparande (#2295)", () => {
+  it("Avbryt och en ny post: arbetsposten sparas, och formuläret börjar från noll", async () => {
+    const view = await renderOnePlace();
+    fireEvent.click(within(await savePartially()).getByText("Avbryt"));
+    const dialog = openCreate("");
+    expect(within(dialog).getByLabelText("Beskrivning *")).toHaveValue("");
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText("Beskrivning *"), { target: { value: "Genomgång av handlingar" } });
+    fireEvent.click(within(dialog).getByText("Spara"));
+    await waitFor(() => expect(mutationOrder(view)).toHaveLength(4));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Registrera tid" })).not.toBeInTheDocument());
+    expect(mutationOrder(view)[3]).toMatchObject({ path: "timeEntry.create", input: { description: "Genomgång av handlingar" } });
+  });
+
+  it("utan något sparat står det ifyllda kvar när dialogen stängs", async () => {
+    await renderOnePlace();
+    fireEvent.click(within(openCreate("Utkast")).getByText("Avbryt"));
+    expect(within(openCreate("Utkast")).queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Beskrivning *")).toHaveValue("Utkast");
+  });
+
+  it("en vald standardåtgärd efter ett delvis sparande sparas som en ny arbetspost", async () => {
+    const view = await renderTimeSection({
+      ...handlers(PLACES.slice(0, 1)),
+      "organization.getSettings": () => ({ standardAtgarder: [AVSLUTANDE], travelPlaces: PLACES.slice(0, 1) }),
+      "billingRun.list": () => ({ runs: [{ type: "KOSTNADSRAKNING", awardedOre: 500_000 }] }),
+    }, { paymentMethod: "RATTSHJALP", matterStatus: "ACTIVE" });
+    await savePartially();
+    fireEvent.click(screen.getByRole("button", { name: /Avslutande åtgärder/ }));
+    const dialog = screen.getByRole("dialog", { name: "Registrera tid" });
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByText("Spara"));
+    await waitFor(() => expect(mutationOrder(view)).toHaveLength(4));
+    expect(mutationOrder(view)[3]).toMatchObject({ path: "timeEntry.create", input: { standardAtgardId: "avslutande", minutes: 45 } });
+  });
 });

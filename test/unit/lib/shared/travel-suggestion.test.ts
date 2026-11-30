@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest-compat";
 import type { TravelPlace } from "@/lib/shared/travel-places";
 import {
+  isTravelMode,
   costRowOre, mileageRowOre, spillDescription, suggestTravel, travelCalls, withTravelMode, type TravelSuggestion,
 } from "@/lib/shared/travel-suggestion";
 
@@ -124,5 +125,14 @@ describe("travelCalls", () => {
     const s = car();
     const blank = s.mileage ? { ...s.mileage, from: " " } : null;
     expect(travelCalls({ ...s, mileage: blank }, DATE).expenses.map((e) => e.key)).toEqual(["cost"]);
+  });
+});
+
+describe("isTravelMode", () => {
+  it("godtar bil och tåg men inget annat", () => {
+    expect(isTravelMode("BIL")).toBe(true);
+    expect(isTravelMode("TAG")).toBe(true);
+    expect(isTravelMode("FLYG")).toBe(false);
+    expect(isTravelMode(undefined)).toBe(false);
   });
 });

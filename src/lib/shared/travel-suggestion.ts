@@ -16,7 +16,14 @@ import type { TimeEntryKind } from "./schemas/enums";
 import type { TravelPlace } from "./travel-places";
 
 /** Hur juristen reser: bil ger milersättning och parkering, tåg en tågbiljett. */
-export type TravelMode = "BIL" | "TAG";
+export const TRAVEL_MODES = ["BIL", "TAG"] as const;
+/** Färdsättet: bil eller tåg. */
+export type TravelMode = (typeof TRAVEL_MODES)[number];
+
+/** Typvakt för ett valt färdsätt (värdet ur en `<select>`). */
+export function isTravelMode(v: unknown): v is TravelMode {
+  return (TRAVEL_MODES as readonly unknown[]).includes(v);
+}
 
 /** Varifrån resan utgår, i milersättningens Från. */
 export const TRAVEL_ORIGIN = "Kontoret";
