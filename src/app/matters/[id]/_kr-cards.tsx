@@ -9,18 +9,14 @@
 
 import { useMatterDocuments } from "@/lib/client/documents/use-matter-documents";
 import { useTRPCClient } from "@/lib/client/trpc";
-import { krCanCreateInvoice } from "@/lib/shared/billing/billing-todo";
-import { availableKrActions, canVoidKostnadsrakning, isActiveKr, krStateOf, type KostnadsrakningState } from "@/lib/shared/billing/kostnadsrakning-flow";
+import {
+  availableKrActions, canVoidKostnadsrakning, isActiveKr, krStateOf, type KostnadsrakningAction, type KostnadsrakningState,
+} from "@/lib/shared/billing/kostnadsrakning-flow";
 import type { BillingRunId, MatterId } from "@/lib/shared/schemas/ids";
 import { krCardSuffix, openKrDoc, pickKrDoc, runDateOf, type BillingRunRow, type KrDocInfo } from "./_billing-runs-list";
 
 function useKrDocument(matterId: MatterId, run: BillingRunRow): KrDocInfo | null {
   return pickKrDoc(useMatterDocuments(matterId) ?? [], run);
-}
-
-/** Etikett för KR:ns nästa beslut-knapp (tingsrätt först, sen hovrätt). */
-function beslutButtonLabel(state: KostnadsrakningState): string {
-  return state.status === "OVERKLAGAD" ? "Registrera hovrättens beslut" : "Registrera beslut";
 }
 
 /** Knapparnas åtgärder; var och en får kortets egen körning. */
@@ -60,27 +56,43 @@ function KostnadsrakningCard({ matterId, run, onRegistreraBeslut, onOverklaga, o
           </div>
         )}
       </div>
-      <KrCardButtons state={state} canInvoice={krCanCreateInvoice(run)} onRegistreraBeslut={onRegistreraBeslut} onOverklaga={onOverklaga} onSkapaFaktura={onSkapaFaktura} onAngra={onAngra} />
+      <KrCardButtons state={state} onRegistreraBeslut={onRegistreraBeslut} onOverklaga={onOverklaga} onSkapaFaktura={onSkapaFaktura} onAngra={onAngra} />
     </div>
   );
 }
 
+type KrButtonHandlers = Pick<KrCardProps, "onRegistreraBeslut" | "onOverklaga" | "onSkapaFaktura">;
+
+const PRIMARY = "text-xs px-3 py-1 bg-amber-600 text-white rounded hover:bg-amber-700";
+const OUTLINE = "text-xs px-3 py-1 border border-amber-600 text-amber-800 rounded hover:bg-amber-100";
+
+/**
+ * Kortets knapp per åtgärd (#2359), uttryckligen: en ny åtgärd i maskinen måste
+ * få en rad här. Registrera, hovrättens beslut och Rätta beslut öppnar samma
+ * dialog, som väljer rubrik ur tillståndet. Att göra om fakturan sker från
+ * fakturan (Fel på fakturan?) och är ingen knapp.
+ */
+const KR_ACTION_BUTTONS: Readonly<Record<KostnadsrakningAction, { label: string; className: string; handler: keyof KrButtonHandlers } | null>> = {
+  REGISTRERA_BESLUT: { label: "Registrera beslut", className: PRIMARY, handler: "onRegistreraBeslut" },
+  REGISTRERA_HOVRATT_BESLUT: { label: "Registrera hovrättens beslut", className: PRIMARY, handler: "onRegistreraBeslut" },
+  SKAPA_FAKTURA: { label: "Skapa faktura", className: "text-xs px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700", handler: "onSkapaFaktura" },
+  RATTA_BESLUT: { label: "Rätta beslut", className: OUTLINE, handler: "onRegistreraBeslut" },
+  OVERKLAGA: { label: "Överklaga prutning", className: OUTLINE, handler: "onOverklaga" },
+  GOR_OM_FAKTURA: null,
+};
+
 /** KR-kortets nästa-stegs-knappar — vilka som visas styrs av availableKrActions. */
-function KrCardButtons({ state, canInvoice, onRegistreraBeslut, onOverklaga, onSkapaFaktura, onAngra }: {
+function KrCardButtons({ state, onAngra, ...handlers }: KrButtonHandlers & {
   state: KostnadsrakningState;
-  /** `krCanCreateInvoice` — samma predikat som Att bevakas "Skapa faktura för kostnadsräkningen". */
-  canInvoice: boolean;
-  onRegistreraBeslut: () => void; onOverklaga: () => void; onSkapaFaktura: () => void;
   /** Satt bara när kostnadsräkningen får ångras (före domstolens beslut, #1121). */
   onAngra?: (() => void) | undefined;
 }) {
-  const acts = availableKrActions(state);
-  const canBeslut = acts.includes("REGISTRERA_BESLUT") || acts.includes("REGISTRERA_HOVRATT_BESLUT");
   return (
     <div className="flex gap-2 whitespace-nowrap">
-      {canBeslut && <button onClick={onRegistreraBeslut} className="text-xs px-3 py-1 bg-amber-600 text-white rounded hover:bg-amber-700">{beslutButtonLabel(state)}</button>}
-      {canInvoice && <button onClick={onSkapaFaktura} className="text-xs px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700">Skapa faktura</button>}
-      {acts.includes("OVERKLAGA") && <button onClick={onOverklaga} className="text-xs px-3 py-1 border border-amber-600 text-amber-800 rounded hover:bg-amber-100">Överklaga prutning</button>}
+      {availableKrActions(state).map((action) => {
+        const button = KR_ACTION_BUTTONS[action];
+        return button && <button key={action} onClick={handlers[button.handler]} className={button.className}>{button.label}</button>;
+      })}
       {onAngra && <button onClick={onAngra} className="text-xs px-3 py-1 border border-gray-400 text-gray-700 rounded hover:bg-gray-100">Ångra kostnadsräkning</button>}
     </div>
   );

@@ -133,3 +133,57 @@ test("överklagad kostnadsräkning: hovrättens beslut är slutgiltigt", async (
   await expect(page.getByRole("button", { name: /^Skapa faktura$/ })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: /^Överklaga prutning$/ })).toHaveCount(0);
 });
+
+/**
+ * Fakturan ur en kostnadsräkning görs om och beslutet rättas (#2359):
+ * Beslutad → Skapa faktura → "Fel på fakturan?" → Makulera → Beslutad igen,
+ * med "Rätta beslut" och "Skapa faktura" på kortet → beslutet rättas.
+ * Demots seed har ingen kostnadsräkning i FAKTURERAD, så testet bygger upp
+ * läget själv från den beslutade och ändrar inte seeden.
+ */
+const CORRECTED_KR = 8_000;
+
+test("faktura ur en kostnadsräkning: makulera, tillbaka till Beslutad, och rätta beslutet", async ({ page, baseURL }) => {
+  const base = (baseURL ?? DEMO_BASE_URL).replace(/\/+$/, "");
+  await seedDemoLogin(page, base);
+  const matterId = matterWithKrStatus(await fetchDemoSeed(page, base), "BESLUTAD");
+
+  await page.goto(`${base}/matters/${matterId}/`, { waitUntil: "load" });
+  await showPanel(page, "Fakturering");
+  const invoiceLinks = page.locator('main a[href*="/invoices/"]');
+  await expect(page.getByRole("button", { name: /^Skapa faktura$/ })).toBeVisible({ timeout: 30_000 });
+  const before = new Set(await invoiceLinks.evaluateAll((as) => as.map((a) => a.getAttribute("href"))));
+
+  // Fakturan ur beslutet.
+  await page.getByRole("button", { name: /^Skapa faktura$/ }).click();
+  const verdict = page.getByRole("dialog");
+  await verdict.getByRole("button", { name: /^Skapa faktura$/ }).click();
+  await expect(verdict).toBeHidden({ timeout: 20_000 });
+  let href: string | null = null;
+  await expect(async () => {
+    const after = await invoiceLinks.evaluateAll((as) => as.map((a) => a.getAttribute("href")));
+    href = after.find((h) => h !== null && !before.has(h)) ?? null;
+    expect(href).not.toBeNull();
+  }).toPass({ timeout: 20_000 });
+
+  // Fel på fakturan? → Makulera.
+  await page.locator(`main a[href="${String(href)}"]`).first().click();
+  await page.getByRole("button", { name: "Fel på fakturan?" }).click({ timeout: 30_000 });
+  const redo = page.getByRole("dialog");
+  await expect(redo.getByText(/går tillbaka till Beslutad/)).toBeVisible();
+  await redo.getByRole("button", { name: /^Makulera faktura / }).click();
+  await expect(redo).toBeHidden({ timeout: 20_000 });
+
+  // Kostnadsräkningen är Beslutad igen, med Rätta beslut och Skapa faktura.
+  await page.goto(`${base}/matters/${matterId}/`, { waitUntil: "load" });
+  await showPanel(page, "Fakturering");
+  await expect(page.getByRole("cell", { name: "Beslutad", exact: true }).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: /^Skapa faktura$/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Rätta beslut$/ }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Rätta beslut")).toBeVisible();
+  await dialog.getByLabel(/Dömt belopp/i).fill(String(CORRECTED_KR));
+  await dialog.getByRole("button", { name: /^Spara beslut$/ }).click();
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: /^Rätta beslut$/ })).toBeVisible();
+});

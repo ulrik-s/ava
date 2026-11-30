@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest-compat";
 import {
-  beslutRegisteredNote, creditCreatedNote, creditForRedoNote, invoiceVoidedNote, invoiceCreatedNote, invoiceQueuedNote, invoiceSentNote, invoiceStatusNote,
+  beslutCorrectedNote, beslutRegisteredNote, creditCreatedNote, creditForRedoNote, invoiceVoidedNote, invoiceCreatedNote, invoiceQueuedNote, invoiceSentNote, invoiceStatusNote,
   insurerPruningNote, kostnadsrakningSubmittedNote, krAppealedNote, krVoidedNote, noteTimestamp,
   paymentMethodNote, radgivningInvoicedNote, rattsskyddNekadNote, settledNote,
 } from "@/lib/shared/billing/billing-notes";
@@ -58,6 +58,11 @@ describe("anteckningstexter", () => {
       .toBe("Beslut registrerat: dömt belopp 4 000,00 kr (yrkat 5 000,00 kr)");
     expect(norm(beslutRegisteredNote({ hovratt: true, awardedOre: 450_000, claimedOre: 500_000, prutningOre: -50_000 })))
       .toBe("Hovrättens beslut registrerat: dömt belopp 4 500,00 kr (yrkat 5 000,00 kr), prutning 500,00 kr");
+  });
+
+  it("rättat beslut: det nya och det gamla beloppet (#2359)", () => {
+    expect(norm(beslutCorrectedNote({ awardedOre: 400_000, prutningOre: -100_000 }, { awardedOre: 450_000, prutningOre: null })))
+      .toBe("Beslut rättat: dömt belopp 4 500,00 kr (tidigare dömt belopp 4 000,00 kr, prutning 1 000,00 kr)");
   });
 
   it("överklagande och ångrad kostnadsräkning", () => {

@@ -7,12 +7,17 @@
  *
  * Fakturan raderas aldrig och numret återanvänds aldrig: den makulerade finns
  * kvar som CANCELLED, den krediterade får en kreditnota som hänvisar till den.
+ *
+ * En faktura ur en kostnadsräkning (#2359) görs om på samma sätt, men beslutet
+ * står inte fast: kostnadsräkningen går tillbaka till Beslutad, så att beslutet
+ * kan rättas och fakturan skapas igen ur det.
  */
 
 import { TRPCError } from "@trpc/server";
 import { creditForRedoNote, invoiceVoidedNote } from "@/lib/shared/billing/billing-notes";
 import { redoFactsOf, redoOption, type RedoOption } from "@/lib/shared/billing/invoice-redo";
 import { assertInvoiceTransition } from "@/lib/shared/billing/invoice-state-machine";
+import { applyKrAction, krStateOf } from "@/lib/shared/billing/kostnadsrakning-flow";
 import { ledgerRefOf } from "@/lib/shared/ledger-ref";
 import type { BillingRun, Invoice } from "@/lib/shared/schemas/billing";
 import type { InvoiceId, OrganizationId } from "@/lib/shared/schemas/ids";
@@ -29,18 +34,48 @@ function isReleasableRun(run: BillingRun): boolean {
   return (run.type === "ACCONTO" || run.type === "FINAL") && run.status !== "VOIDED";
 }
 
+/** Kostnadsräkningar som fakturan skapades ur (#2359); de går tillbaka till Beslutad. */
+function isKostnadsrakningRun(run: BillingRun): boolean {
+  return run.type === "KOSTNADSRAKNING" && run.status !== "VOIDED";
+}
+
+/**
+ * Kostnadsräkningen går tillbaka till Beslutad (#2359, `GOR_OM_FAKTURA`): utan
+ * faktura, väntande på en ny, och med yrkandet som belopp som före fakturan.
+ * Beslutet (dömt belopp, prutning, slutgiltigt) står kvar och kan rättas.
+ */
+async function returnKostnadsrakning(repos: Repositories, run: BillingRun): Promise<void> {
+  const next = applyKrAction(krStateOf(run), "GOR_OM_FAKTURA");
+  await repos.billingRuns.update(run.id, {
+    kostnadsrakningStatus: next.status, beslutSlutgiltigt: next.slutgiltigt,
+    status: "PENDING_VERDICT", invoiceId: null, amountOre: run.workValueOreAtRun,
+  });
+}
+
+/** Prutningen enligt dom på fakturan mjukraderas, så att nästa faktura inte får två (#2359). */
+async function removePrutning(repos: Repositories, invoiceId: InvoiceId): Promise<void> {
+  const prutningar = (await repos.expenses.listByInvoice(invoiceId)).filter((e) => e.kind === "PRUTNING");
+  for (const e of prutningar) await repos.expenses.softDelete(e.id);
+}
+
 /**
  * Släpp allt fakturan låste (#2260), inne i anroparens transaktion:
  *   - körningen som skapade fakturan annulleras (VOIDED). Ärendets fas räknas
  *     då om (en slutfaktura till försäkringen slutreglerar inte längre), ett
  *     aconto räknas inte längre som tidigare aconto, och slutfakturans
  *     avdragna aconton (`deductedBillingRunIds`) erbjuds igen,
+ *   - en kostnadsräkning annulleras inte (#2359): den går tillbaka till
+ *     Beslutad, fakturans prutning tas bort och posterna förblir frysta till den,
  *   - tidsposter och utlägg: kopplingen till fakturan (`invoiceId`) och
- *     frysningen som körningen satte (`frozenAt`, `frozenByBillingRunId`).
+ *     frysningen som en annullerad körning satte (`frozenAt`, `frozenByBillingRunId`).
  */
 export async function releaseInvoicePosts(repos: Repositories, invoiceId: InvoiceId): Promise<void> {
-  const runs = (await repos.billingRuns.listByInvoice(invoiceId)).filter(isReleasableRun);
+  const all = await repos.billingRuns.listByInvoice(invoiceId);
+  const runs = all.filter(isReleasableRun);
+  const krRuns = all.filter(isKostnadsrakningRun);
   for (const run of runs) await repos.billingRuns.update(run.id, { status: "VOIDED" });
+  for (const run of krRuns) await returnKostnadsrakning(repos, run);
+  if (krRuns.length > 0) await removePrutning(repos, invoiceId);
   const release = { invoiceId, billingRunIds: runs.map((r) => r.id) };
   await repos.timeEntries.releaseInvoice(release);
   await repos.expenses.releaseInvoice(release);

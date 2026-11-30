@@ -326,6 +326,16 @@ describe("BillingPanel — kostnadsräknings-kort (#828)", () => {
     expect(screen.queryByRole("button", { name: "Ångra kostnadsräkning" })).not.toBeInTheDocument();
   });
 
+  it("BESLUTAD KR visar 'Rätta beslut' → beslut-dialogen med rubriken Rätta beslut och beloppet ifyllt (#2359)", async () => {
+    runsData = { runs: [{ id: "r3", type: "KOSTNADSRAKNING", status: "PENDING_VERDICT", kostnadsrakningStatus: "BESLUTAD", beslutSlutgiltigt: true, recipient: "DOMSTOL", amountOre: 50_000, awardedOre: 40_000, createdAt: "2026-03-01" }] };
+    await renderPanel(<BillingPanel matterId={asId<"MatterId">("m1")} matter={verdictMatter} />);
+    // Slutgiltigt: ingen överklagan, men beslutet kan rättas.
+    expect(screen.queryByRole("button", { name: "Överklaga prutning" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Rätta beslut" }));
+    expect(screen.getByRole("heading", { name: "Rätta beslut" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Dömt belopp (kr)")).toHaveValue("400");
+  });
+
   it("'Skapa faktura' ger domstolsfakturan byråns namn, org.nr och logga (#1439)", async () => {
     runsData = { runs: [{ id: "r3", type: "KOSTNADSRAKNING", status: "PENDING_VERDICT", kostnadsrakningStatus: "BESLUTAD", recipient: "DOMSTOL", amountOre: 50_000, awardedOre: 40_000, createdAt: "2026-03-01" }] };
     await renderPanel(<BillingPanel matterId={asId<"MatterId">("m1")} matter={verdictMatter} />);

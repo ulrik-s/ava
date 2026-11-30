@@ -5,14 +5,16 @@
 
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest-compat";
-import { RecordBeslutDialog } from "@/app/matters/[id]/_record-beslut-dialog";
+import { RecordBeslutDialog, beslutDialogStart, type BeslutRun } from "@/app/matters/[id]/_record-beslut-dialog";
 import { asId } from "@/lib/shared/schemas/ids";
 import { fakeTrpcLink, testQueryClient, TrpcTestProvider, type FakeTrpcLink } from "../../../helpers/trpc-fake";
 
 const PATH = "billingRun.recordKostnadsrakningBeslut";
 
+const INSKICKAD: BeslutRun = { id: asId<"BillingRunId">("br-1"), kostnadsrakningStatus: "INSKICKAD" };
+
 /** Dialogen mot en fejkad länk; `fail` gör att anropet ger det felet. */
-function renderDialog(fail: string | null = null) {
+function renderDialog(fail: string | null = null, run: BeslutRun = INSKICKAD) {
   const onClose = vi.fn();
   const onDone = vi.fn();
   const fake = fakeTrpcLink({
@@ -23,7 +25,7 @@ function renderDialog(fail: string | null = null) {
   });
   render(
     <TrpcTestProvider link={fake.link} queryClient={testQueryClient()}>
-      <RecordBeslutDialog billingRunId={asId<"BillingRunId">("br-1")} onClose={onClose} onDone={onDone} />
+      <RecordBeslutDialog run={run} onClose={onClose} onDone={onDone} />
     </TrpcTestProvider>,
   );
   return { fake, onClose, onDone };
@@ -67,5 +69,30 @@ describe("RecordBeslutDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Avbryt" }));
     expect(onClose).toHaveBeenCalled();
     expect(inputs(fake)).toEqual([]);
+  });
+
+  it("Rätta beslut (#2359): rubriken och det registrerade beslutet ifyllt", async () => {
+    const run: BeslutRun = { ...INSKICKAD, kostnadsrakningStatus: "BESLUTAD", awardedOre: 100_000, prutningOre: -25_050 };
+    const { fake, onClose } = renderDialog(null, run);
+    expect(screen.getByText("Rätta beslut")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Spara beslut" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(inputs(fake)).toEqual([{ billingRunId: "br-1", awardedOre: 100_000, prutningOre: -25_050 }]);
+  });
+});
+
+describe("beslutDialogStart (#2359)", () => {
+  it("registrera i INSKICKAD och ÖVERKLAGAD, tomma fält", () => {
+    for (const kostnadsrakningStatus of ["INSKICKAD", "OVERKLAGAD"] as const) {
+      expect(beslutDialogStart({ ...INSKICKAD, kostnadsrakningStatus, awardedOre: 1 }))
+        .toEqual({ title: "Registrera domstolens beslut", awardedKr: null, prutningKr: null });
+    }
+  });
+
+  it("rätta i BESLUTAD: beloppen i kronor, utan prutning ett tomt fält", () => {
+    expect(beslutDialogStart({ ...INSKICKAD, kostnadsrakningStatus: "BESLUTAD", awardedOre: 12_345, prutningOre: null }))
+      .toEqual({ title: "Rätta beslut", awardedKr: 123.45, prutningKr: null });
+    expect(beslutDialogStart({ ...INSKICKAD, kostnadsrakningStatus: "BESLUTAD" }))
+      .toEqual({ title: "Rätta beslut", awardedKr: null, prutningKr: null });
   });
 });

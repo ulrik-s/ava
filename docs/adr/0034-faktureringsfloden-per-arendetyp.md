@@ -64,7 +64,9 @@ avvecklas. Det senare är kostnadsräkningens egen livscykel (#828) och bor i
 INSKICKAD  ──registrera beslut (belopp + ev. prutning)──▶ BESLUTAD
 BESLUTAD   ──skapa faktura───────────────────────────────▶ FAKTURERAD
 BESLUTAD   ──överklaga (inlaga)──────────────────────────▶ ÖVERKLAGAD
-ÖVERKLAGAD ──hovrättens beslut (slutgiltigt)─────────────▶ BESLUTAD → bara faktura
+ÖVERKLAGAD ──hovrättens beslut (slutgiltigt)─────────────▶ BESLUTAD → faktura eller rätta
+BESLUTAD   ──rätta beslut (#2359)─────────────────────────▶ BESLUTAD
+FAKTURERAD ──gör om fakturan (#2359, ingen knapp)─────────▶ BESLUTAD
 ```
 
 Varför två och inte en: **ett ärende kan ha flera kostnadsräkningar**, så
@@ -192,6 +194,22 @@ Ett mål kan behöva flera kostnadsräkningar. Ett exempel är en till hovrätte
 - **+** Inga nya kolumner. Faserna är fortfarande härledda.
 - **−** `SLUTREGLERAD` är inte längre slutfas i två flöden. Menyn visar Kostnadsräkning till domstol i ett slutreglerat ärende också när inget arbete finns kvar, och dialogen säger då att det inte finns några poster.
 - **−** Domstolen som en kostnadsräkning ställdes till finns bara i dokumentet och anteckningen, inte på körningen.
+
+## Tillägg: fakturan ur en kostnadsräkning görs om (#2359)
+
+FAKTURERAD var en slutstatus, och BESLUTAD hade ingen åtgärd för att rätta beslutet. Blev fakturan ur kostnadsräkningen fel, eller registrerades fel beslut, fanns ingen väg i AVA att göra om den.
+
+**Beslut.**
+- KR-maskinen får två kanter, och `availableKrActions` är fortfarande den enda källan för kortets knappar:
+  - `GOR_OM_FAKTURA`: FAKTURERAD → BESLUTAD. Fakturan har makulerats eller krediterats ("Fel på fakturan?", #2260). Kanten används bara av omgörningen (`releaseInvoicePosts`) och blir aldrig en knapp.
+  - `RATTA_BESLUT`: BESLUTAD → BESLUTAD. Nya belopp på körningen; status och `beslutSlutgiltigt` ändras inte. Ärendet får en anteckning med det gamla och det nya beloppet.
+- Båda kanterna behåller `slutgiltigt`. `SKAPA_FAKTURA` är fortfarande inte tillåten i FAKTURERAD, och `isActiveKr` ändras inte.
+- En faktura ur en kostnadsräkning görs om enligt samma regel som andra fakturor (`redoOption`): ett obokfört utkast makuleras, en skickad eller bokförd faktura krediteras, och en betald eller avskriven faktura blockeras. Numret återanvänds aldrig (ADR 0012).
+- Körningen annulleras inte. Den går tillbaka till BESLUTAD och PENDING_VERDICT, utan faktura och med yrkandet som belopp. Posterna förblir frysta till kostnadsräkningen och bara kopplingen till fakturan tas bort. Prutningen enligt dom på fakturan mjukraderas, så att nästa Skapa faktura ger en prutning.
+
+**Konsekvenser.**
+- **+** Ett fel i beslutet eller fakturan rättas i AVA: Fel på fakturan?, Rätta beslut och Skapa faktura igen.
+- **−** FAKTURERAD är inte längre en slutstatus. En äldre kostnadsräkning utan status men med faktura tolkas som förut som FAKTURERAD och kan göras om på samma sätt.
 
 ## Hela kronor per rad (#1438)
 
