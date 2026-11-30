@@ -101,6 +101,15 @@ describe("EventsPanel", () => {
     await waitFor(() => expect(callsTo(view.fake, "document.events")).toEqual([{ matterId: M }]));
   });
 
+  it("klick på Lägg i kalender hämtar om ärendets tidpunkter efter en halv sekund", async () => {
+    events = [baseEvent()];
+    const view = renderPanel();
+    fireEvent.click(screen.getByRole("link", { name: /Lägg i kalender/ }));
+    expect(invalidatedPaths(view.invalidate)).toEqual([]);
+    await waitFor(() => expect(invalidatedPaths(view.invalidate)).toEqual([`document.events {"matterId":"${M}"}`]));
+    await waitFor(() => expect(callsTo(view.fake, "document.events")).toEqual([{ matterId: M }]));
+  });
+
   it("visar fallback-filename när document.title saknas", () => {
     events = [
       baseEvent({ document: { title: null, fileName: "ladda-om.pdf" } }),

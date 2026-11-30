@@ -20,7 +20,7 @@ const setInvoices = (rows: Array<Record<string, unknown>> | undefined): void => 
 /** Byråns användare (`user.list`): prefixen styr initialerna i kolumnen Ärende (#1728). */
 let users: Array<{ id: string; name: string; matterNumberPrefix?: string | null }> = [];
 
-/** Renderar sidan under båda tRPC-bindningarna (`MatterNumber` läser ännu den klassiska). */
+/** Renderar sidan under appens egna tRPC-providers (`renderWithFakeTrpc`). */
 function renderPage(): FakeTrpcRender {
   return renderWithFakeTrpc(<InvoicesPage />, {
     ...DATA_TABLE_HANDLERS,

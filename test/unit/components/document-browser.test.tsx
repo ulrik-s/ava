@@ -84,10 +84,13 @@ const ME = { id: "u1", role: "LAWYER" };
 const SETTINGS = { documentKinds: [] };
 
 /**
- * Länkens svar. `document.analyze` svarar aldrig: analysen står kvar som
- * pågående (och pollningen efter svaret startar inte), som i appen medan
- * servern analyserar.
+ * Svaret på `document.analyze`. Som standard svarar den aldrig: analysen står
+ * kvar som pågående (och avsökningen efter svaret startar inte), som i appen
+ * medan servern analyserar. Testerna av avsökningen låter den svara.
  */
+let analyzeReply: () => unknown = never;
+
+/** Länkens svar. */
 function handlers(): TrpcHandlers {
   return {
     "document.tree": () => treeQuery.data,
@@ -99,7 +102,7 @@ function handlers(): TrpcHandlers {
     "document.moveDocument": (input) => mutationStubs.moveDocument.mutate(input),
     "document.moveFolder": (input) => mutationStubs.moveFolder.mutate(input),
     "document.delete": (input) => mutationStubs.delete.mutate(input),
-    "document.analyze": (input) => { mutationStubs.analyze.mutate(input); return never(); },
+    "document.analyze": (input) => { mutationStubs.analyze.mutate(input); return analyzeReply(); },
     "document.register": (input) => mutationStubs.register.mutateAsync(input),
     "document.uploadContent": (input) => clientMock.document.uploadContent.mutate(input),
     "document.suggestFromText": (input) => clientMock.document.suggestFromText.mutate(input),
@@ -139,6 +142,7 @@ beforeEach(() => {
   window.localStorage.setItem("ava.documents.viewMode", "tree");
   treeQuery.data = { folders: [], documents: [] };
   partsQuery.data = [];
+  analyzeReply = never;
 });
 
 const baseDoc = (overrides: Partial<Doc> = {}): Doc => ({
@@ -1024,5 +1028,151 @@ describe("DocumentBrowser — markera dokument (#2046)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Mapp-vy" }));
     expect(moveButton()).toBeNull();
     expect(markRow("b.pdf")).not.toBeChecked();
+  });
+});
+
+/** En syntetisk drag-and-drop av en rad till en annan (samma `dataTransfer` som testerna ovan). */
+function dragRow(from: string, to: string): void {
+  const dataTransfer = {
+    effectAllowed: "", dropEffect: "", setData: vi.fn(), getData: vi.fn(),
+    types: [] as string[], files: [] as File[], items: [] as DataTransferItem[],
+  };
+  const fromRow = screen.getByText(from).closest("tr");
+  const toRow = screen.getByText(to).closest("tr");
+  if (!fromRow || !toRow) throw new Error(`raden ${from} eller ${to} saknas`);
+  fireEvent.dragStart(fromRow, { dataTransfer });
+  fireEvent.dragOver(toRow, { dataTransfer });
+  fireEvent.drop(toRow, { dataTransfer });
+}
+
+/** Väljer en rad i den första kebab-menyn med etiketten `label`. */
+function menu(label: string, item: RegExp): void {
+  const [button] = screen.getAllByLabelText(label);
+  if (!button) throw new Error(`menyn ${label} saknas`);
+  fireEvent.click(button);
+  fireEvent.click(screen.getByRole("menuitem", { name: item }));
+}
+
+/**
+ * Arbetsorderns testplan (#2263): varje ändring i trädet hämtar om ärendets
+ * träd, och bara det (`document.tree {matterId}`). Uppladdningen hämtar
+ * dessutom om trädet två gånger själv (efter registreringen och när filens innehåll är uppe), så
+ * där väntas tre invalideringar.
+ */
+describe("DocumentBrowser — ändringar hämtar om ärendets träd", () => {
+  const TREE_M1 = 'document.tree {"matterId":"m1"}';
+  const cases: ReadonlyArray<{ name: string; act: () => void; times?: number }> = [
+    {
+      name: "createFolder",
+      act: () => {
+        fireEvent.click(screen.getByRole("button", { name: /\+ Ny mapp/i }));
+        fireEvent.change(screen.getByPlaceholderText(/Mappnamn/i), { target: { value: "Avtal" } });
+        fireEvent.click(screen.getByRole("button", { name: /Skapa/i }));
+      },
+    },
+    {
+      name: "renameFolder",
+      act: () => {
+        menu("Mappåtgärder", /Byt namn/i);
+        const input = screen.getByDisplayValue("Inlagor");
+        fireEvent.change(input, { target: { value: "Avtal" } });
+        const form = input.closest("form");
+        if (!form) throw new Error("formuläret saknas");
+        fireEvent.submit(form);
+      },
+    },
+    { name: "deleteFolder", act: () => menu("Mappåtgärder", /^Ta bort$/i) },
+    { name: "delete", act: () => menu("Dokumentåtgärder", /^Ta bort$/i) },
+    { name: "moveDocument", act: () => dragRow("test.pdf", "Inlagor") },
+    { name: "moveFolder", act: () => dragRow("Inlagor", "Beslut") },
+    {
+      name: "register",
+      act: () => uploadViaButton([new File(["%PDF"], "ny.pdf", { type: "application/pdf" })]),
+      times: 3,
+    },
+  ];
+
+  for (const c of cases) {
+    it(`${c.name} invaliderar document.tree för ärendet`, async () => {
+      treeQuery.data = {
+        folders: [baseFolder(), baseFolder({ id: "f2", name: "Beslut" })],
+        documents: [baseDoc()],
+      };
+      const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+      const view = renderBrowser();
+      c.act();
+      await waitFor(() => expect(view.fake.calls.map((call) => call.path)).toContain(`document.${c.name}`));
+      const expected = Array.from({ length: c.times ?? 1 }, () => TREE_M1);
+      await waitFor(() => expect(invalidatedPaths(view.invalidate)).toEqual(expected));
+      confirmSpy.mockRestore();
+    });
+  }
+});
+
+/**
+ * Avsökningen efter "Analysera (AI)": var femte sekund hämtas trädet,
+ * förslagen och ärendet om, tills dokumentets `analyzedAt` ändrats.
+ * Intervallet fångas (i stället för fejkade timers), så att testet kör
+ * varje varv själv.
+ */
+describe("DocumentBrowser — avsökningen efter Analysera (AI)", () => {
+  const POLLED = [
+    'document.pendingSuggestions {"matterId":"m1"}',
+    'document.pendingSuggestionsGrouped {"matterId":"m1"}',
+    'document.tree {"matterId":"m1"}',
+    'matter.getById {"id":"m1"}',
+  ];
+  const realSetInterval = globalThis.setInterval;
+  let ticks: Array<() => void> = [];
+
+  beforeEach(() => {
+    ticks = [];
+    window.localStorage.setItem("ava.documents.viewMode", "list");
+    analyzeReply = () => ({});
+    vi.spyOn(globalThis, "setInterval").mockImplementation(((fn: () => void, ms?: number) => {
+      if (ms !== 5000) return realSetInterval(fn, ms);
+      ticks.push(fn);
+      return ticks.length;
+    }) as typeof setInterval);
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  /** Startar analysen och väntar tills avsökningen startat. */
+  async function analyze(): Promise<SeededTrpcRender> {
+    const view = renderBrowser();
+    menu("Dokumentåtgärder", /Analysera \(AI\)/);
+    await waitFor(() => expect(ticks).toHaveLength(1));
+    expect(screen.getByText("⏳ analyseras…")).toBeInTheDocument();
+    return view;
+  }
+
+  /** Kör ett varv av avsökningen och låter trädet hinna hämtas. */
+  async function tick(view: SeededTrpcRender): Promise<void> {
+    const before = view.fake.calls.length;
+    ticks[0]?.();
+    await waitFor(() => expect(view.fake.calls.slice(before).map((c) => c.path)).toContain("document.tree"));
+    await flush();
+  }
+
+  it("varje varv invaliderar trädet, förslagen och ärendet", async () => {
+    treeQuery.data = { folders: [], documents: [baseDoc()] };
+    const view = await analyze();
+    const before = view.invalidate.mock.calls.length;
+    await tick(view);
+    expect(invalidatedPaths({ mock: { calls: view.invalidate.mock.calls.slice(before) } })).toEqual(POLLED);
+  });
+
+  it("fortsätter så länge analyzedAt är oförändrad och slutar när den ändrats", async () => {
+    const clearSpy = vi.spyOn(globalThis, "clearInterval");
+    treeQuery.data = { folders: [], documents: [baseDoc()] };
+    const view = await analyze();
+    await tick(view);
+    expect(clearSpy).not.toHaveBeenCalledWith(1);
+    expect(screen.getByText("⏳ analyseras…")).toBeInTheDocument();
+
+    treeQuery.data = { folders: [], documents: [baseDoc({ analyzedAt: new Date("2026-04-16") })] };
+    await tick(view);
+    expect(clearSpy).toHaveBeenCalledWith(1);
+    await waitFor(() => expect(screen.queryByText("⏳ analyseras…")).not.toBeInTheDocument());
   });
 });

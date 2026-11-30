@@ -17,8 +17,8 @@ let meData: unknown = { id: "u1", name: "Anna" };
 let watchlistData: unknown = { items: [] };
 
 /**
- * Renderar startsidan under båda bindningarna (Stapeldiagrammet och
- * `useCompleteWatch` är fortfarande klassiska) och väntar in frågorna.
+ * Renderar startsidan under appens egna tRPC-providers (`renderWithFakeTrpc`)
+ * och väntar in frågorna.
  */
 async function renderDashboard(): Promise<FakeTrpcRender> {
   const view = renderWithFakeTrpc(<Dashboard />, {

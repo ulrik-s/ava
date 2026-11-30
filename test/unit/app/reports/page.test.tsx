@@ -49,8 +49,8 @@ function defaultPeriod(): { from: string; to: string } {
 }
 
 /**
- * Renderar som den inloggade under båda tRPC-bindningarna (diagrammet läser
- * ännu den klassiska), med användarna, den inloggade och rapporten i cachen
+ * Renderar som den inloggade under appens egna tRPC-providers, med
+ * användarna, den inloggade och rapporten i cachen
  * så att första ritningen visar dem (som den gamla mocken gav).
  */
 function renderAsViewer(ui: React.ReactElement): ReturnType<typeof render> {

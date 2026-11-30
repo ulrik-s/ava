@@ -134,7 +134,7 @@ describe("RattshjalpKrDialog — domstol och målnummer (#1891)", () => {
     ...MATTER, courtCaseNumber: "T 55-26",
     contacts: [{ role: "DOMSTOL", contact: { name: "Stockholms tingsrätt" } }],
   };
-  /** Under båda bindningarna: domstolsväljaren läser fortfarande den klassiska `trpc`. */
+  /** Under appens egna tRPC-providers (`renderWithFakeTrpc`), med domstolsväljaren. */
   const renderWithCourt = async () => {
     fake = renderWithFakeTrpc(
       <KostnadsrakningEntry matterId={asId<"MatterId">("m1")} matter={WITH_COURT} open onClose={onClose} onRecorded={onRecorded} />,
