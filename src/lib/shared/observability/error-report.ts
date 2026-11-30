@@ -55,6 +55,3 @@ export type ErrorReportEntry = z.infer<typeof errorReportEntrySchema>;
 export const errorReportSchema = z.object({
   entries: z.array(errorReportEntrySchema).min(1).max(MAX_ERROR_REPORT_ENTRIES),
 });
-
-/** Anropets indata. */
-export type ErrorReport = z.infer<typeof errorReportSchema>;
