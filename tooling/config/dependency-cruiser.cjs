@@ -201,6 +201,20 @@ module.exports = {
       to: { path: "node_modules/(react|react-dom|next|@trpc)(/|$)" },
     },
     {
+      // Gränsen åt andra hållet (#2321): helpern är en egen process med egen
+      // certifikatinfrastruktur (lokal CA, ADR 0006). Webbappen och Office-
+      // tillägget pratar med den över loopback via kontraktet i
+      // src/lib/shared/helper/ och drar aldrig in helperns kod.
+      name: "app-must-not-import-helper",
+      severity: "error",
+      comment:
+        "Webbappen och Office-tillägget pratar med helpern över loopback " +
+        "(HTTP/HTTPS, ADR 0006) via kontraktet i src/lib/shared/helper/ " +
+        "och importerar aldrig helper-ui/ (motorn, den lokala CA:n). ADR 0006, ADR 0030.",
+      from: { path: "^(src|office-addin)/" },
+      to: { path: "^helper-ui/" },
+    },
+    {
       // Lager-gräns (#85): helper-paketet (@ava/helper-ui — Electron-skal +
       // in-process-motor, ADR 0030) är ett separat build-target (egen bundler)
       // som delar kod med web-appen ENBART via det framework-agnostiska shared-
