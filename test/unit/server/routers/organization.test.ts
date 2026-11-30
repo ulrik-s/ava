@@ -555,6 +555,15 @@ describe("organization — behörighet för icke-admin (#1370)", () => {
     expect(mockPrisma.organization.create).toHaveBeenCalled();
   });
 
+  it("ADMIN: create ger byrån standardtyperna för offentligt uppdrag, alla markerade (#2325)", async () => {
+    const all = ["Offentlig försvarare", "Målsägandebiträde", "Förvaltarskap", "Särskild företrädare"];
+    mockPrisma.organization.create.mockResolvedValue({ id: "org-new", name: "Ny byrå" });
+    await makeCaller("org-a", "ADMIN").create({ id: "00000000-0000-7000-8000-000000000001", name: "Ny byrå" });
+    expect(mockPrisma.organization.create.mock.calls.at(-1)?.[0].data).toMatchObject({
+      name: "Ny byrå", matterTypes: all, publicAssignmentMatterTypes: all,
+    });
+  });
+
   it.each([
     ["byrånamnet", { name: "Kapad AB" }],
     ["adressen", { address: "Annan väg 2" }],

@@ -18,7 +18,6 @@ import type { OrganizationId } from "@/lib/shared/schemas/ids";
 import type { Repositories } from "../repositories/repositories";
 import { backfillBadDebtWriteOffs } from "./bad-debt-write-off-backfill";
 import { backfillDocumentKinds } from "./document-kinds-backfill";
-import { backfillPublicAssignmentTypes } from "./public-assignment-backfill";
 
 /** Det en fyllning får av servern. */
 export interface StartupBackfillDeps {
@@ -59,17 +58,6 @@ export const STARTUP_BACKFILLS: readonly StartupBackfill[] = [
       return `${r.documents} dokument, ${r.organizations} byråer flyttade, ${r.failed} fel`;
     },
     ownerIssue: "https://github.com/ulrik-s/ava-feedback/issues/57",
-    removeBy: "2027-01-31",
-  },
-  {
-    // #1640: byråns lista över offentligt uppdrag, en gång (fältet aldrig satt).
-    // Ändrar inga ärenden — det görs när admin sparar ärendetyperna.
-    name: "offentligt uppdrag",
-    run: async ({ repos, organizationIds, onError }) => {
-      const r = await backfillPublicAssignmentTypes(repos, organizationIds, onError);
-      return `${r.organizations} byråer uppdaterade, ${r.failed} fel`;
-    },
-    ownerIssue: "https://github.com/ulrik-s/ava-feedback/issues/141",
     removeBy: "2027-01-31",
   },
   {

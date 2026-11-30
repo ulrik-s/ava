@@ -48,7 +48,7 @@ export const organizationSchema = z.object({
   matterTypes: z.array(z.string()).default([]),
   /** De av byråns ärendetyper som är offentligt uppdrag (t.ex. offentlig
    *  försvarare). `null`/saknas = aldrig satt (inga markerade); `[]` = satt
-   *  till tom lista. Skillnaden styr en senare engångsuppdatering (#1640). */
+   *  till tom lista. */
   publicAssignmentMatterTypes: z.array(z.string()).nullish(),
   /** Gränsbelopp (öre) för klientens ackumulerade självrisk innan ett aconto
    *  skickas (#885). NULL = använd default (SJALVRISK_ACCONTO_THRESHOLD_ORE). */

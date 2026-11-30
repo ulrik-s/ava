@@ -4,7 +4,9 @@
  */
 
 import { describe, it, expect } from "vitest-compat";
-import { isPublicAssignmentType, isTaxeMatter, lockedPaymentMethod } from "@/lib/shared/public-assignment";
+import {
+  DEFAULT_PUBLIC_ASSIGNMENT_TYPES, isPublicAssignmentType, isTaxeMatter, lockedPaymentMethod, withDefaultPublicAssignmentTypes,
+} from "@/lib/shared/public-assignment";
 import { PAYMENT_METHOD_LABELS, type PaymentMethod } from "@/lib/shared/schemas/enums";
 
 const ORG = { publicAssignmentMatterTypes: ["Offentlig försvarare", "Målsägandebiträde"] };
@@ -57,5 +59,28 @@ describe("isTaxeMatter", () => {
     expect(isTaxeMatter({ isTaxeArende: true })).toBe(false);
     expect(isTaxeMatter({ paymentMethod: null, isTaxeArende: true })).toBe(false);
     expect(isTaxeMatter({})).toBe(false);
+  });
+});
+
+// #2325 (flyttad från uppstartsfyllningen #1640): en ny byrå får standardtyperna.
+describe("withDefaultPublicAssignmentTypes", () => {
+  const ALL = ["Offentlig försvarare", "Målsägandebiträde", "Förvaltarskap", "Särskild företrädare"];
+
+  it("lägger till saknade typer sist och markerar alla fyra", () => {
+    expect(withDefaultPublicAssignmentTypes(["Bodelning"])).toEqual({
+      matterTypes: ["Bodelning", ...ALL], publicAssignmentMatterTypes: ALL,
+    });
+    expect(DEFAULT_PUBLIC_ASSIGNMENT_TYPES).toEqual(ALL);
+  });
+
+  it("en befintlig typ med annat skiftläge återanvänds med byråns stavning", () => {
+    expect(withDefaultPublicAssignmentTypes(["offentlig FÖRSVARARE", "Förvaltarskap"])).toEqual({
+      matterTypes: ["offentlig FÖRSVARARE", "Förvaltarskap", "Målsägandebiträde", "Särskild företrädare"],
+      publicAssignmentMatterTypes: ["offentlig FÖRSVARARE", "Målsägandebiträde", "Förvaltarskap", "Särskild företrädare"],
+    });
+  });
+
+  it("en tom lista (ny byrå) ger de fyra typerna, alla markerade", () => {
+    expect(withDefaultPublicAssignmentTypes([])).toEqual({ matterTypes: ALL, publicAssignmentMatterTypes: ALL });
   });
 });
