@@ -191,7 +191,7 @@
   },
   "src/app/invoices/[id]/_client.tsx": {
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 11
+      "count": 2
     }
   },
   "src/app/invoices/page.tsx": {
