@@ -9,6 +9,7 @@
 import type { DocumentEngineKey } from "@/lib/shared/schemas/enums";
 import type { DocumentTemplateSource } from "../template-source";
 import { FAKTURA_BREV_TEMPLATE } from "./faktura-brev";
+import { KOSTNADSRAKNING_TEMPLATE } from "./kostnadsrakning";
 
 /** En standardmall: namnet i Dokumentmallar, versionen och källan. */
 export interface StandardTemplate {
@@ -20,6 +21,7 @@ export interface StandardTemplate {
 /** Standardmallen för varje motordokument. */
 export const STANDARD_TEMPLATES: Readonly<Record<DocumentEngineKey, StandardTemplate>> = {
   FAKTURA: { name: "Faktura", version: 1, source: FAKTURA_BREV_TEMPLATE },
+  KOSTNADSRAKNING: { name: "Kostnadsräkning", version: 1, source: KOSTNADSRAKNING_TEMPLATE },
 };
 
 /**

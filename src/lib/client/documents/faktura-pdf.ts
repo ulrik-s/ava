@@ -13,9 +13,9 @@
  */
 
 import type { FakturaView } from "@/lib/client/kostnadsrakning/faktura-template";
-import { LayoutError } from "@/lib/shared/documents/markup-parser";
 import type { DocumentTemplateSource } from "@/lib/shared/documents/template-source";
 import { templateSourceFor } from "@/lib/shared/documents/templates/standard";
+import { renderWithAgencyTemplate, type AgencyPdf, type AgencyTemplate } from "./agency-template";
 import { renderDocumentPdf } from "./render-document";
 
 /** PDF:ens datum när inget anges (tester): epoken, aldrig klockan (#2313). */
@@ -35,25 +35,10 @@ export function fakturaPdfDate(invoiceDate: string | Date | null | undefined): D
   return new Date(invoiceDate || Date.now());
 }
 
-/** Byråns fakturamall (`documentTemplate.forEngineKey`), eller `null` = standardmallen. */
-export type AgencyTemplate = { content: string } | null;
-
-/** Den ritade fakturan, och om standardmallen fick ersätta byråns mall. */
-export interface FakturaPdf {
-  bytes: Uint8Array;
-  fallback: boolean;
-}
-
 /**
- * Rita fakturan med byråns mall, annars standardmallen. Går byråns mall inte
- * att rita (`LayoutError`, där även Handlebars-fel hamnar) ritas standardmallen
- * med samma vy, så beloppen är desamma, och `fallback` blir `true`.
+ * Rita fakturan med byråns mall, annars standardmallen (`renderWithAgencyTemplate`):
+ * går byråns mall inte att rita blir `fallback` `true`.
  */
-export async function renderAgencyFakturaPdf(view: FakturaView, date: Date, agency: AgencyTemplate): Promise<FakturaPdf> {
-  try {
-    return { bytes: await renderFakturaPdf(view, templateSourceFor("FAKTURA", agency), date), fallback: false };
-  } catch (error) {
-    if (!agency || !(error instanceof LayoutError)) throw error;
-    return { bytes: await renderFakturaPdf(view, templateSourceFor("FAKTURA", null), date), fallback: true };
-  }
+export function renderAgencyFakturaPdf(view: FakturaView, date: Date, agency: AgencyTemplate): Promise<AgencyPdf> {
+  return renderWithAgencyTemplate("FAKTURA", agency, (source) => renderFakturaPdf(view, source, date));
 }

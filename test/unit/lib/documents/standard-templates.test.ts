@@ -4,12 +4,18 @@
  */
 import { describe, expect, it } from "bun:test";
 import { FAKTURA_BREV_TEMPLATE } from "@/lib/shared/documents/templates/faktura-brev";
+import { KOSTNADSRAKNING_TEMPLATE } from "@/lib/shared/documents/templates/kostnadsrakning";
 import { STANDARD_TEMPLATES, templateSourceFor } from "@/lib/shared/documents/templates/standard";
 import { DOCUMENT_ENGINE_KEY_LABELS, documentEngineKeySchema } from "@/lib/shared/schemas/enums";
 
 describe("STANDARD_TEMPLATES", () => {
   it("fakturan är version 1 av fakturabrevet", () => {
     expect(STANDARD_TEMPLATES.FAKTURA).toEqual({ name: "Faktura", version: 1, source: FAKTURA_BREV_TEMPLATE });
+  });
+
+  it("kostnadsräkningen är version 1 av kostnadsräkningsmallen (#2315)", () => {
+    expect(STANDARD_TEMPLATES.KOSTNADSRAKNING).toEqual({ name: "Kostnadsräkning", version: 1, source: KOSTNADSRAKNING_TEMPLATE });
+    expect(templateSourceFor("KOSTNADSRAKNING", null)).toBe(KOSTNADSRAKNING_TEMPLATE);
   });
 
   it("varje sort har en standardmall", () => {
@@ -22,6 +28,8 @@ describe("documentEngineKeySchema", () => {
     expect(documentEngineKeySchema.parse("FAKTURA")).toBe("FAKTURA");
     expect(documentEngineKeySchema.safeParse("BREV").success).toBe(false);
     expect(DOCUMENT_ENGINE_KEY_LABELS.FAKTURA).toBe("Faktura");
+    expect(documentEngineKeySchema.parse("KOSTNADSRAKNING")).toBe("KOSTNADSRAKNING");
+    expect(DOCUMENT_ENGINE_KEY_LABELS.KOSTNADSRAKNING).toBe("Kostnadsräkning");
   });
 });
 

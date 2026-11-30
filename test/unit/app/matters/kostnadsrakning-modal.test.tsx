@@ -14,7 +14,7 @@ import type { ReactElement } from "react";
 import { describe, it, expect, beforeEach, vi } from "vitest-compat";
 import { effectiveHearing } from "@/app/matters/[id]/_hearing-time";
 import { KostnadsrakningModal } from "@/app/matters/[id]/_kostnadsrakning-modal";
-import { renderKostnadsrakningPdf } from "@/lib/client/kostnadsrakning/render-pdf";
+import { renderAgencyKostnadsrakningPdf } from "@/lib/client/kostnadsrakning/render-pdf";
 import { asId } from "@/lib/shared/schemas/ids";
 import { renderWithFakeTrpc } from "../../../helpers/trpc-both-fake";
 import { fakeTrpcLink, type FakeTrpcLink, type TrpcHandlers } from "../../../helpers/trpc-fake";
@@ -24,7 +24,7 @@ vi.mock("@/lib/client/helper/use-helper", () => ({
   composeMailViaHelper: vi.fn(),
 }));
 vi.mock("@/lib/client/kostnadsrakning/render-pdf", () => ({
-  renderKostnadsrakningPdf: vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3])),
+  renderAgencyKostnadsrakningPdf: vi.fn().mockResolvedValue({ bytes: new Uint8Array([1, 2, 3]), fallback: false }),
 }));
 vi.mock("@/lib/client/demo/persist-generated-doc", () => ({
   persistGeneratedDoc: vi.fn().mockResolvedValue(undefined),
@@ -56,6 +56,8 @@ const handlers: TrpcHandlers = {
   "billingRun.proposal": () => proposalOf(entries, unbilledExpenses),
   // Välj domstol (#1891).
   "contacts.search": () => ({ contacts: [{ id: "c-hov", name: "Svea hovrätt", contactType: "COURT" }] }),
+  // Byråns kostnadsräkningsmall (#2315): byrån har en egen.
+  "documentTemplate.forEngineKey": () => ({ content: "<document/>" }),
 };
 
 let fake: FakeTrpcLink = fakeTrpcLink(handlers);
@@ -246,6 +248,40 @@ describe("KostnadsrakningModal", () => {
     expect(new Date(sent.hufEnd).getTime()).toBeGreaterThan(new Date(sent.hufStart).getTime());
   });
 
+  it("Generera: ritar med byråns kostnadsräkningsmall, daterad med yrkandet, och stänger sig (#2315)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const onClose = vi.fn();
+      await renderModal(<KostnadsrakningModal {...baseProps} onClose={onClose} />);
+      fireEvent.click(screen.getByText("Generera + spara"));
+      await waitFor(() => expect(recorded()).toHaveLength(1));
+      expect(fake.calls.find((c) => c.path === "documentTemplate.forEngineKey")?.input).toEqual({ key: "KOSTNADSRAKNING" });
+      const [, date, agency] = vi.mocked(renderAgencyKostnadsrakningPdf).mock.calls[0] ?? [];
+      expect(agency).toEqual({ content: "<document/>" });
+      expect(date).toBeInstanceOf(Date);
+      expect(screen.queryByText(/kunde inte användas/)).not.toBeInTheDocument();
+      vi.advanceTimersByTime(1600);
+      expect(onClose).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Generera: byråns mall gick inte att rita → standardmallen, dialogen säger det och står kvar (#2315)", async () => {
+    vi.mocked(renderAgencyKostnadsrakningPdf).mockResolvedValueOnce({ bytes: new Uint8Array([1]), fallback: true });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const onClose = vi.fn();
+      await renderModal(<KostnadsrakningModal {...baseProps} onClose={onClose} />);
+      fireEvent.click(screen.getByText("Generera + spara"));
+      expect(await screen.findByText(/Byråns kostnadsräkningsmall kunde inte användas, så kostnadsräkningen ritades med standardmallen/)).toBeInTheDocument();
+      vi.advanceTimersByTime(1600);
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("Escape stänger modalen", async () => {
     const onClose = vi.fn();
     await renderModal(<KostnadsrakningModal {...baseProps} onClose={onClose} />);
@@ -309,10 +345,10 @@ describe("KostnadsrakningModal — postlistan (#1889)", () => {
 });
 
 /** Dokumentet och domstolen som skickades till PDF-renderingen vid Generera. */
-function renderedPdf(): { title: string; courtName: string } {
-  const arg = vi.mocked(renderKostnadsrakningPdf).mock.calls[0]?.[0];
+function renderedPdf(): { title: string; courtName: string | null } {
+  const arg = vi.mocked(renderAgencyKostnadsrakningPdf).mock.calls[0]?.[0];
   if (!arg) throw new Error("ingen PDF renderad");
-  return { title: arg.result.document.title, courtName: arg.meta.courtName };
+  return { title: arg.result.document.title, courtName: arg.result.document.recipient };
 }
 
 describe("KostnadsrakningModal — domstol och målnummer (#1891)", () => {

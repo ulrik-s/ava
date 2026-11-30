@@ -22,8 +22,18 @@ export function HelperStatusNote({ helper }: { helper: HelperState }) {
   );
 }
 
+/** Den genererade kostnadsräkningen: filen, om mailet öppnades och om standardmallen ersatte byråns mall (#2315). */
+export interface KrDone {
+  filename: string;
+  mailOpened: boolean;
+  fallback: boolean;
+}
+
+/** Meningen när standardmallen fick ersätta byråns mall (#2315). */
+const KR_FALLBACK_NOTE = "Byråns kostnadsräkningsmall kunde inte användas, så kostnadsräkningen ritades med standardmallen.";
+
 /** Fel- och klar-meddelanden. */
-export function StatusMessages({ error, done }: { error: string | null; done: { filename: string; mailOpened: boolean } | null }) {
+export function StatusMessages({ error, done }: { error: string | null; done: KrDone | null }) {
   return (
     <>
       {error && (
@@ -34,6 +44,7 @@ export function StatusMessages({ error, done }: { error: string | null; done: { 
       {done && (
         <p className="text-sm text-green-800 bg-green-50 border border-green-200 rounded p-3">
           ✓ <strong>{done.filename}</strong> sparad i ärendets dokument.
+          {done.fallback && <> {KR_FALLBACK_NOTE}</>}
           {done.mailOpened
             ? <> Mail-appen öppnas med kostnadsräkningen som bilaga — fyll i adressaten och skicka.</>
             : <> Bifoga manuellt när du skickar mail till rätten.</>}

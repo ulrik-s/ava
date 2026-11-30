@@ -1,15 +1,15 @@
 /**
- * `renderKostnadsrakningPdf` — client-side PDF (pdf-lib) av en kostnadsräkning
- * i byråns layout (#1218): sida 1 = sammanställning (inget sidnummer), sida 2+
- * = arbetsredogörelse med "Sida N". Texten läses tillbaka ur PDF:en.
+ * `renderKostnadsrakningPdf` — client-side PDF av en kostnadsräkning i byråns
+ * layout (#1218), ritad ur standardmallen i dokumentmotorn (#2315): sida 1 =
+ * sammanställning (inget sidnummer), sida 2+ = arbetsredogörelse med "Sida N".
+ * Texten läses tillbaka ur PDF:en. En tabellrad ritar sina enradiga celler
+ * före den radbrutna beskrivningen.
  * Endast syntetisk data.
  */
 import { describe, it, expect } from "vitest-compat";
-import { renderHandlebars } from "@/lib/client/kostnadsrakning/render-handlebars";
 import { renderKostnadsrakningPdf } from "@/lib/client/kostnadsrakning/render-pdf";
 import { buildKostnadsrakningContext, type BuildInput, type TimeEntryInput } from "@/lib/shared/billing/kostnadsrakning";
 import { FOOTER_SEPARATOR } from "@/lib/shared/billing/kostnadsrakning-document";
-import { KOSTNADSRAKNING_DEFAULT_HTML } from "@/lib/shared/billing/kostnadsrakning-template";
 import { pdfPageContents, pdfPageLayouts, pdfPageTexts, type PdfLineItem, type PdfPageLayout, type PdfTextItem } from "../../../helpers/pdf-text";
 import { BROKEN_PNG, TINY_JPEG, TINY_PNG } from "../../../helpers/tiny-images";
 
@@ -38,11 +38,7 @@ const FORSVARARE: BuildInput = {
 };
 
 async function renderBytes(input: BuildInput): Promise<Uint8Array> {
-  const result = buildKostnadsrakningContext(input);
-  return renderKostnadsrakningPdf({
-    result,
-    meta: { matterNumber: input.matter.matterNumber, matterTitle: input.matter.title, clientName: "", courtName: input.courtName ?? "", defenderName: input.defender.name },
-  });
+  return renderKostnadsrakningPdf({ result: buildKostnadsrakningContext(input) });
 }
 
 async function render(input: BuildInput): Promise<string[][]> {
@@ -56,7 +52,7 @@ describe("renderKostnadsrakningPdf — sida 1 (sammanställning)", () => {
     const [p1] = await render(FORSVARARE);
     expect(p1).toEqual(expect.arrayContaining([
       "Testbyrån Advokater AB", "Teststads tingsrätt", "via e-post", "KOSTNADSRÄKNING i mål B 1-26",
-      "Faktura-/ärendenr: ", "T-0001 Anges vid betalning", "Bankgiro: 111-2222",
+      "Faktura-/ärendenr:", "T-0001 Anges vid betalning", "Bankgiro: 111-2222",
     ]));
   });
 
@@ -113,9 +109,9 @@ describe("renderKostnadsrakningPdf — arbetsredogörelsen", () => {
     expect(pages).toHaveLength(2);
     const p2 = pages[1] ?? [];
     expect(p2[0]).toBe("ARBETSREDOGÖRELSE");
-    expect(p2.join("|")).toContain("Arvode|2026-06-10|Genomgång av handlingar|0,5");
+    expect(p2.join("|")).toContain("Arvode|2026-06-10|0,5|Genomgång av handlingar");
     expect(p2.join("|")).toContain("Summa|1,5|Tidsspillan");
-    expect(p2.join("|")).toContain("Utlägg|2026-06-11|Milersättning t/r|16|9,50|152|Summa|152");
+    expect(p2.join("|")).toContain("Utlägg|2026-06-11|16|9,50|152|Milersättning t/r|Summa|152");
     expect(p2.at(-1)).toBe("Sida 2");
   });
 
@@ -149,11 +145,12 @@ describe("arbetsredogörelsens summarader (#1505)", () => {
     return item.x + font.widthOfTextAtSize(item.text, item.size);
   }
 
-  /** Summaraden ("Summa" + beloppet) och raden före den. */
+  /** Summaraden ("Summa" + beloppet) och sista postens tal före den. */
   function sumRow(page: PdfPageLayout, nth = 0): { label: PdfTextItem; value: PdfTextItem; previous: PdfTextItem } {
     const labels = page.texts.flatMap((t, i) => (t.text === "Summa" ? [i] : []));
     const at = labels[nth] ?? -1;
-    const [previous, label, value] = [page.texts[at - 1], page.texts[at], page.texts[at + 1]];
+    const previous = page.texts.slice(0, Math.max(at, 0)).findLast((t) => /^\d[\d\s,]*$/.test(t.text));
+    const [label, value] = [page.texts[at], page.texts[at + 1]];
     if (!previous || !label || !value) throw new Error("ingen summarad");
     return { label, value, previous };
   }
@@ -245,15 +242,5 @@ describe("byråns webbplats, logga och sidfotsmärke (#1218)", () => {
     expect(p1[0]).toBe("Testbyrån Advokater AB");
     const [c1 = ""] = await pdfPageContents(bytes);
     expect(c1).not.toMatch(/ Do/);
-  });
-
-  it("HTML: loggan och märket som bilder, webbplatsen i sidfoten", () => {
-    const html = renderHandlebars(KOSTNADSRAKNING_DEFAULT_HTML, buildKostnadsrakningContext(branded).templateContext);
-    expect(html).toContain('<div class="letterhead"><img src="data:image/png;base64,');
-    expect(html).toContain('<img class="seal" src="data:image/jpeg;base64,');
-    expect(html).toContain("www.testbyran.se");
-    const plain = renderHandlebars(KOSTNADSRAKNING_DEFAULT_HTML, buildKostnadsrakningContext(FORSVARARE).templateContext);
-    expect(plain).toContain('<div class="letterhead">Testbyrån Advokater AB</div>');
-    expect(plain).not.toContain('class="seal"');
   });
 });

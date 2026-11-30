@@ -18,7 +18,7 @@ import { omitUndefined } from "@/lib/shared/omit-undefined";
 import { asId, type BillingRunId, type MatterId } from "@/lib/shared/schemas/ids";
 import { stockholmDay } from "@/lib/shared/stockholm-time";
 import { uuidv7 } from "@/lib/shared/uuid";
-import type { DocUtils, RegisterMut } from "./generate-faktura-doc";
+import type { AgencyTemplateUtils, DocUtils, RegisterMut } from "./generate-faktura-doc";
 
 /** Dokumentets metadata; dokumentfälten (#1218) ger målnummer, titel, sidfot. */
 export interface KrDocMeta extends KrDocumentFields {
@@ -52,13 +52,21 @@ export interface GenerateKrDocArgs {
    *  och dokumentet länkas till den så att det försvinner om körningen ångras (#1230). */
   ownBillingRunId?: BillingRunId;
   register: RegisterMut;
-  utils: DocUtils;
+  /** Dokumentlistorna och byråns kostnadsräkningsmall (#2315). */
+  utils: DocUtils & AgencyTemplateUtils;
 }
 
-export async function generateKrDoc(args: GenerateKrDocArgs): Promise<void> {
+/** Utfallet: skapat, eller skapat med standardmallen för att byråns mall inte gick att rita (#2315). */
+export type KrDocOutcome = "generated" | "generated-fallback";
+
+/**
+ * Rita kostnadsräkningen med byråns mall (annars standardmallen, daterad med
+ * yrkandet) och lägg den i ärendets dokument.
+ */
+export async function generateKrDoc(args: GenerateKrDocArgs): Promise<KrDocOutcome> {
   const { matterId, meta, expenses, timeEntries, ownBillingRunId, register, utils } = args;
   const { buildKostnadsrakningContext, withDocumentFields } = await import("@/lib/shared/billing/kostnadsrakning");
-  const { renderKostnadsrakningPdf } = await import("@/lib/client/kostnadsrakning/render-pdf");
+  const { renderAgencyKostnadsrakningPdf } = await import("@/lib/client/kostnadsrakning/render-pdf");
   const { persistGeneratedDoc } = await import("@/lib/client/demo/persist-generated-doc");
 
   const now = new Date();
@@ -79,15 +87,8 @@ export async function generateKrDoc(args: GenerateKrDocArgs): Promise<void> {
     ...omitUndefined({ ownBillingRunId }),
   }, meta));
 
-  const bytes = await renderKostnadsrakningPdf({
-    result: ctx,
-    meta: {
-      matterNumber: meta.matterNumber, matterTitle: meta.matterTitle,
-      clientName: meta.clientName ?? "", courtName: meta.courtName ?? "",
-      defenderName: meta.defenderName,
-      ...omitUndefined({ organizationName: meta.organizationName, organizationOrgNumber: meta.organizationOrgNumber }),
-    },
-  });
+  const agency = await utils.documentTemplate.forEngineKey.fetch({ key: "KOSTNADSRAKNING" });
+  const { bytes, fallback } = await renderAgencyKostnadsrakningPdf({ result: ctx }, now, agency);
 
   // uuid — servern lagrar bara uuid-nycklade rader (dataförlusten 2026-09-23).
   const docId = uuidv7(now.getTime());
@@ -105,4 +106,5 @@ export async function generateKrDoc(args: GenerateKrDocArgs): Promise<void> {
     await utils.document.tree.refetch({ matterId });
     await utils.document.list.invalidate();
   } catch { /* best-effort */ }
+  return fallback ? "generated-fallback" : "generated";
 }

@@ -15,7 +15,7 @@
 
 import type { inferRouterInputs } from "@trpc/server";
 import { finalInvoiceNumber } from "@/lib/client/billing/invoice-number-finality";
-import type { AgencyTemplate } from "@/lib/client/documents/faktura-pdf";
+import type { AgencyTemplate } from "@/lib/client/documents/agency-template";
 import type { AppRouter } from "@/lib/server/routers/_app";
 import type { DocumentEngineKey } from "@/lib/shared/schemas/enums";
 import { asId, type MatterId } from "@/lib/shared/schemas/ids";

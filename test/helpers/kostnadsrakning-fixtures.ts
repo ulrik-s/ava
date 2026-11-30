@@ -82,10 +82,7 @@ export const KR_FIXTURES: Readonly<Record<string, BuildInput>> = {
 
 /** Renderarens indata för en kostnadsräkning (som dialogen bygger den). */
 export function krRenderInput(input: BuildInput): RenderInput {
-  return {
-    result: buildKostnadsrakningContext(input),
-    meta: { matterNumber: input.matter.matterNumber, matterTitle: input.matter.title, clientName: "", courtName: input.courtName ?? "", defenderName: input.defender.name },
-  };
+  return { result: buildKostnadsrakningContext(input) };
 }
 
 /** En kostnadsräkning med `n` arbetsposter och inga utlägg — för sidbrytningssvepet. */

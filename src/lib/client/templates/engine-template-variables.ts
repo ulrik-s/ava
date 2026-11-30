@@ -45,6 +45,14 @@ export const DOCUMENT_PART_DESCRIPTIONS: Readonly<Record<string, string>> = {
   tidsspecifikation: "Tidsposterna per kategori",
   utlaggsspecifikation: "Utläggen med netto och brutto",
   specifikation: "Specifikationssidan: tid och utlägg",
+  "kr-brevhuvud": "Loggan (byråns namn utan logga) och domstolen via e-post",
+  "kr-rubrik": "Rubriken med målnumret, betalningsreferensen och bankgirot",
+  "kr-sammanstallning": "Sammanställningen och summorna med den tjocka linjen",
+  "kr-noter": "Noterna och rådgivningsnotisen",
+  "kr-underskrift": "Ort och datum, underskriften",
+  "kr-sidfot": "Sidfoten på första sidan: byråns uppgifter och märket",
+  "kr-sidnummer": "Sida N nederst från sida 2",
+  "kr-arbetsredogorelse": "Arbetsredogörelsen: tiden per kategori och utläggen",
 };
 
 const FAKTURA_FIELDS: readonly TemplateVariableGroup[] = [
@@ -129,9 +137,68 @@ const FAKTURA_FIELDS: readonly TemplateVariableGroup[] = [
   },
 ];
 
+/** Kostnadsräkningens fält (`KrDocumentView`, #2315). */
+const KOSTNADSRAKNING_FIELDS: readonly TemplateVariableGroup[] = [
+  {
+    group: "Kostnadsräkningen",
+    vars: [
+      { key: "title", desc: "Rubriken, KOSTNADSRÄKNING i mål …" },
+      { key: "paymentReference", desc: "Betalningsreferensen (ärendenumret)" },
+      { key: "bankgiro", desc: "Bankgiro" },
+      { key: "notes", desc: "Noterna under summorna (loop)" },
+      { key: "radgivningNotice", desc: "Rådgivningsnotisen (använd med #if)" },
+      { key: "placeDate", desc: "Ort och datum" },
+      { key: "signatureName", desc: "Försvararens namn" },
+      { key: "signatureTitle", desc: "Försvararens titel (använd med #if)" },
+      { key: "totals.exclVat", desc: "Belopp exkl moms" },
+      { key: "totals.vatLabel", desc: "Momsens etikett, t.ex. Moms (25%)" },
+      { key: "totals.vat", desc: "Moms" },
+      { key: "totals.inclVat", desc: "Belopp inkl moms" },
+    ],
+  },
+  {
+    group: "Mottagare och byrå",
+    vars: [
+      { key: "recipient", desc: "Domstolen (använd med #if)" },
+      { key: "firmName", desc: "Byråns namn" },
+      { key: "footerLines", desc: "Sidfotens rader, varje rad en lista med delar (loop)" },
+      { key: "logo", desc: "Byråns logga — <image src=\"logo\"/> (använd med #if)" },
+      { key: "footerSeal", desc: "Märket i sidfoten — <image src=\"seal\"/> (använd med #if)" },
+    ],
+  },
+  {
+    group: "Sammanställning",
+    vars: [
+      { key: "summaryRows", desc: "Sammanställningens rader (loop)" },
+      { key: "summaryRows[i].label", desc: "Radens benämning" },
+      { key: "summaryRows[i].quantity", desc: "Tid eller antal" },
+      { key: "summaryRows[i].amount", desc: "Belopp" },
+    ],
+  },
+  {
+    group: "Arbetsredogörelse",
+    vars: [
+      { key: "hasSpecification", desc: "Finns något att redovisa? (använd med #if)" },
+      { key: "specSections", desc: "Avsnitten per kategori (loop)" },
+      { key: "specSections[i].heading", desc: "Avsnittets rubrik" },
+      { key: "specSections[i].rows", desc: "Avsnittets poster (loop: date, description, quantity)" },
+      { key: "specSections[i].sum", desc: "Avsnittets summa" },
+      { key: "expenseSpec", desc: "Utläggen (använd med #if)" },
+      { key: "expenseSpec.rows", desc: "Utläggsposterna (loop)" },
+      { key: "expenseSpec.rows[i].date", desc: "Datum" },
+      { key: "expenseSpec.rows[i].description", desc: "Beskrivning" },
+      { key: "expenseSpec.rows[i].quantity", desc: "Antal" },
+      { key: "expenseSpec.rows[i].unitPrice", desc: "Á-pris" },
+      { key: "expenseSpec.rows[i].amount", desc: "Belopp" },
+      { key: "expenseSpec.sum", desc: "Summa utlägg" },
+    ],
+  },
+];
+
 /** Vy-modellens fält per motordokument, i panelens ordning. */
 export const ENGINE_FIELD_GROUPS: Readonly<Record<DocumentEngineKey, readonly TemplateVariableGroup[]>> = {
   FAKTURA: FAKTURA_FIELDS,
+  KOSTNADSRAKNING: KOSTNADSRAKNING_FIELDS,
 };
 
 function partVariables(key: DocumentEngineKey): TemplateVariable[] {

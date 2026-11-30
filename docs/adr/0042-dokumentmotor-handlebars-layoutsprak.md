@@ -1,6 +1,6 @@
 # ADR 0042 — Dokumentmotorn: Handlebars-mall över ett layoutspråk som `PdfWriter` ritar
 
-**Status:** Antagen, med tillägg 2026-11-28 (#2255, se sist) · **Datum:** 2026-11-28 · **Issue:** #2251 · **Intag:** ava-feedback#153
+**Status:** Antagen, med tillägg 2026-11-28 (#2255), 2026-11-29 och 2026-11-30 (#2315), se sist · **Datum:** 2026-11-28 · **Issue:** #2251 · **Intag:** ava-feedback#153
 **Bygger på:** [ADR 0038](0038-en-mekanism-for-dokumenttyp.md) (dokumenttyperna)
 
 ## Kontext
@@ -237,3 +237,46 @@ byggs.
    Slutläget: brev, fullmakt och avtal flyttas till motorn i en egen förfrågan,
    och då tas HTML-vägen bort (`renderHandlebars` för dokument och
    utskriftsdialogen). Två mallspråk är en övergång, inte ett slutläge.
+
+## Tillägg 2026-11-30 — kostnadsräkningen i motorn (#2315; intag #153)
+
+Kostnadsräkningen ritas nu i motorn, ur standardmallen `KOSTNADSRAKNING` v1
+(`templates/kostnadsrakning.ts`) eller byråns kopia, med `KrDocumentView` som
+kontext (oförändrad). Den egna ritkoden i `render-pdf.ts` och HTML-mallen
+"Kostnadsräkning till rätten" (`kostnadsrakning-template.ts`, seedraden) är
+borta; byråers egna HTML-mallar ligger kvar som HTML-mallar.
+
+Golden-filerna (`test/unit/lib/documents/kostnadsrakning-golden.test.ts`)
+skrevs mot den gamla ritkoden före bytet och jämför ritoperationerna oberoende
+av ordning: text, teckensnitt, storlek och färg exakt, positioner och mått inom
+0,5 pt (hårt mellanslag räknas som mellanslag, avslutande blanktecken bort).
+
+### Språket växer med två saker
+
+| Tillägg | Var | Betydelse |
+|---|---|---|
+| `indent` | `<text>`, `<rule>` | Vänsterkanten flyttas in i ramen (pt/mm). En text radbryts inom det som är kvar; avsnittsrubrikerna står 5 pt in med `<u>` under. |
+| `width` | `<rule>` | Linjens längd från `indent`; utan `width` går linjen till ramens högerkant. Summastrecket står bara över talkolumnen. |
+
+Båda är längder som inte får vara negativa; ett ogiltigt värde är ett
+`LayoutError` som resten.
+
+### Textläget
+
+`renderDocumentPdf` tar `textMode`: `plain` (standard) förenklar typografiska
+tecken som fakturan alltid gjort (`toWinAnsi`: tankstreck → "-"), och
+`typographic` ritar allt som standardteckensnittens kodning har (tankstreck,
+citattecken), som kostnadsräkningen alltid gjort — `PdfWriter` ersätter det som
+saknas. Kostnadsräkningen använder `typographic`, så att "kl. 09:00–11:10" står
+kvar som förut.
+
+### Reserven och datumet
+
+Byråns mall och reserven går genom samma funktion för båda dokumenten
+(`renderWithAgencyTemplate`, `documents/agency-template.ts`). Dialogen visar
+reserven och stänger sig då inte själv; rättshjälpens väg loggar den.
+Kostnadsräkningens PDF dateras med yrkandet (`yrkandeDate`), aldrig klockan.
+Kostnadsräkningens delar heter `kr-…` (brevhuvud, rubrik, sammanställning,
+noter, underskrift, sidfot, sidnummer, arbetsredogörelse); fakturans delar
+följer fakturans vy och ingår inte.
+

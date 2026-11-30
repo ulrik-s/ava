@@ -212,3 +212,21 @@ describe("renderDocumentPdf — samma indata ger samma fil (#2313)", () => {
     expect(pdf.getCreator()).toBe("AVA");
   });
 });
+
+describe("textMode — hur texten görs ritbar (#2315)", () => {
+  const TEXT = `<document><text>09:00–11:10 — 1\u00A0626 kr</text><page-footer top="790"><text>Sida {{pageNumber}} – av {{pageCount}}</text></page-footer></document>`;
+  const renderMode = (textMode?: "plain" | "typographic") =>
+    renderDocumentPdf({ source: { template: TEXT, partials: {} }, context: {}, images: {}, date: new Date(0), ...(textMode ? { textMode } : {}) });
+
+  it("plain (standard): tankstreck blir bindestreck, som fakturan alltid ritats", async () => {
+    const [ops = []] = await pdfDrawingOps(await renderMode());
+    expect(ops.join("\n")).toContain(JSON.stringify("09:00-11:10 - 1 626 kr"));
+    expect(ops.join("\n")).toContain(JSON.stringify("Sida 1 - av 1"));
+  });
+
+  it("typographic: tankstreck ritas som de är, också i sidfoten (blanktecken komprimeras som förut)", async () => {
+    const [ops = []] = await pdfDrawingOps(await renderMode("typographic"));
+    expect(ops.join("\n")).toContain(JSON.stringify("09:00\u009611:10 \u0097 1 626 kr"));
+    expect(ops.join("\n")).toContain(JSON.stringify("Sida 1 \u0096 av 1"));
+  });
+});

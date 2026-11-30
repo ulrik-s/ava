@@ -29,3 +29,20 @@ describe("renderTemplateExample", () => {
     expect(String(error)).toMatch(/Rad 1: <foo>/);
   });
 });
+
+describe("renderTemplateExample — kostnadsräkningen (#2315)", () => {
+  const KR_STANDARD = STANDARD_TEMPLATES.KOSTNADSRAKNING.source.template;
+
+  it("ritar kostnadsräkningen ur exemplet, med arbetsredogörelsen, likadant varje gång", async () => {
+    const bytes = await renderTemplateExample("KOSTNADSRAKNING", KR_STANDARD);
+    const pages = await pdfPageTexts(bytes);
+    expect(pages[0]).toContain("KOSTNADSRÄKNING i mål B 1-26");
+    expect(pages[1]).toContain("ARBETSREDOGÖRELSE");
+    expect(await renderTemplateExample("KOSTNADSRAKNING", KR_STANDARD)).toEqual(bytes);
+  });
+
+  it("byråns huvudmall ritas med standardmallens delar", async () => {
+    const [page = []] = await pdfPageTexts(await renderTemplateExample("KOSTNADSRAKNING", "<document>{{> kr-rubrik}}</document>"));
+    expect(page).toEqual(["KOSTNADSRÄKNING i mål B 1-26", "Faktura-/ärendenr:", "2026-0001 Anges vid betalning", "Bankgiro: 000-0000"]);
+  });
+});

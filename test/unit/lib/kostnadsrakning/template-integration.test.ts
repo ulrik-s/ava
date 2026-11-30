@@ -1,20 +1,20 @@
 /**
- * Integrationstest: rendera HELA kostnadsräknings-default-mallen mot
- * buildKostnadsrakningContext för BÅDA taxa-utfallen och verifiera att
- * alla sektioner kommer med — inga obrutna {{tokens}} kvar.
+ * Integrationstest: kostnadsräkningens HELA PDF (standardmallen i
+ * dokumentmotorn, #2315) mot buildKostnadsrakningContext för BÅDA
+ * taxa-utfallen — alla delar kommer med.
  *
- * Bug: {{#if taxaApplies}}…{{else}}…{{/if}} renderades fel (else stöddes
- * inte) → för frångångstaxa (HUF>225, taxa-applies=false) försvann hela
- * blocket → "många saker kommer inte med i PDF:en".
+ * Bug (HTML-mallen, före motorn): {{#if taxaApplies}}…{{else}}…{{/if}}
+ * renderades fel → för frångångstaxa (HUF>225, taxa-applies=false) försvann
+ * hela blocket → "många saker kommer inte med i PDF:en".
  */
 
 import { describe, it, expect } from "vitest-compat";
-import { renderHandlebars } from "@/lib/client/kostnadsrakning/render-handlebars";
-import { buildKostnadsrakningContext } from "@/lib/shared/billing/kostnadsrakning";
-import { KOSTNADSRAKNING_DEFAULT_HTML } from "@/lib/shared/billing/kostnadsrakning-template";
+import { renderKostnadsrakningPdf } from "@/lib/client/kostnadsrakning/render-pdf";
+import { buildKostnadsrakningContext, type KostnadsrakningResult } from "@/lib/shared/billing/kostnadsrakning";
+import { pdfPageTexts } from "../../../helpers/pdf-text";
 
 const BASE = {
-  matter: { matterNumber: "2026-0017", title: "Brottmål – omfattande utredning Davidsson", clientName: "David Davidsson" },
+  matter: { matterNumber: "2026-0017", title: "Brottmål – omfattande utredning", clientName: "Test Klient" },
   defender: { name: "Anna Advokat", email: "anna@ava.demo" },
   organization: { name: "Demo Advokatbyrå AB", orgNumber: "556-1", address: "Storgatan 1" },
   courtName: "Stockholms tingsrätt",
@@ -25,56 +25,46 @@ const BASE = {
   ],
 };
 
-function renderFull(hufMinutes: number) {
-  const start = new Date("2026-05-20T09:00:00");
-  const end = new Date(start.getTime() + hufMinutes * 60_000);
-  const ctx = buildKostnadsrakningContext({
-    ...BASE,
-    hufStart: start,
-    hufEnd: end,
-    taxaLevel: 1,
-    hasFTax: true,
-  });
-  return { html: renderHandlebars(KOSTNADSRAKNING_DEFAULT_HTML, ctx.templateContext), ctx };
+async function pagesOf(ctx: KostnadsrakningResult): Promise<string[][]> {
+  return pdfPageTexts(await renderKostnadsrakningPdf({ result: ctx }));
 }
 
-describe("kostnadsräknings-mall — full rendering", () => {
-  it("taxa-applies (HUF 120 min): alla sektioner + inga obrutna tokens", () => {
-    const { html } = renderFull(120);
-    expect(html).not.toMatch(/\{\{/);       // inga orenderade variabler
-    expect(html).not.toContain("{{else}}");
-    expect(html).toContain("2026-0017");
-    expect(html).toContain("Anna Advokat");
-    expect(html).toContain("Demo Advokatbyrå AB");
-    expect(html).toContain("Stockholms tingsrätt");
-    // Utläggsrader (each) kom med
-    expect(html).toContain("Tåg");
-    expect(html).toContain("Översättning");
+function contextFor(hufMinutes: number, expenses = BASE.expenses): KostnadsrakningResult {
+  const start = new Date("2026-05-20T09:00:00");
+  return buildKostnadsrakningContext({
+    ...BASE, expenses,
+    hufStart: start, hufEnd: new Date(start.getTime() + hufMinutes * 60_000),
+    taxaLevel: 1, hasFTax: true,
+  });
+}
+
+/** Det som ska stå i varje kostnadsräkning: referensen, försvararen, byrån och domstolen. */
+function expectParties(text: string): void {
+  for (const part of ["2026-0017", "Anna Advokat", "Demo Advokatbyrå AB", "Stockholms tingsrätt"]) expect(text).toContain(part);
+}
+
+describe("kostnadsräkningens PDF — full rendering", () => {
+  it("taxa-applies (HUF 120 min): alla delar och utläggen i redogörelsen", async () => {
+    const pages = await pagesOf(contextFor(120));
+    const text = pages.flat().join(" ");
+    expectParties(text);
+    expect(text).toContain("ARVODE ENLIGT BROTTMÅLSTAXAN");
+    expect(pages[1]).toEqual(expect.arrayContaining(["Tåg", "Översättning"]));
   });
 
-  it("exceeds-max / frångångstaxa (HUF 300 min): else-grenen kommer med", () => {
-    const { html, ctx } = renderFull(300);
+  it("exceeds-max / frångångstaxa (HUF 300 min): dokumentet kommer med i sin helhet", async () => {
+    const ctx = contextFor(300);
     expect(ctx.templateContext.taxaApplies).toBe(false);
-    // KRITISKT: hela dokumentet får inte försvinna — matterNumber, defender,
-    // utläggsrader ska fortfarande renderas (else-grenen / sektioner utanför if).
-    expect(html).not.toMatch(/\{\{/);
-    expect(html).toContain("2026-0017");
-    expect(html).toContain("Anna Advokat");
-    expect(html).toContain("Tåg");
-    expect(html).toContain("Översättning");
-    // Dokumentet ska ha rimlig längd (inte tomt/avkapat)
-    expect(html.length).toBeGreaterThan(500);
+    const pages = await pagesOf(ctx);
+    const text = pages.flat().join(" ");
+    expectParties(text);
+    expect(text).toContain("Förhandlingstiden överstiger taxans maxgräns");
+    expect(pages[1]).toEqual(expect.arrayContaining(["Tåg", "Översättning"]));
   });
 
-  it("utan utlägg: each-blocket ger inga rader men resten renderas", () => {
-    const start = new Date("2026-05-20T09:00:00");
-    const ctx = buildKostnadsrakningContext({
-      ...BASE, expenses: [],
-      hufStart: start, hufEnd: new Date(start.getTime() + 120 * 60_000),
-      taxaLevel: 1, hasFTax: true,
-    });
-    const html = renderHandlebars(KOSTNADSRAKNING_DEFAULT_HTML, ctx.templateContext);
-    expect(html).not.toMatch(/\{\{/);
-    expect(html).toContain("2026-0017");
+  it("utan utlägg: inget utläggsavsnitt men resten ritas", async () => {
+    const pages = await pagesOf(contextFor(120, []));
+    expectParties(pages.flat().join(" "));
+    expect(pages.flat()).not.toContain("Utlägg");
   });
 });

@@ -66,8 +66,8 @@ for (const { path, expectText } of ROUTES) {
 
 test("dokumentmallar visas (data laddas från .ava/templates/)", async ({ page }) => {
   await page.goto(`${BASE}/templates/`);
-  // "Kostnadsräkning till rätten" är en seed-mall (specifik nog för strict mode)
-  await expect(page.getByRole("cell", { name: "Kostnadsräkning till rätten", exact: true })).toBeVisible({ timeout: 15_000 });
+  // "Förlikningsavtal" är en seed-mall (specifik nog för strict mode)
+  await expect(page.getByRole("cell", { name: "Förlikningsavtal", exact: true })).toBeVisible({ timeout: 15_000 });
 });
 
 // Standardmallarna i Dokumentmallar (#2314, ADR 0042): admin kopierar

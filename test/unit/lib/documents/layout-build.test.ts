@@ -75,7 +75,7 @@ describe("buildLayout — dokumentet", () => {
 describe("buildLayout — text och stilar", () => {
   it("standardstil: 10 pt, normal, svart, radavstånd 1,4 × storleken; blanktecken komprimeras", () => {
     expect(textOf("<text>\n  Hej\n   världen  </text>")).toEqual({
-      kind: "text", content: "Hej världen", spans: [{ text: "Hej världen", underline: false }], align: "left", keep: 0, spaceBefore: 0, spaceAfter: 0,
+      kind: "text", content: "Hej världen", spans: [{ text: "Hej världen", underline: false }], indent: 0, align: "left", keep: 0, spaceBefore: 0, spaceAfter: 0,
       style: { font: "regular", size: 10, color: [0, 0, 0], leading: 14 },
     });
   });
@@ -135,7 +135,7 @@ describe("buildLayout — <u> och font=\"sans\" (tillägg #2255)", () => {
 
 describe("buildLayout — rule, spacer, page-break, image", () => {
   it("rule: standard 0,5 pt svart; färg ur stil eller eget attribut", () => {
-    expect(first("<rule/>")).toEqual({ kind: "rule", thickness: 0.5, color: [0, 0, 0], keep: 0, spaceBefore: 0, spaceAfter: 0 });
+    expect(first("<rule/>")).toEqual({ kind: "rule", thickness: 0.5, color: [0, 0, 0], indent: 0, width: undefined, keep: 0, spaceBefore: 0, spaceAfter: 0 });
     expect(first(`<style name="linje" color="0.72"/><rule style="linje" thickness="1.2"/>`)).toMatchObject({ thickness: 1.2, color: [0.72, 0.72, 0.72] });
     expect(first(`<style name="linje"/><rule style="linje"/>`)).toMatchObject({ color: [0, 0, 0] });
     expect(first(`<rule color="#000000"/>`)).toMatchObject({ color: [0, 0, 0] });

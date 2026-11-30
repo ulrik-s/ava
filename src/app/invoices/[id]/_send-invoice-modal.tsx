@@ -13,7 +13,7 @@ import { Mail, Download, X } from "lucide-react";
 import { useState } from "react";
 
 import { useBillingQueryUtils } from "@/lib/client/billing/use-billing-query-utils";
-import type { AgencyTemplate, FakturaPdf } from "@/lib/client/documents/faktura-pdf";
+import type { AgencyPdf, AgencyTemplate } from "@/lib/client/documents/agency-template";
 import { downloadBytes } from "@/lib/client/download-text";
 import { useHelper, composeMailViaHelper } from "@/lib/client/helper/use-helper";
 import { fakturaOrgMeta, type FakturaOrgMeta, type FakturaOrgSettings } from "@/lib/client/kostnadsrakning/faktura-org-meta";
@@ -98,7 +98,7 @@ async function fetchSpec(fetcher: SpecFetcher, p: SendInvoiceModalProps): Promis
  * fakturadokumentet (#938, #2313) → sammanställning på sida 1, specifikation
  * därefter. `fallback` = byråns mall gick inte att rita, standardmallen användes.
  */
-async function buildPdf(p: SendInvoiceModalProps, recipient: string, sources: PdfSources): Promise<FakturaPdf> {
+async function buildPdf(p: SendInvoiceModalProps, recipient: string, sources: PdfSources): Promise<AgencyPdf> {
   const { buildFakturaView } = await import("@/lib/client/kostnadsrakning/faktura-template");
   const { fakturaPdfDate, renderAgencyFakturaPdf } = await import("@/lib/client/documents/faktura-pdf");
   const [spec, org, agency] = await Promise.all([fetchSpec(sources.spec, p), fetchOrgMeta(sources.org), sources.template()]);
@@ -116,7 +116,7 @@ async function buildPdf(p: SendInvoiceModalProps, recipient: string, sources: Pd
 }
 
 /** Utskickets besked, med reserven först när standardmallen användes. */
-function withFallback(pdf: FakturaPdf, message: string): string {
+function withFallback(pdf: AgencyPdf, message: string): string {
   return pdf.fallback ? `${FALLBACK_NOTE} ${message}` : message;
 }
 
