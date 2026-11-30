@@ -138,6 +138,41 @@ describe("useFileUpload — enqueueUpload (namnrutan)", () => {
     expect(result.current.pendingUploads).toEqual([]);
   });
 
+  it("placeholdern försvinner när trädet lästs om, markeringen när bytes:en är uppe (#2249)", async () => {
+    let release = (): void => {};
+    saveDocumentContent.mockImplementationOnce(() => new Promise<string>((resolve) => { release = () => resolve("sha"); }));
+    const { result, createFromFsa } = setup();
+    let done: Promise<void> = Promise.resolve();
+    act(() => { done = result.current.enqueueUpload(pdf("skiss.pdf"), { fileName: "Avtal" }); });
+    await waitFor(() => expect(saveDocumentContent).toHaveBeenCalled());
+    const id = String(createFromFsa.mock.calls[0]?.[0].id);
+    expect(treeInvalidate).toHaveBeenCalledTimes(1);
+    expect(result.current.pendingUploads).toEqual([]);
+    expect([...result.current.uploadingIds]).toEqual([id]);
+    await act(async () => { release(); await done; });
+    // Bytes:en repekar storagePath: trädet läses om innan markeringen tas bort.
+    expect(treeInvalidate).toHaveBeenCalledTimes(2);
+    expect([...result.current.uploadingIds]).toEqual([]);
+  });
+
+  it("fel vid bytes:en: markeringen tas bort och felet visas (#2249)", async () => {
+    saveDocumentContent.mockRejectedValueOnce(new Error("nätet borta"));
+    const { result } = setup();
+    await act(() => result.current.enqueueUpload(pdf("a.pdf"), { fileName: "A" }));
+    expect([...result.current.uploadingIds]).toEqual([]);
+    expect(result.current.pendingUploads).toEqual([]);
+    expect(result.current.uploadError).toBe("a.pdf: nätet borta");
+  });
+
+  it("fel vid register: trädet läses ändå om och ingen rad blir kvar (#2249)", async () => {
+    const { result } = setup(vi.fn(() => Promise.reject(new Error("för stor"))));
+    await act(() => result.current.enqueueUpload(pdf("a.pdf"), { fileName: "A" }));
+    expect(treeInvalidate).toHaveBeenCalledWith({ matterId });
+    expect(saveDocumentContent).not.toHaveBeenCalled();
+    expect([...result.current.uploadingIds]).toEqual([]);
+    expect(result.current.pendingUploads).toEqual([]);
+  });
+
   it("ett fel före register tar bort placeholder-raden", async () => {
     fsaHandle = {};
     uploadDocumentToFsa.mockRejectedValueOnce(new Error("disk full"));
