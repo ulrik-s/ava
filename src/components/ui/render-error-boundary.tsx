@@ -6,10 +6,12 @@
  * demo-builden för felsökning.
  *
  * Ett chunk som inte längre finns på servern (fliken kör ett äldre bygge än
- * den senaste deployen, #1355) laddar om fliken en gång i stället.
+ * den senaste deployen, #1355) laddar om fliken en gång i stället. Andra
+ * render-fel rapporteras till felloggen när rapportören är startad (#2342).
  */
 
 import { Component, type ReactNode } from "react";
+import { reportClientError } from "@/lib/client/backend/error-report";
 import { isChunkLoadError, recoverFromChunkError } from "@/lib/client/pwa/chunk-reload";
 
 interface State { error: Error | null; componentStack: string | null }
@@ -18,7 +20,9 @@ export class RenderErrorBoundary extends Component<{ children: ReactNode }, Stat
   override state: State = { error: null, componentStack: null };
   static getDerivedStateFromError(error: Error): State { return { error, componentStack: null }; }
   override componentDidCatch(error: Error, info: { componentStack: string }) {
+    // Ett chunk-fel laddar om fliken och är inget fel att logga; resten går till felloggen (#2342).
     if (isChunkLoadError(error)) recoverFromChunkError();
+    else reportClientError(error, "render.failed");
     console.error("[render-error]", error.message, "\nComponentStack:", info.componentStack);
     this.setState({ componentStack: info.componentStack });
   }

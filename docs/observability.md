@@ -139,6 +139,27 @@ SELECT event, code, level, source, count(*) FROM error_log
 WHERE ts >= now() - interval '1 day' GROUP BY 1, 2, 3, 4 ORDER BY 5 DESC;
 ```
 
+### Webbläsarens fel (#2342)
+
+Mot en server startar `ServerFirstSync` webbläsarens rapportör
+(`src/lib/client/backend/error-report.ts`). Demon har ingen server och samlar
+ingenting. Posterna har källan `web`, sidans sökväg utan frågesträng, felets
+kod (tRPC-felets `data.code` eller felets namn, om det passar mönstret) och
+text, aldrig stackspår eller indata.
+
+| Händelse | Nivå | Var |
+|---|---|---|
+| `render.failed` | error | `RenderErrorBoundary`; ett chunk-fel laddar om fliken och rapporteras inte. |
+| `window.error` / `window.unhandled_rejection` | error | Ohanterade fel och avvisade löften i fliken. |
+| `sync.failed` | error | En synkrunda som misslyckas eller fastnar på en ändring. |
+
+Posterna buffras i `localStorage` (högst 50, de äldsta tappas) och skickas i
+omgångar om högst 20 vid start, vid `online` och efter varje synkrunda. Ett
+sändningsfel rapporteras inte; posterna ligger kvar till nästa tillfälle.
+Bufferten och posten ur ett fel finns i den delade modulen
+(`src/lib/shared/observability/error-report.ts`), så att AVA Helper och
+Outlook-tillägget kan använda samma kod.
+
 ## Grinden
 
 `no-console` är **error** i `src/lib/server/**`. Att lägga till en logger utan
@@ -154,9 +175,9 @@ UI loggar till konsolen med flit och berörs inte.
 i serverns logg och i felloggen i databasen, som båda stannar på byråns server
 (ADR 0043).
 
-**Klienternas fel.** Webbläsaren, AVA Helper och Outlook-tillägget rapporterar
-inte sina fel än. Servern tar emot dem (`errorLog.report`), men klienternas
-rapportering och vyn för administratörer är egna arbetsordrar.
+**Klienternas fel.** Webbläsaren rapporterar sina fel (se ovan). AVA Helper och
+Outlook-tillägget gör det inte än, och vyn för administratörer saknas; båda är
+egna arbetsordrar.
 
 **Produktanalys** — medvetet inte gjort. Beteendedata från en
 advokatbyrå kan avslöja vem som arbetar med vad; det är en sekretessfråga, inte

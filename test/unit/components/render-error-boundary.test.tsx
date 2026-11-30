@@ -6,6 +6,8 @@
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest-compat";
 import { RenderErrorBoundary } from "@/components/ui/render-error-boundary";
+import { startErrorReporter } from "@/lib/client/backend/error-report";
+import type { ErrorReportEntry } from "@/lib/shared/observability/error-report";
 
 function Crash(): never { throw new Error("Boom"); }
 function Ok(): React.ReactElement { return <div>fungerande barn</div>; }
@@ -49,5 +51,28 @@ describe("RenderErrorBoundary", () => {
   it("loggar fel till console.error", () => {
     render(<RenderErrorBoundary><Crash /></RenderErrorBoundary>);
     expect(errSpy).toHaveBeenCalled();
+  });
+
+  it("ett render-fel rapporteras till felloggen som render.failed; ett chunk-fel gör det inte (#2342)", () => {
+    let buffer: ErrorReportEntry[] = [];
+    const stop = startErrorReporter({
+      storage: { read: () => buffer, write: (e) => { buffer = e; } },
+      send: () => Promise.reject(new Error("offline")),
+    });
+    const original = window.location;
+    Object.defineProperty(window, "location", { configurable: true, value: { pathname: "/matters/abc", reload: vi.fn() } });
+    function ChunkCrash(): never {
+      throw Object.assign(new Error("Failed to load chunk /_next/static/chunks/x.js"), { name: "ChunkLoadError" });
+    }
+    try {
+      render(<RenderErrorBoundary><Crash /></RenderErrorBoundary>);
+      expect(buffer).toMatchObject([{ source: "web", level: "error", event: "render.failed", code: "Error", location: "/matters/abc", message: "Boom" }]);
+      render(<RenderErrorBoundary><ChunkCrash /></RenderErrorBoundary>);
+      expect(buffer).toHaveLength(1);
+    } finally {
+      stop();
+      Object.defineProperty(window, "location", { configurable: true, value: original });
+      sessionStorage.clear();
+    }
   });
 });

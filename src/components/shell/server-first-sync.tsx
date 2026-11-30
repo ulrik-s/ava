@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { revalidateSession } from "@/lib/client/auth/revalidate-session";
 import { setSessionNotice } from "@/lib/client/auth/session-notice";
 import { probeSession, type SessionProbe } from "@/lib/client/auth/session-probe";
+import { browserErrorReporter, flushClientErrors, reportClientError, startErrorReporter, type ErrorReporter } from "@/lib/client/backend/error-report";
 import { rejectedChanges } from "@/lib/client/backend/rejected-changes";
 import { reportSyncDevice } from "@/lib/client/backend/sync-device-report";
 import type { CachingSyncDataStore } from "@/lib/client/local-store/caching-sync-data-store";
@@ -59,6 +60,8 @@ interface ServerFirstSyncProps {
   boundEmail?: string | null;
   /** Proxyfrågan och omladdningen vid 401 (#1351, #1404). Injicerbara för tester. */
   session?: SessionSeams;
+  /** Felloggens buffert och sändning (#2342). Injicerbar för tester. */
+  errorReporter?: ErrorReporter;
 }
 
 /** Det omvalideringen vid 401 gör mot webbläsaren. */
@@ -95,20 +98,29 @@ const reportToServer = (store: SyncableStore, lastError: string | null): Promise
  * En synkrunda: reconcile, sedan rapporten — oavsett utfall (#1353). Annars
  * skulle en enhet vars kö fastnat aldrig rapportera, och larmet "fast kö"
  * aldrig gå. Lyckad = hela kön spelades upp; då meddelas lyssnarna (#1243).
+ * Ett synkfel går till felloggen som `sync.failed`, och felloggens buffert
+ * skickas efter varje runda (#2342).
  */
+/** Synkfelet till felloggen (#2342); ger texten som enhetsrapporten bär. */
+function syncFailed(err: unknown): string {
+  reportClientError(err, "sync.failed");
+  return syncErrorMessage(err);
+}
+
 async function syncAndReport(store: SyncableStore, report: (store: SyncableStore, lastError: string | null) => Promise<void>): Promise<ReconcileResult> {
   let lastError: string | null = null;
   try {
     const result = await store.reconcile();
-    if (result.blocked) lastError = syncErrorMessage(result.blocked.error);
+    if (result.blocked) lastError = syncFailed(result.blocked.error);
     else notifyServerSynced(); // bara efter en LYCKAD synk (#1243)
     return result;
   } catch (err) {
-    lastError = syncErrorMessage(err);
+    lastError = syncFailed(err);
     throw err;
   } finally {
     // Synkläget per enhet (#1267): servern larmar när något fastnat här.
     void report(store, lastError);
+    void flushClientErrors();
   }
 }
 
@@ -120,6 +132,7 @@ async function syncAndReport(store: SyncableStore, report: (store: SyncableStore
  */
 export function ServerFirstSync({
   store, requestPersistence = requestPersistentStorageOnce, reportDevice = reportToServer, boundEmail, session = BROWSER_SESSION,
+  errorReporter = browserErrorReporter,
 }: ServerFirstSyncProps) {
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<CachingSyncStatus | null>(null);
@@ -137,6 +150,9 @@ export function ServerFirstSync({
     });
   }, [store, queryClient]);
   const [persistence, setPersistence] = useState<StoragePersistence | null>(null);
+
+  // Felloggen (#2342): bara mot en server, så demon samlar ingenting.
+  useEffect(() => (store ? startErrorReporter(errorReporter) : undefined), [store, errorReporter]);
 
   useEffect(() => {
     if (!store) return;

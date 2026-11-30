@@ -5,7 +5,9 @@
 
 import { describe, expect, it } from "vitest-compat";
 import {
-  errorReportEntrySchema, errorReportSchema, MAX_ERROR_REPORT_ENTRIES, MAX_ERROR_REPORT_MESSAGE, withoutQuery,
+  bufferErrorReport, errorCodeOf, errorReportEntry, errorReportEntrySchema, errorReportSchema, flushErrorReports,
+  MAX_BUFFERED_ERROR_REPORTS, MAX_ERROR_REPORT_ENTRIES, MAX_ERROR_REPORT_MESSAGE, withoutQuery,
+  type ErrorReportEntry, type ErrorReportStorage,
 } from "@/lib/shared/observability/error-report";
 import { newRequestId } from "@/lib/shared/observability/request-id";
 
@@ -80,5 +82,115 @@ describe("withoutQuery", () => {
     expect(withoutQuery("/a#b?c")).toBe("/a");
     expect(withoutQuery("/a?x\ny")).toBe("/a");
     expect(withoutQuery("/a")).toBe("/a");
+  });
+});
+
+/* ── Klientens buffert (#2342) ── */
+
+const NOW = new Date("2026-11-30T10:00:00.000Z");
+const CTX = { source: "web" as const, level: "error" as const, event: "sync.failed" };
+
+/** En lagring i minnet, som `localStorage` men utan webbläsare. */
+function memoryStorage(initial: unknown = []): ErrorReportStorage & { data: unknown } {
+  const store = { data: initial, read: () => store.data, write: (entries: ErrorReportEntry[]) => { store.data = entries; } };
+  return store;
+}
+
+const entryNo = (n: number): ErrorReportEntry => ({ ...CTX, message: `fel ${n}`, at: NOW.toISOString() });
+
+describe("errorCodeOf", () => {
+  it("tRPC-felets data.code går före felets namn", () => {
+    expect(errorCodeOf(Object.assign(new Error("x"), { name: "TRPCClientError", data: { code: "UNAUTHORIZED" } }))).toBe("UNAUTHORIZED");
+    expect(errorCodeOf(new TypeError("x"))).toBe("TypeError");
+  });
+
+  it("en kod som inte passar mönstret utelämnas", () => {
+    expect(errorCodeOf(Object.assign(new Error("x"), { name: "anna@byra.se" }))).toBeUndefined();
+    expect(errorCodeOf("bara text")).toBeUndefined();
+    expect(errorCodeOf(null)).toBeUndefined();
+  });
+});
+
+describe("errorReportEntry", () => {
+  it("koden, texten och tiden; ingen stack", () => {
+    const err = new TypeError("x is not a function");
+    const entry = errorReportEntry(err, { ...CTX, location: "/matters/abc?q=Andersson" }, NOW);
+    expect(entry).toEqual({ ...CTX, code: "TypeError", location: "/matters/abc", at: NOW.toISOString(), message: "x is not a function" });
+    expect(JSON.stringify(entry)).not.toContain("at ");
+    expect(errorReportEntrySchema.safeParse(entry).success).toBe(true);
+  });
+
+  it("utan giltig kod eller plats utelämnas fälten; långa texter kortas", () => {
+    const entry = errorReportEntry("x".repeat(MAX_ERROR_REPORT_MESSAGE + 10), { ...CTX, location: "/a%C3%A5" });
+    expect(entry).not.toHaveProperty("code");
+    expect(entry).not.toHaveProperty("location");
+    expect(entry.message).toHaveLength(MAX_ERROR_REPORT_MESSAGE);
+    expect(errorReportEntry(new Error("x"), CTX, NOW)).not.toHaveProperty("location");
+  });
+});
+
+describe("bufferErrorReport", () => {
+  it("lägger till sist och tappar de äldsta vid 50", () => {
+    const storage = memoryStorage();
+    for (let n = 0; n < MAX_BUFFERED_ERROR_REPORTS + 3; n++) bufferErrorReport(storage, entryNo(n));
+    const buffered = storage.data as ErrorReportEntry[];
+    expect(buffered).toHaveLength(MAX_BUFFERED_ERROR_REPORTS);
+    expect(buffered[0]?.message).toBe("fel 3");
+  });
+
+  it("en ogiltig post buffras inte, och skräp i lagringen tas bort", () => {
+    const storage = memoryStorage([{ source: "server" }, entryNo(1)]);
+    bufferErrorReport(storage, { ...CTX, event: "Ogiltig händelse" });
+    expect(storage.data).toEqual([{ source: "server" }, entryNo(1)]);
+    bufferErrorReport(storage, entryNo(2));
+    expect(storage.data).toEqual([entryNo(1), entryNo(2)]);
+    const broken = memoryStorage("inte en lista");
+    bufferErrorReport(broken, entryNo(1));
+    expect(broken.data).toEqual([entryNo(1)]);
+  });
+});
+
+describe("flushErrorReports", () => {
+  it("skickar i omgångar om högst 20 och tömmer bufferten", async () => {
+    const storage = memoryStorage(Array.from({ length: 45 }, (_, n) => entryNo(n)));
+    const sizes: number[] = [];
+    await flushErrorReports(storage, (batch) => { sizes.push(batch.length); return Promise.resolve(); });
+    expect(sizes).toEqual([MAX_ERROR_REPORT_ENTRIES, MAX_ERROR_REPORT_ENTRIES, 5]);
+    expect(storage.data).toEqual([]);
+  });
+
+  it("en post som slutat passera tas bort och skickas aldrig", async () => {
+    const storage = memoryStorage([{ ...entryNo(1), source: "server" }, entryNo(2)]);
+    const sent: ErrorReportEntry[][] = [];
+    await flushErrorReports(storage, (batch) => { sent.push(batch); return Promise.resolve(); });
+    expect(sent).toEqual([[entryNo(2)]]);
+    expect(storage.data).toEqual([]);
+  });
+
+  it("ett sändningsfel behåller posterna, kastar inte och skickar inget mer", async () => {
+    const storage = memoryStorage(Array.from({ length: 25 }, (_, n) => entryNo(n)));
+    let calls = 0;
+    await expect(flushErrorReports(storage, () => { calls++; return Promise.reject(new Error("offline")); })).resolves.toBeUndefined();
+    expect(calls).toBe(1);
+    expect(storage.data).toHaveLength(25);
+  });
+
+  it("en post som buffras under sändningen ligger kvar till nästa gång", async () => {
+    const storage = memoryStorage([entryNo(1)]);
+    await flushErrorReports(storage, () => { bufferErrorReport(storage, entryNo(2)); return Promise.resolve(); });
+    expect(storage.data).toEqual([entryNo(2)]);
+  });
+
+  it("tar slut också när lagringen inte går att skriva", async () => {
+    const stuck: ErrorReportStorage = { read: () => [entryNo(1)], write: () => {} };
+    let calls = 0;
+    await flushErrorReports(stuck, () => { calls++; return Promise.resolve(); });
+    expect(calls).toBe(1);
+  });
+
+  it("tom buffert: inget skickas", async () => {
+    let calls = 0;
+    await flushErrorReports(memoryStorage(), () => { calls++; return Promise.resolve(); });
+    expect(calls).toBe(0);
   });
 });
