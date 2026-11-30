@@ -3,18 +3,9 @@ import { kostnadsrakningStatusSchema } from "../billing/kostnadsrakning-flow";
 import { expenseTripSchema } from "../mileage-rate";
 import { baseFields, orgScopedFields, dateLike, optionalDateLike } from "./common";
 import {
-  amountRoundingSchema,
-  billingRunRecipientSchema,
-  billingRunStatusSchema,
-  billingRunTypeSchema,
-  expenseKindSchema,
-  forordnandeAvslutSchema,
-  invoicePurposeSchema,
-  invoiceStatusSchema,
-  invoiceTypeSchema,
-  paymentPlanStatusSchema,
-  reminderTypeSchema,
-  timeEntryKindSchema,
+  amountRoundingSchema, billingRunRecipientSchema, billingRunStatusSchema, billingRunTypeSchema, expenseKindSchema,
+  forordnandeAvslutSchema, invoicePurposeSchema, invoiceStatusSchema, invoiceTypeSchema, paymentPlanStatusSchema,
+  reminderTypeSchema, timeEntryKindSchema,
 } from "./enums";
 import {
   timeEntryIdSchema,
@@ -357,6 +348,9 @@ export const billingRunSchema = z.object({
   /** Förordnandemål (#1857): hur förundersökningen avslutades. Null utanför
    *  förordnandetaxan (#2180; förut bara en rad i `notes`). */
   forordnandeAvslut: forordnandeAvslutSchema.nullish(),
+  /** Slutregleringens FINAL-körning (betalarens och klientens): kostnadsräkningen
+   *  den fakturerar (#2358). Null för andra körningar och utan kostnadsräkning. */
+  krBillingRunId: billingRunIdSchema.nullish(),
 }).passthrough();
 
 export type BillingRun = z.infer<typeof billingRunSchema>;

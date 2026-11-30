@@ -46,12 +46,13 @@ describe("STARTUP_BACKFILLS", () => {
     expect(STARTUP_BACKFILLS.map((b) => b.name)).not.toContain("kundförlust");
   });
 
-  it("registret kör dokumenttyper mot byrån", async () => {
+  it("registret kör dokumenttyper och slutregleringens kostnadsräkning mot byrån", async () => {
     const lines: string[] = [];
     await runStartupBackfills({ deps, log: (m) => lines.push(m) });
     expect(lines.filter((l) => l.includes(": klar — "))).toEqual([
       "uppstartsfyllning dokumenttyper: klar — 0 dokument, 0 byråer flyttade, 0 fel",
       "uppstartsfyllning kostnadsräkningslås: klar — 0 tidsposter och 0 utlägg upplåsta i 0 kostnadsräkningar, 0 hoppade över (utan periodTo), 0 fel",
+      "uppstartsfyllning slutregleringens kostnadsräkning: klar — 0 kopplade, 0 lämnade, 0 fel",
     ]);
   });
 

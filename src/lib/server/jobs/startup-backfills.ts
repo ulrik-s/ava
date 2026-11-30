@@ -18,6 +18,7 @@ import type { OrganizationId } from "@/lib/shared/schemas/ids";
 import type { Repositories } from "../repositories/repositories";
 import { backfillDocumentKinds } from "./document-kinds-backfill";
 import { krUnlockSummary, unlockMislockedByKostnadsrakning } from "./kostnadsrakning-unlock-backfill";
+import { backfillSettlementKrLinks } from "./settlement-kr-link-backfill";
 
 /** Det en fyllning får av servern. */
 export interface StartupBackfillDeps {
@@ -69,6 +70,17 @@ export const STARTUP_BACKFILLS: readonly StartupBackfill[] = [
     run: async ({ repos, organizationIds, log, onError }) =>
       krUnlockSummary(await unlockMislockedByKostnadsrakning(repos, organizationIds, log, onError)),
     ownerIssue: "ulrik-s/ava#2356",
+    removeBy: "2027-03-31",
+  },
+  {
+    // #2358: äldre slutregleringar i rättshjälp → `krBillingRunId` på båda
+    // FINAL-körningarna och byråns prutningspost fryst till kostnadsräkningen.
+    name: "slutregleringens kostnadsräkning",
+    run: async ({ repos, organizationIds, onError }) => {
+      const r = await backfillSettlementKrLinks(repos, organizationIds, onError);
+      return `${r.linked} kopplade, ${r.skipped} lämnade, ${r.failed} fel`;
+    },
+    ownerIssue: "https://github.com/ulrik-s/ava/issues/2358",
     removeBy: "2027-03-31",
   },
 ];

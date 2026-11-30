@@ -37,6 +37,24 @@ async function assertForordnandeAvslut(repo: BillingRunRepository, org: string, 
   expect(list.find((r) => r.id === plain)?.forordnandeAvslut ?? null).toBeNull();
 }
 
+/**
+ * Slutregleringens koppling till kostnadsräkningen (#2358): skrivs vid create
+ * och update, läses av listForOrg och getByIdInOrg; utan koppling null.
+ */
+async function assertKrLink(repo: BillingRunRepository, org: string, mId: string): Promise<void> {
+  const kr = asId<"BillingRunId">(uuidv7());
+  const payer = asId<"BillingRunId">(uuidv7());
+  const client = asId<"BillingRunId">(uuidv7());
+  await repo.create(run({ id: kr, matterId: mId, type: "KOSTNADSRAKNING", recipient: "DOMSTOL", invoiceId: null }) as never);
+  await repo.create(run({ id: payer, matterId: mId, type: "FINAL", recipient: "DOMSTOL", krBillingRunId: kr }) as never);
+  await repo.create(run({ id: client, matterId: mId, type: "FINAL", recipient: "KLIENT" }) as never);
+  expect((await repo.getByIdInOrg(payer, asId<"OrganizationId">(org)))?.krBillingRunId).toBe(kr);
+  expect((await repo.getByIdInOrg(client, asId<"OrganizationId">(org)))?.krBillingRunId ?? null).toBeNull();
+  await repo.update(client, { krBillingRunId: kr });
+  const list = await repo.listForOrg(asId<"OrganizationId">(org), asId<"MatterId">(mId));
+  expect(list.filter((r) => r.krBillingRunId === kr).map((r) => r.id).sort()).toEqual([client, payer].sort());
+}
+
 describe("BillingRunRepository — in-memory", () => {
   it("listForOrg/getByIdInOrg/listAcconto*", async () => {
     const mId = uuidv7();
@@ -76,6 +94,15 @@ describe("BillingRunRepository — in-memory", () => {
       invoices: [], billingRuns: [],
     });
     await assertForordnandeAvslut(new InMemoryBillingRunRepository(new LocalStore(source, async () => {})), ORG, mId);
+  });
+
+  it("slutregleringens koppling till kostnadsräkningen skrivs och läses tillbaka (#2358)", async () => {
+    const mId = uuidv7();
+    const source = prebakeJoins({
+      matters: [{ id: mId, organizationId: ORG, matterNumber: "2026-3", title: "R", paymentMethod: "RATTSHJALP" }],
+      invoices: [], billingRuns: [],
+    });
+    await assertKrLink(new InMemoryBillingRunRepository(new LocalStore(source, async () => {})), ORG, mId);
   });
 });
 
@@ -120,5 +147,12 @@ describe("BillingRunRepository — Drizzle (pglite)", () => {
     const mId = uuidv7();
     await handle.db.insert(matters).values({ id: asId<"MatterId">(mId), organizationId: asId<"OrganizationId">(org), matterNumber: "2026-2", title: "F", paymentMethod: "OFFENTLIGT_UPPDRAG" });
     await assertForordnandeAvslut(new DrizzleBillingRunRepository(handle.db), org, mId);
+  });
+
+  it("slutregleringens koppling till kostnadsräkningen skrivs och läses tillbaka (#2358)", async () => {
+    const org = uuidv7();
+    const mId = uuidv7();
+    await handle.db.insert(matters).values({ id: asId<"MatterId">(mId), organizationId: asId<"OrganizationId">(org), matterNumber: "2026-3", title: "R", paymentMethod: "RATTSHJALP" });
+    await assertKrLink(new DrizzleBillingRunRepository(handle.db), org, mId);
   });
 });

@@ -31,12 +31,12 @@ import {
 import { logMatterNote } from "../../billing/matter-note";
 import { resolveAwardedOre, settlementKrRun } from "../../billing/settlement-kr";
 import { emit } from "../../events/emit";
-import { callTime, dateOrCallTime, newRowId } from "../../queued-call";
+import { dateOrCallTime, newRowId } from "../../queued-call";
 import type { BillingRunListRow } from "../../repositories/billing-run-repository";
 import type { Repositories } from "../../repositories/repositories";
 import { orgProcedure } from "../../trpc";
 import {
-  bookFirmLoss, bookPayerRun, buildSettlementBreakdown, createClientSettlementInvoice, linkSettlementInvoices,
+  bookClientRun, bookFirmLoss, bookPayerRun, buildSettlementBreakdown, createClientSettlementInvoice, linkSettlementInvoices,
 } from "./settlement-invoices";
 import {
   applyKrTransition, assertFlowAction, fetchUnfrozenWork, fetchWorkByRun, invoiceNumbering, undeductedAccontoRuns,
@@ -229,12 +229,10 @@ export const settlementProcedures = {
           settlementBreakdown: payerView, amountRounding: CURRENT_ROUNDING,
           invoiceType: "FINAL", status: "DRAFT", ...(await invoiceNumbering(tx, ctx.orgId, input.payerRecipient, settleDate)), invoiceDate: settleDate, notes: input.notes,
         });
-        await bookFirmLoss(tx, { userId: ctx.user.id, matterId: input.matterId, firmLossOre: allocation.arvodeLossNetOre + allocation.expenseLossNetOre, scope: ctx });
-        const clientRun = await tx.billingRuns.create({
-          id: asId<"BillingRunId">(newRowId(ctx, "clientRun")),
-          matterId: input.matterId, type: "FINAL", recipient: "KLIENT", status: "SENT",
-          workValueOreAtRun: clientGross, proposedAmountOre: clientGross, amountOre: clientInvoice.amount,
-          invoiceId: clientInvoice.id, deductedBillingRunIds: deductIds, periodTo: callTime(ctx), notes: input.notes,
+        const firmLossOre = allocation.arvodeLossNetOre + allocation.expenseLossNetOre;
+        await bookFirmLoss(tx, { userId: ctx.user.id, matterId: input.matterId, firmLossOre, krRunId: krRun?.id, scope: ctx });
+        const clientRun = await bookClientRun(tx, {
+          matterId: input.matterId, clientGross, clientInvoice, deductIds, notes: input.notes, krRun, scope: ctx,
         });
         const payerRun = await bookPayerRun(tx, {
           matterId: input.matterId, payerRecipient: input.payerRecipient, payerInvoiceId: payerInvoice.id,
