@@ -7,6 +7,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest-compat";
 import { asId } from "@/lib/shared/schemas/ids";
+import { fakeTrpcWrapper, invalidatedPaths, type InvalidateSpy } from "../../helpers/trpc-fake";
 
 let fsaHandle: object | null = null;
 vi.mock("@/lib/client/fsa/handle-store", () => ({
@@ -28,20 +29,21 @@ const enqueueTextExtraction = vi.fn(() => Promise.resolve());
 vi.mock("@/lib/client/jobs/enqueue-text-extraction", () => ({ enqueueTextExtraction }));
 vi.mock("@/lib/client/capabilities/use-capabilities", () => ({ useCapabilities: () => ({ jobs: false }) }));
 
-const treeInvalidate = vi.fn(() => Promise.resolve());
-vi.mock("@/lib/client/trpc", () => ({
-  trpc: { useUtils: () => ({ client: {}, document: { tree: { invalidate: treeInvalidate } } }) },
-}));
 
 const { useFileUpload, savedFileName, makePlaceholderDoc, withPendingUploads } = await import("@/components/documents/_use-file-upload");
 
 const matterId = asId<"MatterId">("m1");
 const folderId = asId<"DocumentFolderId">("f1");
+/** `document.tree` för ärendet, som `invalidatedPaths` skriver det. */
+const TREE = 'document.tree {"matterId":"m1"}';
 const pdf = (name: string) => new File(["%PDF"], name, { type: "application/pdf" });
 
+/** Hooken under den nya bindningen; `invalidate` spionerar på QueryClientens invalideringar. */
 function setup(createFromFsa = vi.fn(() => Promise.resolve())) {
-  const hook = renderHook(() => useFileUpload({ matterId, mutations: { createFromFsa } }));
-  return { ...hook, createFromFsa };
+  const { wrapper, queryClient } = fakeTrpcWrapper({});
+  const invalidate: InvalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+  const hook = renderHook(() => useFileUpload({ matterId, mutations: { createFromFsa } }), { wrapper });
+  return { ...hook, createFromFsa, invalidate };
 }
 
 beforeEach(() => {
@@ -81,7 +83,7 @@ describe("useFileUpload — enqueueUpload (namnrutan)", () => {
     await act(() => result.current.enqueueUpload(pdf("skiss.pdf"), { folderId, fileName: "Avtal" }));
     expect(createFromFsa).toHaveBeenCalledWith(expect.objectContaining({ matterId, folderId, fileName: "Avtal.pdf" }));
     expect(saveDocumentContent).toHaveBeenCalled();
-    expect(suggestFromBytes).toHaveBeenCalledWith({}, expect.anything(), expect.objectContaining({ fileName: "Avtal.pdf" }));
+    expect(suggestFromBytes).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ fileName: "Avtal.pdf" }));
     expect(enqueueTextExtraction).toHaveBeenCalledWith(expect.objectContaining({ fileName: "Avtal.pdf" }));
     expect(result.current.pendingUploads).toEqual([]);
   });
@@ -141,17 +143,17 @@ describe("useFileUpload — enqueueUpload (namnrutan)", () => {
   it("placeholdern försvinner när trädet lästs om, markeringen när bytes:en är uppe (#2249)", async () => {
     let release = (): void => {};
     saveDocumentContent.mockImplementationOnce(() => new Promise<string>((resolve) => { release = () => resolve("sha"); }));
-    const { result, createFromFsa } = setup();
+    const { result, createFromFsa, invalidate } = setup();
     let done: Promise<void> = Promise.resolve();
     act(() => { done = result.current.enqueueUpload(pdf("skiss.pdf"), { fileName: "Avtal" }); });
     await waitFor(() => expect(saveDocumentContent).toHaveBeenCalled());
     const id = String(createFromFsa.mock.calls[0]?.[0].id);
-    expect(treeInvalidate).toHaveBeenCalledTimes(1);
+    expect(invalidatedPaths(invalidate)).toEqual([TREE]);
     expect(result.current.pendingUploads).toEqual([]);
     expect([...result.current.uploadingIds]).toEqual([id]);
     await act(async () => { release(); await done; });
     // Bytes:en repekar storagePath: trädet läses om innan markeringen tas bort.
-    expect(treeInvalidate).toHaveBeenCalledTimes(2);
+    expect(invalidatedPaths(invalidate)).toEqual([TREE, TREE]);
     expect([...result.current.uploadingIds]).toEqual([]);
   });
 
@@ -165,9 +167,9 @@ describe("useFileUpload — enqueueUpload (namnrutan)", () => {
   });
 
   it("fel vid register: trädet läses ändå om och ingen rad blir kvar (#2249)", async () => {
-    const { result } = setup(vi.fn(() => Promise.reject(new Error("för stor"))));
+    const { result, invalidate } = setup(vi.fn(() => Promise.reject(new Error("för stor"))));
     await act(() => result.current.enqueueUpload(pdf("a.pdf"), { fileName: "A" }));
-    expect(treeInvalidate).toHaveBeenCalledWith({ matterId });
+    expect(invalidatedPaths(invalidate)).toEqual([TREE]);
     expect(saveDocumentContent).not.toHaveBeenCalled();
     expect([...result.current.uploadingIds]).toEqual([]);
     expect(result.current.pendingUploads).toEqual([]);

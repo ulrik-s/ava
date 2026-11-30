@@ -21,13 +21,15 @@
  * dubbletter — se `writeSuggestionsFromText`.
  */
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { setExtractTextDispatcher } from "@/lib/client/jobs/extract-text-dispatch";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 
 export function ExtractTextDispatcherRegistrar() {
-  const suggest = trpc.document.suggestFromText.useMutation();
-  const utils = trpc.useUtils();
+  const t = useTRPC();
+  const suggest = useMutation(t.document.suggestFromText.mutationOptions());
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     setExtractTextDispatcher(async ({ documentId, text }) => {
@@ -39,14 +41,14 @@ export function ExtractTextDispatcherRegistrar() {
       try {
         await suggest.mutateAsync({ documentId, text });
         await Promise.all([
-          utils.document.pendingSuggestionsGrouped.invalidate(),
-          utils.document.events.invalidate(),
+          queryClient.invalidateQueries(t.document.pendingSuggestionsGrouped.queryFilter()),
+          queryClient.invalidateQueries(t.document.events.queryFilter()),
         ]);
       } catch (err) {
         console.warn("[suggest-from-text] misslyckades:", err);
       }
     });
     return () => setExtractTextDispatcher(null);
-  }, [suggest, utils]);
+  }, [suggest, queryClient, t]);
   return null;
 }

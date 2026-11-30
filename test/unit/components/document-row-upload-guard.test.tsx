@@ -7,9 +7,10 @@
  *
  */
 
-import { render, screen, fireEvent } from "@testing-library/react";
+import { screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest-compat";
 import { DocumentRow, type DocumentRecord } from "@/components/documents/_document-row";
+import { renderWithSeededTrpc, seedQuery } from "../../helpers/trpc-seeded";
 
 // Office 365-konfigurationen (#1951): av som standard, så att Maila… inte syns.
 let mailConfigured = false;
@@ -18,17 +19,6 @@ vi.mock("@/components/documents/_mail-document-dialog", () => ({
   MailDocumentDialog: ({ onClose }: { onClose: () => void }) => <button onClick={onClose}>mail-dialog-stub</button>,
 }));
 
-// "Redigera uppgifter…" (ADR 0038) läser byråns egna dokumenttyper när dialogen
-// öppnas; stubben påverkar inte guard-assertionerna.
-vi.mock("@/lib/client/trpc", () => ({
-  trpc: {
-    useUtils: () => ({ document: { tree: { invalidate: vi.fn() } } }),
-    organization: { getSettings: { useQuery: () => ({ data: { documentKinds: [] } }) } },
-    document: {
-      takeoverLease: { useMutation: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }) },
-    },
-  },
-}));
 
 const baseDoc = {
   id: "d-1",
@@ -56,7 +46,7 @@ function renderRow(overrides: Partial<React.ComponentProps<typeof DocumentRow>> 
   const onDragEnd = vi.fn();
   return {
     onReanalyze, onDelete,
-    ...render(
+    ...renderWithSeededTrpc(
       <table>
         <tbody>
           <DocumentRow
@@ -72,7 +62,11 @@ function renderRow(overrides: Partial<React.ComponentProps<typeof DocumentRow>> 
             {...overrides}
           />
         </tbody>
-      </table>
+      </table>,
+      {},
+      // "Redigera uppgifter…" (ADR 0038) läser byråns egna dokumenttyper när
+      // dialogen öppnas; svaret påverkar inte guard-assertionerna.
+      (t, qc) => seedQuery(qc, t.organization.getSettings.queryKey(), { documentKinds: [] }),
     ),
   };
 }

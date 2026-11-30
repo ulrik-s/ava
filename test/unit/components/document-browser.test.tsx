@@ -11,7 +11,8 @@ import { screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest-compat";
 import { DocumentBrowser } from "@/components/documents/document-browser";
 import { asId } from "@/lib/shared/schemas/ids";
-import { NEW_TRPC_BINDING, renderWithNewTrpc } from "../../helpers/trpc-classic-mock";
+import { invalidatedPaths, never, type TrpcHandlers } from "../../helpers/trpc-fake";
+import { renderWithSeededTrpc, seedQuery, type SeededTrpcRender } from "../../helpers/trpc-seeded";
 
 // Self-hosted-läget letar efter ett FSA-handle via IndexedDB; jsdom har inte
 // någon working copy uppsatt. Mock:a explicit så testen är deterministisk
@@ -31,38 +32,25 @@ vi.mock("@/lib/client/fsa/handle-store", () => ({
 type Doc = Record<string, unknown>;
 type Folder = Record<string, unknown>;
 
+/** Svaret på `document.tree`; läses av länken vid varje hämtning (också efter en invalidering). */
 const treeQuery = {
   data: { folders: [] as Folder[], documents: [] as Doc[] },
-  isLoading: false,
 };
 
 /** Ärendets dokumentdelar (#1220). */
 const partsQuery = { data: [] as Array<Record<string, unknown>> };
-const setPartKind = { mutate: vi.fn(), isPending: false };
-let setPartKindOptions: { onSuccess?: () => void } = {};
+const setPartKind = { mutate: vi.fn((_input: unknown) => ({})) };
 
 /** Klientens jobbkö — klassificeringen ska INTE köas när servern äger den (#1220). */
 const jobQueueEnqueue = vi.fn();
 vi.mock("@/lib/client/jobs/job-queue", () => ({ jobQueue: { enqueue: jobQueueEnqueue } }));
 
-/** Vanilla-klienten uppladdningen använder (uploadContent + suggestFromText). */
+/** Vanilla-klientens anrop som uppladdningen gör (uploadContent + suggestFromText), via länken. */
 const clientMock = {
   document: {
-    uploadContent: { mutate: vi.fn(async () => ({})) },
-    suggestFromText: { mutate: vi.fn(async () => ({ parties: 1, events: 0 })) },
+    uploadContent: { mutate: vi.fn(async (_input: unknown) => ({})) },
+    suggestFromText: { mutate: vi.fn(async (_input: unknown) => ({ parties: 1, events: 0 })) },
   },
-};
-
-const utilsMock = {
-  client: clientMock,
-  document: {
-    tree: { invalidate: vi.fn(), fetch: vi.fn().mockResolvedValue({ folders: [], documents: [] }) },
-    partsByMatter: { invalidate: vi.fn() },
-    pendingSuggestionsGrouped: { invalidate: vi.fn() },
-    pendingSuggestions: { invalidate: vi.fn() },
-  },
-  matter: { getById: { invalidate: vi.fn() } },
-  prefs: { get: { invalidate: vi.fn() } },
 };
 
 /**
@@ -71,7 +59,7 @@ const utilsMock = {
  * `enqueue-text-extraction.test.ts`; här testas att browsern hittar rätt
  * dokument och skickar det vidare.
  */
-const enqueueTextExtraction = vi.fn(async () => {});
+const enqueueTextExtraction = vi.fn(async (_doc?: unknown) => {});
 vi.mock("@/lib/client/jobs/enqueue-text-extraction", () => ({ enqueueTextExtraction }));
 
 // Byte-uppladdningen cachar innehållet i IndexedDB, som saknas i jsdom.
@@ -80,50 +68,62 @@ vi.mock("@/lib/client/backend/save-document-content", () => ({
   saveDocumentContent: vi.fn(async () => "sha"),
 }));
 
-/** Mutationens options fångas så `mutate` kan köra `onMutate` som React Query gör. */
-interface AnalyzeOptions { onMutate?: (vars: { documentId: string }) => void }
-let analyzeOptions: AnalyzeOptions = {};
-
+/** Ändringarnas indata, per procedur: länken anropar spionerna. */
 const mutationStubs = {
-  createFolder: { mutate: vi.fn(), isPending: false },
-  renameFolder: { mutate: vi.fn(), isPending: false },
-  deleteFolder: { mutate: vi.fn(), isPending: false },
-  moveDocument: { mutate: vi.fn(), isPending: false },
-  moveFolder: { mutate: vi.fn(), isPending: false },
-  delete: { mutate: vi.fn(), isPending: false },
-  analyze: { mutate: vi.fn(), isPending: false },
-  register: { mutate: vi.fn(), mutateAsync: vi.fn().mockResolvedValue({}), isPending: false },
+  createFolder: { mutate: vi.fn((_input: unknown) => ({})) },
+  renameFolder: { mutate: vi.fn((_input: unknown) => ({})) },
+  deleteFolder: { mutate: vi.fn((_input: unknown) => ({})) },
+  moveDocument: { mutate: vi.fn((_input: unknown) => ({})) },
+  moveFolder: { mutate: vi.fn((_input: unknown) => ({})) },
+  delete: { mutate: vi.fn((_input: unknown) => ({})) },
+  analyze: { mutate: vi.fn((_input: unknown) => ({})) },
+  register: { mutateAsync: vi.fn().mockResolvedValue({}) },
 };
 
-vi.mock("@/lib/client/trpc", () => ({
-  ...NEW_TRPC_BINDING,
-  trpc: {
-    useUtils: () => utilsMock,
-    document: {
-      tree: { useQuery: () => treeQuery },
-      partsByMatter: { useQuery: () => partsQuery },
-      setPartKind: { useMutation: (opts?: { onSuccess?: () => void }) => { setPartKindOptions = opts ?? {}; return setPartKind; } },
-      createFolder: { useMutation: () => mutationStubs.createFolder },
-      renameFolder: { useMutation: () => mutationStubs.renameFolder },
-      deleteFolder: { useMutation: () => mutationStubs.deleteFolder },
-      moveDocument: { useMutation: () => mutationStubs.moveDocument },
-      moveFolder: { useMutation: () => mutationStubs.moveFolder },
-      delete: { useMutation: () => mutationStubs.delete },
-      analyze: { useMutation: (opts?: AnalyzeOptions) => { analyzeOptions = opts ?? {}; return mutationStubs.analyze; } },
-      register: { useMutation: () => mutationStubs.register },
-      takeoverLease: { useMutation: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }) },
-    },
-    organization: { getSettings: { useQuery: () => ({ data: { documentKinds: [] } }) } },
-    prefs: {
-      get: { useQuery: () => ({ data: undefined, isLoading: false }) },
-      save: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clear: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      setOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-      clearOrgDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
-    },
-    user: { current: { useQuery: () => ({ data: { id: "u1", role: "LAWYER" } }) } },
-  },
-}));
+const ME = { id: "u1", role: "LAWYER" };
+const SETTINGS = { documentKinds: [] };
+
+/**
+ * Länkens svar. `document.analyze` svarar aldrig: analysen står kvar som
+ * pågående (och pollningen efter svaret startar inte), som i appen medan
+ * servern analyserar.
+ */
+function handlers(): TrpcHandlers {
+  return {
+    "document.tree": () => treeQuery.data,
+    "document.partsByMatter": () => partsQuery.data,
+    "document.setPartKind": (input) => setPartKind.mutate(input),
+    "document.createFolder": (input) => mutationStubs.createFolder.mutate(input),
+    "document.renameFolder": (input) => mutationStubs.renameFolder.mutate(input),
+    "document.deleteFolder": (input) => mutationStubs.deleteFolder.mutate(input),
+    "document.moveDocument": (input) => mutationStubs.moveDocument.mutate(input),
+    "document.moveFolder": (input) => mutationStubs.moveFolder.mutate(input),
+    "document.delete": (input) => mutationStubs.delete.mutate(input),
+    "document.analyze": (input) => { mutationStubs.analyze.mutate(input); return never(); },
+    "document.register": (input) => mutationStubs.register.mutateAsync(input),
+    "document.uploadContent": (input) => clientMock.document.uploadContent.mutate(input),
+    "document.suggestFromText": (input) => clientMock.document.suggestFromText.mutate(input),
+    "organization.getSettings": () => SETTINGS,
+    "prefs.get": () => ({ user: null, org: null }),
+    "user.current": () => ME,
+  };
+}
+
+/** Renderar browsern med ärendets träd, delar och inställningar redan i cachen. */
+function renderBrowser(id = "m1"): SeededTrpcRender {
+  const matterId = asId<"MatterId">(id);
+  return renderWithSeededTrpc(<DocumentBrowser matterId={matterId} />, handlers(), (t, qc) => {
+    seedQuery(qc, t.document.tree.queryKey({ matterId }), treeQuery.data);
+    seedQuery(qc, t.document.partsByMatter.queryKey({ matterId }), partsQuery.data);
+    seedQuery(qc, t.organization.getSettings.queryKey(), SETTINGS);
+    seedQuery(qc, t.user.current.queryKey(), ME);
+  });
+}
+
+/** Låter ändringar som startats hinna nå länken (för att visa att ingen gjorde det). */
+async function flush(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -139,14 +139,6 @@ beforeEach(() => {
   window.localStorage.setItem("ava.documents.viewMode", "tree");
   treeQuery.data = { folders: [], documents: [] };
   partsQuery.data = [];
-  mutationStubs.createFolder.mutate = vi.fn();
-  mutationStubs.renameFolder.mutate = vi.fn();
-  mutationStubs.deleteFolder.mutate = vi.fn();
-  mutationStubs.moveDocument.mutate = vi.fn();
-  mutationStubs.moveFolder.mutate = vi.fn();
-  mutationStubs.delete.mutate = vi.fn();
-  // Som React Query: `mutate` kör mutationens `onMutate` innan anropet.
-  mutationStubs.analyze.mutate = vi.fn((vars: { documentId: string }) => analyzeOptions.onMutate?.(vars));
 });
 
 const baseDoc = (overrides: Partial<Doc> = {}): Doc => ({
@@ -197,7 +189,7 @@ function uploadViaButton(files: File[]): void {
 
 describe("DocumentBrowser", () => {
   it("vyvalet visar Lista och Mapp-vy (ingen knapp Träd) med aria-pressed på den valda (#1804)", () => {
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(screen.getByRole("group", { name: "Dokumentvy" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mapp-vy" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Lista" })).toHaveAttribute("aria-pressed", "false");
@@ -206,7 +198,7 @@ describe("DocumentBrowser", () => {
 
   it("klick på Mapp-vy från listvyn byter till mappvyn och sparar \"tree\" (#1804)", () => {
     window.localStorage.setItem("ava.documents.viewMode", "list");
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(screen.getByRole("button", { name: "Lista" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "Mapp-vy" }));
     expect(screen.getByRole("button", { name: "Mapp-vy" })).toHaveAttribute("aria-pressed", "true");
@@ -215,13 +207,13 @@ describe("DocumentBrowser", () => {
   });
 
   it("visar tomtillstånd när inga mappar/dokument finns", () => {
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(screen.getByText(/Inga dokument eller mappar/i)).toBeInTheDocument();
   });
 
   it("renderar dokumentnamn för loose root-fil", () => {
     treeQuery.data = { folders: [], documents: [baseDoc()] };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(screen.getByText("test.pdf")).toBeInTheDocument();
   });
 
@@ -230,7 +222,7 @@ describe("DocumentBrowser", () => {
       baseDoc({ id: "d1", fileName: "kostnadsrakning.pdf", direction: "UTGAENDE", recipient: "DOMSTOL" }),
       baseDoc({ id: "d2", fileName: "svaromal.pdf", direction: "INKOMMANDE", recipient: "MOTPART" }),
     ] };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(screen.getByText("kostnadsrakning.pdf")).toBeInTheDocument();
     expect(screen.getByText("svaromal.pdf")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Riktning"), { target: { value: "UTGAENDE" } });
@@ -241,7 +233,7 @@ describe("DocumentBrowser", () => {
 
   it("filtret Riktning listar Inkommande och Utgående ur enums.ts (#1999)", () => {
     treeQuery.data = { folders: [], documents: [baseDoc({ id: "d1", fileName: "a.pdf", direction: "UTGAENDE" })] };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     const options = within(screen.getByLabelText("Riktning")).getAllByRole("option").map((o) => o.textContent);
     expect(options).toEqual(["Alla riktningar", "Inkommande", "Utgående"]);
     expect(within(screen.getByLabelText("Mottagare")).getByRole("option", { name: "Försäkringsbolag" })).toBeInTheDocument();
@@ -257,7 +249,7 @@ describe("DocumentBrowser", () => {
     it("visar delarnas etiketter och en expanderbar dellista med sidintervall", () => {
       treeQuery.data = { folders: [], documents: [baseDoc({ documentType: "KALLELSE" })] };
       partsQuery.data = parts;
-      renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+      renderBrowser();
       expect(screen.getByText("Kallelse + Stämning + FUP")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: /3 delar/ }));
       expect(screen.getByText("s. 1–2")).toBeInTheDocument();
@@ -265,16 +257,14 @@ describe("DocumentBrowser", () => {
       expect(screen.getByText("rättad")).toBeInTheDocument();
     });
 
-    it("rättar en dels typ via setPartKind och invaliderar", () => {
+    it("rättar en dels typ via setPartKind och invaliderar", async () => {
       treeQuery.data = { folders: [], documents: [baseDoc()] };
       partsQuery.data = parts;
-      renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+      const view = renderBrowser();
       fireEvent.click(screen.getByRole("button", { name: /3 delar/ }));
       fireEvent.change(screen.getByLabelText("Rätta typ för del 3"), { target: { value: "BEVIS" } });
-      expect(setPartKind.mutate).toHaveBeenCalledWith({ partId: "p3", kind: "BEVIS" });
-      setPartKindOptions.onSuccess?.();
-      expect(utilsMock.document.partsByMatter.invalidate).toHaveBeenCalled();
-      expect(utilsMock.document.tree.invalidate).toHaveBeenCalled();
+      await waitFor(() => expect(setPartKind.mutate).toHaveBeenCalledWith({ partId: "p3", kind: "BEVIS" }));
+      await waitFor(() => expect(invalidatedPaths(view.invalidate)).toEqual(["document.partsByMatter", "document.tree"]));
     });
 
     it("klick på en del öppnar dokumentet på delens första sida", async () => {
@@ -283,7 +273,7 @@ describe("DocumentBrowser", () => {
       partsQuery.data = parts;
       const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
       try {
-        renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+        renderBrowser();
         fireEvent.click(screen.getByRole("button", { name: /3 delar/ }));
         fireEvent.click(screen.getByTitle("Öppna på sidan 3"));
         await waitFor(() => expect(openSpy).toHaveBeenCalled(), { timeout: 2000 });
@@ -300,7 +290,7 @@ describe("DocumentBrowser", () => {
         baseDoc({ id: "d2", fileName: "dom.pdf", documentType: "DOM" }),
       ] };
       partsQuery.data = parts;
-      renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+      renderBrowser();
       fireEvent.change(screen.getByLabelText("Typ"), { target: { value: "FUP" } });
       expect(screen.getByText("sammansatt.pdf")).toBeInTheDocument();
       expect(screen.queryByText("dom.pdf")).not.toBeInTheDocument();
@@ -309,7 +299,7 @@ describe("DocumentBrowser", () => {
     });
 
     it("server-first: klientens filnamnsgissning köas inte (servern klassificerar)", async () => {
-      renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+      renderBrowser();
       const file = new File(["text"], "stamning.txt", { type: "text/plain" });
       uploadViaButton([file]);
       await waitFor(() => expect(enqueueTextExtraction).toHaveBeenCalled());
@@ -319,7 +309,7 @@ describe("DocumentBrowser", () => {
     it("demo (ingen server-jobbkö): klienten klassificerar som förut", async () => {
       window.localStorage.setItem("ava.firma", JSON.stringify({ tier: "demo", repo: "u/r" }));
       try {
-        renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+        renderBrowser();
         const file = new File(["text"], "stamning.txt", { type: "text/plain" });
         uploadViaButton([file]);
         await waitFor(() => expect(jobQueueEnqueue).toHaveBeenCalledWith("classify-document", expect.any(String), expect.anything()));
@@ -334,19 +324,19 @@ describe("DocumentBrowser", () => {
       folders: [],
       documents: [baseDoc({ title: "Stämningsansökan 2026-0001", documentType: "Stämning" })],
     };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(screen.getByText("Stämningsansökan 2026-0001")).toBeInTheDocument();
     expect(screen.getByText("Stämning", { selector: "span" })).toBeInTheDocument();
   });
 
   it("renderar mappar i trädet", () => {
     treeQuery.data = { folders: [baseFolder()], documents: [] };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(screen.getByText("Inlagor")).toBeInTheDocument();
   });
 
   it("öppnar Ny mapp-form vid klick", () => {
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     fireEvent.click(screen.getByRole("button", { name: /\+ Ny mapp/i }));
     expect(screen.getByPlaceholderText(/Mappnamn/i)).toBeInTheDocument();
   });
@@ -356,7 +346,7 @@ describe("DocumentBrowser", () => {
       folders: [],
       documents: [baseDoc({ analysisError: "Tika fail" })],
     };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(screen.getByText(/analys-fel/i)).toBeInTheDocument();
   });
 
@@ -366,20 +356,20 @@ describe("DocumentBrowser", () => {
       folders: [],
       documents: [baseDoc({ createdAt: recent })],
     };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(screen.getByText(/analyseras/i)).toBeInTheDocument();
   });
 
   it("visar inte analyseras-badge för gamla, oanalyserade dokument", () => {
     const old = new Date("2025-01-01");
     treeQuery.data = { folders: [], documents: [baseDoc({ createdAt: old })] };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(screen.queryByText(/analyseras/i)).not.toBeInTheDocument();
   });
 
   it("har Visa, Ladda ner, Analysera, Ta bort i kebab-menyn på varje fil", () => {
     treeQuery.data = { folders: [], documents: [baseDoc()] };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     fireEvent.click(screen.getByLabelText("Dokumentåtgärder"));
     expect(screen.getByText("Visa")).toBeInTheDocument();
     expect(screen.getByText("Ladda ner")).toBeInTheDocument();
@@ -392,7 +382,7 @@ describe("DocumentBrowser", () => {
     window.localStorage.setItem("ava.firma", JSON.stringify({ tier: "demo", repo: "u/r" }));
     try {
       treeQuery.data = { folders: [], documents: [baseDoc()] };
-      renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+      renderBrowser();
       fireEvent.click(screen.getByLabelText("Dokumentåtgärder"));
       expect(screen.getByText("Visa")).toBeInTheDocument(); // övriga finns kvar
       expect(screen.getByText("Ta bort")).toBeInTheDocument();
@@ -402,32 +392,33 @@ describe("DocumentBrowser", () => {
     }
   });
 
-  it("submittar Ny mapp-formuläret med mappnamn", () => {
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+  it("submittar Ny mapp-formuläret med mappnamn", async () => {
+    renderBrowser();
     fireEvent.click(screen.getByRole("button", { name: /\+ Ny mapp/i }));
     const input = screen.getByPlaceholderText(/Mappnamn/i);
     fireEvent.change(input, { target: { value: "Avtal" } });
     fireEvent.click(screen.getByRole("button", { name: /Skapa/i }));
-    expect(mutationStubs.createFolder.mutate).toHaveBeenCalledWith({
+    await waitFor(() => expect(mutationStubs.createFolder.mutate).toHaveBeenCalledWith({
       matterId: "m1",
       name: "Avtal",
       parentId: null,
-    });
+    }));
   });
 
-  it("anropar inte createFolder när namnet är tomt/whitespace", () => {
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+  it("anropar inte createFolder när namnet är tomt/whitespace", async () => {
+    renderBrowser();
     fireEvent.click(screen.getByRole("button", { name: /\+ Ny mapp/i }));
     const input = screen.getByPlaceholderText(/Mappnamn/i);
     // required-attributet stoppar tomt namn vid submit; men whitespace kan tas in
     fireEvent.change(input, { target: { value: "   " } });
     const form = input.closest("form")!;
     fireEvent.submit(form);
+    await flush();
     expect(mutationStubs.createFolder.mutate).not.toHaveBeenCalled();
   });
 
   it("Avbryt stänger Ny mapp-formuläret", () => {
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     fireEvent.click(screen.getByRole("button", { name: /\+ Ny mapp/i }));
     expect(screen.getByPlaceholderText(/Mappnamn/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Avbryt/i }));
@@ -439,7 +430,7 @@ describe("DocumentBrowser", () => {
       folders: [baseFolder()],
       documents: [baseDoc({ folderId: "f1", fileName: "barn.pdf" })],
     };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(screen.getByText("barn.pdf")).toBeInTheDocument();
     // Klicka på mappnamnet (det är en knapp inom raden)
     fireEvent.click(screen.getByText("Inlagor"));
@@ -449,9 +440,9 @@ describe("DocumentBrowser", () => {
     expect(screen.getByText("barn.pdf")).toBeInTheDocument();
   });
 
-  it("klick på Byt namn aktiverar inline-rename-input", () => {
+  it("klick på Byt namn aktiverar inline-rename-input", async () => {
     treeQuery.data = { folders: [baseFolder()], documents: [] };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     fireEvent.click(screen.getByLabelText("Mappåtgärder"));
     fireEvent.click(screen.getByRole("menuitem", { name: /Byt namn/i }));
     // En input ska nu finnas (med mappnamnet förifyllt)
@@ -460,49 +451,50 @@ describe("DocumentBrowser", () => {
     fireEvent.change(input, { target: { value: "Avtal" } });
     const form = input.closest("form")!;
     fireEvent.submit(form);
-    expect(mutationStubs.renameFolder.mutate).toHaveBeenCalledWith({
+    await waitFor(() => expect(mutationStubs.renameFolder.mutate).toHaveBeenCalledWith({
       id: "f1",
       name: "Avtal",
-    });
+    }));
   });
 
-  it("Ta bort-mapp visar confirm — vid OK körs deleteFolder", () => {
+  it("Ta bort-mapp visar confirm — vid OK körs deleteFolder", async () => {
     treeQuery.data = { folders: [baseFolder()], documents: [] };
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     fireEvent.click(screen.getByLabelText("Mappåtgärder"));
     fireEvent.click(screen.getByRole("menuitem", { name: /^Ta bort$/i }));
     expect(confirmSpy).toHaveBeenCalled();
-    expect(mutationStubs.deleteFolder.mutate).toHaveBeenCalledWith({ id: "f1" });
+    await waitFor(() => expect(mutationStubs.deleteFolder.mutate).toHaveBeenCalledWith({ id: "f1" }));
     confirmSpy.mockRestore();
   });
 
-  it("Ta bort-mapp avbryts när confirm returnerar false", () => {
+  it("Ta bort-mapp avbryts när confirm returnerar false", async () => {
     treeQuery.data = { folders: [baseFolder()], documents: [] };
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     fireEvent.click(screen.getByLabelText("Mappåtgärder"));
     fireEvent.click(screen.getByRole("menuitem", { name: /^Ta bort$/i }));
+    await flush();
     expect(mutationStubs.deleteFolder.mutate).not.toHaveBeenCalled();
     confirmSpy.mockRestore();
   });
 
-  it("Ta bort-dokument confirm + delete", () => {
+  it("Ta bort-dokument confirm + delete", async () => {
     treeQuery.data = { folders: [], documents: [baseDoc()] };
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     fireEvent.click(screen.getByLabelText("Dokumentåtgärder"));
     fireEvent.click(screen.getByRole("menuitem", { name: /^Ta bort$/i }));
-    expect(mutationStubs.delete.mutate).toHaveBeenCalledWith({ id: "d1" });
+    await waitFor(() => expect(mutationStubs.delete.mutate).toHaveBeenCalledWith({ id: "d1" }));
     confirmSpy.mockRestore();
   });
 
-  it("klick på Analysera triggar reanalyze-mutation", () => {
+  it("klick på Analysera triggar reanalyze-mutation", async () => {
     treeQuery.data = { folders: [], documents: [baseDoc()] };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     fireEvent.click(screen.getByLabelText("Dokumentåtgärder"));
     fireEvent.click(screen.getByRole("menuitem", { name: /Analysera/i }));
-    expect(mutationStubs.analyze.mutate).toHaveBeenCalledWith({ documentId: "d1" });
+    await waitFor(() => expect(mutationStubs.analyze.mutate).toHaveBeenCalledWith({ documentId: "d1" }));
   });
 
   it("uppladdning utan working copy skickar textens innehåll till suggestFromText (#988)", async () => {
@@ -510,7 +502,7 @@ describe("DocumentBrowser", () => {
     // klientens disk — extract-text-jobbet kan alltså aldrig läsa den igen.
     // Bytes:en finns bara i den här uppladdningen; missas de blir panelerna
     // permanent tomma i demon.
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     const file = new File(["Kärande: Anna Andersson 850312-4567"], "stamning.txt", { type: "text/plain" });
     uploadViaButton([file]);
 
@@ -528,7 +520,7 @@ describe("DocumentBrowser", () => {
     // eller sökväg. Utan det här steget analyseras dokumentet om utan att
     // panelerna någonsin fylls.
     treeQuery.data = { folders: [], documents: [baseDoc({ storagePath: "documents/content/a.pdf" })] };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     fireEvent.click(screen.getByLabelText("Dokumentåtgärder"));
     fireEvent.click(screen.getByRole("menuitem", { name: /Analysera/i }));
     expect(enqueueTextExtraction).toHaveBeenCalledWith(
@@ -536,9 +528,9 @@ describe("DocumentBrowser", () => {
     );
   });
 
-  it("dragstart + drop på mapp anropar moveDocument", () => {
+  it("dragstart + drop på mapp anropar moveDocument", async () => {
     treeQuery.data = { folders: [baseFolder()], documents: [baseDoc()] };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     const docCell = screen.getByText("test.pdf").closest("tr")!;
     const folderCell = screen.getByText("Inlagor").closest("tr")!;
     const dataTransfer = {
@@ -553,18 +545,18 @@ describe("DocumentBrowser", () => {
     fireEvent.dragStart(docCell, { dataTransfer });
     fireEvent.dragOver(folderCell, { dataTransfer });
     fireEvent.drop(folderCell, { dataTransfer });
-    expect(mutationStubs.moveDocument.mutate).toHaveBeenCalledWith({
+    await waitFor(() => expect(mutationStubs.moveDocument.mutate).toHaveBeenCalledWith({
       documentId: "d1",
       folderId: "f1",
-    });
+    }));
   });
 
-  it("drag + drop av mapp på annan mapp anropar moveFolder", () => {
+  it("drag + drop av mapp på annan mapp anropar moveFolder", async () => {
     treeQuery.data = {
       folders: [baseFolder(), baseFolder({ id: "f2", name: "Beslut" })],
       documents: [],
     };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     const f1 = screen.getByText("Inlagor").closest("tr")!;
     const f2 = screen.getByText("Beslut").closest("tr")!;
     const dataTransfer = {
@@ -579,18 +571,18 @@ describe("DocumentBrowser", () => {
     fireEvent.dragStart(f1, { dataTransfer });
     fireEvent.dragOver(f2, { dataTransfer });
     fireEvent.drop(f2, { dataTransfer });
-    expect(mutationStubs.moveFolder.mutate).toHaveBeenCalledWith({
+    await waitFor(() => expect(mutationStubs.moveFolder.mutate).toHaveBeenCalledWith({
       folderId: "f1",
       targetParentId: "f2",
-    });
+    }));
   });
 
-  it("drop på rot-zonen flyttar dokumentet till null", () => {
+  it("drop på rot-zonen flyttar dokumentet till null", async () => {
     treeQuery.data = {
       folders: [baseFolder()],
       documents: [baseDoc({ folderId: "f1" })],
     };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     const docRow = screen.getByText("test.pdf").closest("tr")!;
     const rootRow = screen.getByText("Rot").closest("tr")!;
     const dataTransfer = {
@@ -605,10 +597,10 @@ describe("DocumentBrowser", () => {
     fireEvent.dragStart(docRow, { dataTransfer });
     fireEvent.dragOver(rootRow, { dataTransfer });
     fireEvent.drop(rootRow, { dataTransfer });
-    expect(mutationStubs.moveDocument.mutate).toHaveBeenCalledWith({
+    await waitFor(() => expect(mutationStubs.moveDocument.mutate).toHaveBeenCalledWith({
       documentId: "d1",
       folderId: null,
-    });
+    }));
   });
 
   it("renderar nested mappar och dokument när expanderade", () => {
@@ -619,7 +611,7 @@ describe("DocumentBrowser", () => {
       ],
       documents: [baseDoc({ folderId: "c", fileName: "sub.pdf" })],
     };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(screen.getByText("Parent")).toBeInTheDocument();
     expect(screen.getByText("Child")).toBeInTheDocument();
     expect(screen.getByText("sub.pdf")).toBeInTheDocument();
@@ -632,7 +624,7 @@ describe("DocumentBrowser", () => {
     treeQuery.data = { folders: [], documents: [baseDoc()] };
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
     try {
-      renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+      renderBrowser();
       fireEvent.click(screen.getByText("test.pdf"));
       await import("@testing-library/react").then(({ waitFor }) =>
         waitFor(() => expect(openSpy).toHaveBeenCalled(), { timeout: 2000 }),
@@ -653,7 +645,7 @@ describe("DocumentBrowser", () => {
         baseDoc({ id: "d-b", fileName: "small.pdf", sizeBytes: 500 }),
       ],
     };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(screen.queryByRole("columnheader", { name: /Storlek/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/5 KB/)).not.toBeInTheDocument();
     expect(screen.queryByText(/4\.8 MB/)).not.toBeInTheDocument();
@@ -666,12 +658,12 @@ describe("DocumentBrowser — flera filer på en gång", () => {
   const pdf = (name: string) => new File(["%PDF"], name, { type: "application/pdf" });
 
   it("filväljaren tillåter flera filer", () => {
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(document.querySelector("input[type=file]")!.hasAttribute("multiple")).toBe(true);
   });
 
   it("laddar upp ALLA valda filer, i tur och ordning (förut bara den första)", async () => {
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     pick([pdf("stamning.pdf"), pdf("svaromal.pdf"), pdf("dom.pdf")]);
     await waitFor(() => expect(mutationStubs.register.mutateAsync).toHaveBeenCalledTimes(3));
     const names = mutationStubs.register.mutateAsync.mock.calls.map((c: readonly unknown[]) => (c[0] as { fileName: string }).fileName);
@@ -679,14 +671,14 @@ describe("DocumentBrowser — flera filer på en gång", () => {
   });
 
   it("filväljaren töms efter valet, så att samma fil kan väljas igen (#1976)", () => {
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     Object.defineProperty(fileInput(), "value", { value: "C:\\fakepath\\skiss.pdf", writable: true, configurable: true });
     choose([pdf("skiss.pdf")]);
     expect(fileInput().value).toBe("");
   });
 
   it("+ Ladda upp går genom namnrutan, en fil i taget, i roten (#1976)", async () => {
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     choose([pdf("a.pdf"), pdf("b.pdf")]);
     expect(screen.getByRole("dialog", { name: "Namnge dokumentet" })).toBeInTheDocument();
     expect(screen.getByDisplayValue("a")).toBeInTheDocument();
@@ -704,7 +696,7 @@ describe("DocumentBrowser — flera filer på en gång", () => {
   });
 
   it("Avbryt i namnrutan hoppar över filen (#1976)", async () => {
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     choose([pdf("a.pdf"), pdf("b.pdf")]);
     fireEvent.click(screen.getByRole("button", { name: "Avbryt" }));
     expect(screen.getByDisplayValue("b")).toBeInTheDocument();
@@ -714,7 +706,7 @@ describe("DocumentBrowser — flera filer på en gång", () => {
   });
 
   it("utan valda filer öppnas ingen namnruta", () => {
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     Object.defineProperty(fileInput(), "files", { value: null, configurable: true });
     fireEvent.change(fileInput());
     expect(screen.queryByRole("dialog", { name: "Namnge dokumentet" })).not.toBeInTheDocument();
@@ -725,7 +717,7 @@ describe("DocumentBrowser — flera filer på en gång", () => {
       .mockResolvedValueOnce({})
       .mockRejectedValueOnce(new Error("för stor"))
       .mockResolvedValueOnce({});
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     pick([pdf("a.pdf"), pdf("b.pdf"), pdf("c.pdf")]);
     await waitFor(() => expect(screen.getByText(/b\.pdf: för stor/)).toBeInTheDocument());
     expect(mutationStubs.register.mutateAsync).toHaveBeenCalledTimes(3);
@@ -755,7 +747,7 @@ describe("DocumentBrowser — listvyn visar pågående uppladdningar (#1796)", (
   it("en pågående uppladdning syns i listvyn, gråtonad och ej klickbar, även med ett filter aktivt", async () => {
     const release = holdRegister();
     treeQuery.data = { folders: [], documents: [baseDoc({ direction: "UTGAENDE" })] };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     fireEvent.change(screen.getByLabelText("Riktning"), { target: { value: "INKOMMANDE" } });
     expect(screen.queryByText("test.pdf")).not.toBeInTheDocument();
     pick([pdf("skiss.pdf")]);
@@ -767,7 +759,7 @@ describe("DocumentBrowser — listvyn visar pågående uppladdningar (#1796)", (
 
   it("raden byts mot den riktiga när uppladdningen är klar", async () => {
     const release = holdRegister();
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     pick([pdf("skiss.pdf")]);
     await waitFor(() => expect(nameButton("skiss.pdf")).toBeDisabled());
     treeQuery.data = { folders: [], documents: [baseDoc({ id: "d-skiss", fileName: "skiss.pdf" })] };
@@ -780,7 +772,7 @@ describe("DocumentBrowser — listvyn visar pågående uppladdningar (#1796)", (
   it("ett dokument som laddas upp har ingen kryssruta, i listvyn och i mappvyn (#2046)", async () => {
     const release = holdRegister();
     treeQuery.data = { folders: [], documents: [baseDoc()] };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     pick([pdf("skiss.pdf")]);
     await waitFor(() => expect(nameButton("skiss.pdf")).toBeDisabled());
     expect(screen.getAllByLabelText("Markera rad")).toHaveLength(1);
@@ -790,21 +782,19 @@ describe("DocumentBrowser — listvyn visar pågående uppladdningar (#1796)", (
     await waitFor(() => expect(screen.queryByText("skiss.pdf")).not.toBeInTheDocument());
   });
 
-  it("\"Analysera (AI)\" i listvyn är spärrad medan analysen pågår", () => {
-    mutationStubs.analyze.isPending = true;
-    try {
-      treeQuery.data = { folders: [], documents: [baseDoc()] };
-      renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
-      fireEvent.click(screen.getByLabelText("Dokumentåtgärder"));
-      expect(screen.getByRole("menuitem", { name: /Analysera \(AI\)/ })).toBeDisabled();
-    } finally {
-      mutationStubs.analyze.isPending = false;
-    }
+  it("\"Analysera (AI)\" i listvyn är spärrad medan analysen pågår", async () => {
+    treeQuery.data = { folders: [], documents: [baseDoc()] };
+    renderBrowser();
+    fireEvent.click(screen.getByLabelText("Dokumentåtgärder"));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Analysera \(AI\)/ }));
+    await waitFor(() => expect(mutationStubs.analyze.mutate).toHaveBeenCalled());
+    if (!screen.queryByRole("menuitem", { name: /Analysera \(AI\)/ })) fireEvent.click(screen.getByLabelText("Dokumentåtgärder"));
+    expect(screen.getByRole("menuitem", { name: /Analysera \(AI\)/ })).toBeDisabled();
   });
 
   it("listvyn visar \"⏳ analyseras…\" när Analysera körs", () => {
     treeQuery.data = { folders: [], documents: [baseDoc({ analyzedAt: new Date("2026-04-16") })] };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(screen.queryByText("⏳ analyseras…")).not.toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("Dokumentåtgärder"));
     fireEvent.click(screen.getByText("Analysera (AI)"));
@@ -834,7 +824,7 @@ describe("DocumentBrowser — släpp filer utifrån", () => {
   const registered = (): unknown[] => mutationStubs.register.mutateAsync.mock.calls.map((c: readonly unknown[]) => c[0]);
   const renderTree = () => {
     treeQuery.data = { folders: [baseFolder()], documents: [baseDoc()] };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
   };
 
   it("fil släppt på en mapp → namnrutan, Spara → register i mappen", async () => {
@@ -881,21 +871,22 @@ describe("DocumentBrowser — släpp filer utifrån", () => {
     expect(mutationStubs.register.mutateAsync).not.toHaveBeenCalled();
   });
 
-  it("AVA-dokument till mapp → moveDocument som förut, ingen namnruta", () => {
+  it("AVA-dokument till mapp → moveDocument som förut, ingen namnruta", async () => {
     renderTree();
     const dataTransfer = outside([], []);
     fireEvent.dragStart(rowOf("test.pdf"), { dataTransfer });
     drop(rowOf("Inlagor"), dataTransfer);
-    expect(mutationStubs.moveDocument.mutate).toHaveBeenCalledWith({ documentId: "d1", folderId: "f1" });
+    await waitFor(() => expect(mutationStubs.moveDocument.mutate).toHaveBeenCalledWith({ documentId: "d1", folderId: "f1" }));
     expect(dialog()).not.toBeInTheDocument();
   });
 
-  it("AVA-rad släppt utanför mapparna: inget händer (som förut)", () => {
+  it("AVA-rad släppt utanför mapparna: inget händer (som förut)", async () => {
     renderTree();
     const dataTransfer = outside([], ["text/plain"]);
     const row = rowOf("test.pdf");
     fireEvent.dragStart(row, { dataTransfer });
     expect(drop(row, dataTransfer)).toBe(true);
+    await flush();
     expect(mutationStubs.moveDocument.mutate).not.toHaveBeenCalled();
     expect(screen.queryByText(/Det gick inte att läsa in/)).not.toBeInTheDocument();
   });
@@ -915,7 +906,7 @@ describe("DocumentBrowser — släpp filer utifrån", () => {
   it("listvyn: fil släppt i listan → roten, med markering under dragningen", async () => {
     window.localStorage.setItem("ava.documents.viewMode", "list");
     treeQuery.data = { folders: [baseFolder()], documents: [baseDoc({ folderId: "f1" })] };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     const cell = screen.getByText("test.pdf");
     fireEvent.dragOver(cell, { dataTransfer: outside([]) });
     expect(document.querySelector(".ring-blue-300")).not.toBeNull();
@@ -929,7 +920,7 @@ describe("DocumentBrowser — släpp filer utifrån", () => {
   it("listvyn: en kolumndragning (inte utifrån) rörs inte", () => {
     window.localStorage.setItem("ava.documents.viewMode", "list");
     treeQuery.data = { folders: [], documents: [baseDoc()] };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(drop(screen.getByText("test.pdf"), outside([], ["text/x-col"]))).toBe(true);
     expect(screen.queryByText(/Det gick inte att läsa in/)).not.toBeInTheDocument();
   });
@@ -959,7 +950,7 @@ describe("DocumentBrowser — nytt ärende har standardmappar (#1228)", () => {
     const matter = await caller.matter.create({ title: "Nytt ärende" });
     const tree = await caller.document.tree({ matterId: asId<"MatterId">(matter.id) });
     treeQuery.data = { folders: tree.folders, documents: tree.documents };
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">(matter.id)} />);
+    renderBrowser(matter.id);
     // Mapparna är expanderade från start → hela trädet syns. ("Domstol" finns
     // även som <option> i mottagarfiltret — räkna bara trädets noder.)
     const inTree = (name: string) => screen.getAllByText(name).filter((el) => el.tagName !== "OPTION");
@@ -994,7 +985,7 @@ describe("DocumentBrowser — markera dokument (#2046)", () => {
   });
 
   it("mappvyn: kryssruta på dokumentraderna som kan flyttas, inte på mappar, rot-raden eller fakturans dokument", () => {
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(screen.getAllByLabelText("Markera rad")).toHaveLength(2);
     expect(markRow("a.pdf")).not.toBeChecked();
     expect(markRow("b.pdf")).not.toBeChecked();
@@ -1005,14 +996,14 @@ describe("DocumentBrowser — markera dokument (#2046)", () => {
 
   it("listvyn: kryssrutor via tabellens markering, inte på fakturans och kostnadsräkningens dokument", () => {
     window.localStorage.setItem("ava.documents.viewMode", "list");
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(screen.getByLabelText("Markera alla")).toBeInTheDocument();
     expect(screen.getAllByLabelText("Markera rad")).toHaveLength(2);
     expect(screen.getByText("faktura.pdf").closest("tr")?.querySelector("input[type=checkbox]")).toBeNull();
   });
 
   it("knappen syns först när något är markerat och visar antalet", () => {
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     expect(moveButton()).toBeNull();
     fireEvent.click(markRow("a.pdf"));
     expect(markRow("a.pdf")).toBeChecked();
@@ -1024,7 +1015,7 @@ describe("DocumentBrowser — markera dokument (#2046)", () => {
   });
 
   it("markeringen töms när man byter vy", () => {
-    renderWithNewTrpc(<DocumentBrowser matterId={asId<"MatterId">("m1")} />);
+    renderBrowser();
     fireEvent.click(markRow("a.pdf"));
     fireEvent.click(screen.getByRole("button", { name: "Lista" }));
     expect(moveButton()).toBeNull();

@@ -7,13 +7,14 @@
  * så att samma väg kan ta emot målmapp och visningsnamn från namnrutan.
  */
 
+import { useQueryClient } from "@tanstack/react-query";
 import type { inferRouterInputs } from "@trpc/server";
 import { useRef, useState } from "react";
 import type { SuggestClient } from "@/lib/client/backend/suggest-from-bytes";
 import { useCapabilities } from "@/lib/client/capabilities/use-capabilities";
 import { shouldClassifyOnClient } from "@/lib/client/jobs/classify-policy";
 import { enqueueTextExtraction } from "@/lib/client/jobs/enqueue-text-extraction";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC, useTRPCClient } from "@/lib/client/trpc";
 import type { AppRouter } from "@/lib/server/routers/_app";
 import { cleanFileName } from "@/lib/shared/document-file-name";
 import { asId, type DocumentFolderId, type MatterId } from "@/lib/shared/schemas/ids";
@@ -163,7 +164,9 @@ export function useFileUpload({ matterId, mutations }: {
   matterId: MatterId;
   mutations: { createFromFsa: (input: RegisterInput) => Promise<void> };
 }) {
-  const utils = trpc.useUtils();
+  const t = useTRPC();
+  const client = useTRPCClient();
+  const queryClient = useQueryClient();
   const { jobs } = useCapabilities();
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -176,7 +179,7 @@ export function useFileUpload({ matterId, mutations }: {
    */
   async function registerAndShow(doc: UploadResult, folderId: DocumentFolderId | null): Promise<void> {
     await mutations.createFromFsa({ ...doc, matterId, ...(folderId ? { folderId } : {}) });
-    await utils.document.tree.invalidate({ matterId });
+    await queryClient.invalidateQueries(t.document.tree.queryFilter({ matterId }));
     pending.showStored(doc.id);
   }
 
@@ -192,10 +195,10 @@ export function useFileUpload({ matterId, mutations }: {
       // registrerats → repekar storagePath + triggar server-klassificering.
       if (serverBytes) {
         const { saveDocumentContent } = await import("@/lib/client/backend/save-document-content");
-        await saveDocumentContent(utils.client, asId<"DocumentId">(doc.id), serverBytes);
+        await saveDocumentContent(client, asId<"DocumentId">(doc.id), serverBytes);
       }
     } finally {
-      await utils.document.tree.invalidate({ matterId });
+      await queryClient.invalidateQueries(t.document.tree.queryFilter({ matterId }));
       pending.finish(doc.id);
     }
   }
@@ -214,7 +217,7 @@ export function useFileUpload({ matterId, mutations }: {
     // Utan working copy (demon, server-first i browsern) kan extract-text-
     // jobbet aldrig läsa filen igen — bytes:en finns bara här. Extrahera nu
     // så kontakt-/händelseförslagen uppstår även där (#988). Best-effort.
-    if (serverBytes) void suggestFromUpload(utils.client, doc, serverBytes);
+    if (serverBytes) void suggestFromUpload(client, doc, serverBytes);
   }
 
   /** En fil: placeholder → register → bytes → bakgrundsjobb. Kastar vid fel. */

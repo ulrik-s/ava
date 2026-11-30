@@ -1,12 +1,13 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useState, useRef, useCallback, useMemo } from "react";
 import type { RowSelection } from "@/components/ui/data-table";
 import { SECTION_FILL_CLASS, sectionHeaderClass } from "@/components/ui/section-tone";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useDocSyncStatus } from "@/lib/client/helper/use-helper";
 import { enqueueTextExtraction } from "@/lib/client/jobs/enqueue-text-extraction";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { kindLabel } from "@/lib/shared/document-kind";
 import { documentKinds } from "@/lib/shared/document-kinds";
 import { DOCUMENT_DIRECTION_LABELS, DOCUMENT_RECIPIENT_LABELS, type DocumentDirection } from "@/lib/shared/schemas/enums";
@@ -63,7 +64,8 @@ export function DocumentBrowser({ matterId }: DocumentBrowserProps) {
   const [analyzingIds, setAnalyzingIds] = useState<Set<string>>(new Set());
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const tree = trpc.document.tree.useQuery({ matterId });
+  const t = useTRPC();
+  const tree = useQuery(t.document.tree.queryOptions({ matterId }));
   const folders = useMemo<FolderRecord[]>(() => tree.data?.folders ?? [], [tree.data]);
   const treeDocuments = useMemo<DocumentRecord[]>(() => tree.data?.documents ?? [], [tree.data]);
   // Delar i sammansatta dokument (#1220) hängs på varje dokument.
@@ -397,26 +399,27 @@ function useDocumentMutations({
   setRenamingFolderId: (v: DocumentFolderId | null) => void;
   setAnalyzingIds: React.Dispatch<React.SetStateAction<Set<string>>>;
 }) {
-  const utils = trpc.useUtils();
-  const invalidate = () => utils.document.tree.invalidate({ matterId });
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const invalidate = () => queryClient.invalidateQueries(t.document.tree.queryFilter({ matterId }));
 
-  const createFolder = trpc.document.createFolder.useMutation({
+  const createFolder = useMutation(t.document.createFolder.mutationOptions({
     onSuccess: () => { void invalidate(); setShowNewFolder(false); },
-  });
-  const renameFolder = trpc.document.renameFolder.useMutation({
+  }));
+  const renameFolder = useMutation(t.document.renameFolder.mutationOptions({
     onSuccess: () => { void invalidate(); setRenamingFolderId(null); },
-  });
-  const deleteFolder = trpc.document.deleteFolder.useMutation({ onSuccess: invalidate });
-  const moveDocument = trpc.document.moveDocument.useMutation({ onSuccess: invalidate });
-  const moveFolder = trpc.document.moveFolder.useMutation({ onSuccess: invalidate });
-  const deleteDocument = trpc.document.delete.useMutation({ onSuccess: invalidate });
+  }));
+  const deleteFolder = useMutation(t.document.deleteFolder.mutationOptions({ onSuccess: invalidate }));
+  const moveDocument = useMutation(t.document.moveDocument.mutationOptions({ onSuccess: invalidate }));
+  const moveFolder = useMutation(t.document.moveFolder.mutationOptions({ onSuccess: invalidate }));
+  const deleteDocument = useMutation(t.document.delete.mutationOptions({ onSuccess: invalidate }));
 
-  const registerMutation = trpc.document.register.useMutation({ onSuccess: invalidate });
+  const registerMutation = useMutation(t.document.register.mutationOptions({ onSuccess: invalidate }));
   const createFromFsa = async (input: RegisterInput) => {
     await registerMutation.mutateAsync(input);
   };
 
-  const reanalyze = trpc.document.analyze.useMutation({
+  const reanalyze = useMutation(t.document.analyze.mutationOptions({
     onMutate: ({ documentId }) => {
       setAnalyzingIds((prev) => new Set(prev).add(documentId));
       // "Analysera (AI)" ska ge samma resultat som en uppladdning — inklusive
@@ -429,7 +432,8 @@ function useDocumentMutations({
         documentId: asId<"DocumentId">(documentId),
         matterId,
         documents,
-        utils,
+        t,
+        queryClient,
         clearAnalyzing: () =>
           setAnalyzingIds((prev) => {
             if (!prev.has(documentId)) return prev;
@@ -446,38 +450,33 @@ function useDocumentMutations({
         return next;
       });
     },
-  });
+  }));
 
   return { createFolder, renameFolder, deleteFolder, moveDocument, moveFolder, deleteDocument, reanalyze, createFromFsa };
 }
 
-function pollAnalysis({
-  documentId,
-  matterId,
-  documents,
-  utils,
-  clearAnalyzing,
-}: {
+function pollAnalysis({ documentId, matterId, documents, t, queryClient, clearAnalyzing }: {
   documentId: DocumentId;
   matterId: MatterId;
   documents: DocumentRecord[];
-  utils: ReturnType<typeof trpc.useUtils>;
+  t: ReturnType<typeof useTRPC>;
+  queryClient: QueryClient;
   clearAnalyzing: () => void;
 }) {
   let attempts = 0;
   const maxAttempts = 24; // 24 × 5s = 120s
   const before = documents.find((d) => d.id === documentId);
   const refresh = () => {
-    void utils.document.tree.invalidate({ matterId });
-    void utils.document.pendingSuggestionsGrouped.invalidate({ matterId });
-    void utils.document.pendingSuggestions.invalidate({ matterId });
-    void utils.matter.getById.invalidate({ id: matterId });
+    void queryClient.invalidateQueries(t.document.tree.queryFilter({ matterId }));
+    void queryClient.invalidateQueries(t.document.pendingSuggestionsGrouped.queryFilter({ matterId }));
+    void queryClient.invalidateQueries(t.document.pendingSuggestions.queryFilter({ matterId }));
+    void queryClient.invalidateQueries(t.matter.getById.queryFilter({ id: matterId }));
   };
   const interval = setInterval(() => {
     void (async () => {
       attempts++;
       refresh();
-      const fresh = await utils.document.tree.fetch({ matterId });
+      const fresh = await queryClient.query(t.document.tree.queryOptions({ matterId }));
       const doc = fresh.documents.find((d) => d.id === documentId);
       const changed = doc && before && (
         (doc.analyzedAt ? new Date(doc.analyzedAt).getTime() : 0) >

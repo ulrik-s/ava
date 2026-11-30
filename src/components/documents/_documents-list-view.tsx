@@ -10,7 +10,6 @@
 
 import { useState } from "react";
 import { DataTable, type Column, type RowSelection } from "@/components/ui/data-table";
-import { trpc } from "@/lib/client/trpc";
 import { folderNamePath } from "@/lib/shared/document-folder-path";
 import type { DocumentFolderId, MatterId } from "@/lib/shared/schemas/ids";
 import { DocumentNameCell } from "./_document-name-cell";
@@ -97,9 +96,6 @@ export function DocumentsListView({
       ),
     },
   ];
-
-  // tRPC används bara via imports som passeras in — DataTable hanterar prefs
-  void trpc;
 
   return (
     <div className={`p-2 ${isDropTarget ? "bg-blue-50 ring-2 ring-blue-300 ring-inset" : ""}`}>

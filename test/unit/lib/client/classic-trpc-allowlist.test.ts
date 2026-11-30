@@ -23,32 +23,7 @@ const SCAN_DIR = "src";
 
 /** Filerna som fortfarande använder den klassiska `trpc`. Får bara krympa. */
 const KNOWN: readonly string[] = [
-  "src/components/documents/_document-details-dialog.tsx",
-  "src/components/documents/_document-parts.tsx",
-  "src/components/documents/_documents-list-view.tsx",
-  "src/components/documents/_use-file-upload.ts",
-  "src/components/documents/analyze-dispatcher-registrar.tsx",
-  "src/components/documents/document-browser.tsx",
-  "src/components/documents/external-edit-registrar.tsx",
-  "src/components/documents/extract-text-dispatcher-registrar.tsx",
-  "src/components/documents/use-lease-aware-open.tsx",
-  "src/components/matter/coverage-cap-warning.tsx",
-  "src/components/matter/events-panel.tsx",
-  "src/components/matter/matter-number.tsx",
-  "src/components/matter/payment-method-fields.tsx",
-  "src/components/matter/rattsskydd-nekad-banner.tsx",
-  "src/components/matter/suggestions-panel.tsx",
-  "src/components/matter/use-active-matter-options.ts",
   "src/components/shell/trpc-providers.tsx",
-  "src/components/time/move-time-entries.tsx",
-  "src/components/time/time-chart-panel.tsx",
-  "src/components/time/time-entry-form.tsx",
-  "src/components/time/use-save-time-entry.ts",
-  "src/components/time/use-time-chart-view.ts",
-  "src/components/watchlist/conflict-check-actions.tsx",
-  "src/components/watchlist/conflict-hit-list.tsx",
-  "src/components/watchlist/conflict-review-info.tsx",
-  "src/components/watchlist/use-watch-actions.ts",
 ];
 
 /** Sant när källan importerar den namngivna klassiska `trpc` (inte `useTRPC`). */

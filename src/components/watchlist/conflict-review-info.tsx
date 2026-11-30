@@ -6,7 +6,8 @@
  * när en ny kontroll — t.ex. efter en ny motpart — gett nya träffar.
  */
 
-import { trpc } from "@/lib/client/trpc";
+import { useQuery } from "@tanstack/react-query";
+import { useTRPC } from "@/lib/client/trpc";
 import { noteTimestamp } from "@/lib/shared/billing/billing-notes";
 import type { MatterId } from "@/lib/shared/schemas/ids";
 
@@ -26,8 +27,9 @@ function reviewedBy(m: ReviewedMatter, at: Date | string, users: ReadonlyArray<{
 }
 
 export function ConflictReviewInfo({ matterId }: { matterId: MatterId }) {
-  const matter = trpc.matter.getById.useQuery({ id: matterId });
-  const users = trpc.user.list.useQuery();
+  const t = useTRPC();
+  const matter = useQuery(t.matter.getById.queryOptions({ id: matterId }));
+  const users = useQuery(t.user.list.queryOptions());
   const m: ReviewedMatter | undefined = matter.data;
   const at = m?.conflictReviewedAt;
   if (!m || !at) return null;

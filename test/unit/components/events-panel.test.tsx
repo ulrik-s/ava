@@ -2,10 +2,13 @@
  * Test för EventsPanel — rendering av events, accept/dismiss, .ics-länk.
  */
 
-import { render, screen, fireEvent } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest-compat";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { describe, it, expect, beforeEach } from "vitest-compat";
 import { EventsPanel } from "@/components/matter/events-panel";
 import { asId } from "@/lib/shared/schemas/ids";
+import { callsTo } from "../../helpers/trpc-both-fake";
+import { fakeTrpcLink, invalidatedPaths, never, TrpcTestProvider } from "../../helpers/trpc-fake";
+import { renderWithSeededTrpc, seedQuery, type SeededTrpcRender } from "../../helpers/trpc-seeded";
 
 type Event = {
   id: string;
@@ -20,34 +23,19 @@ type Event = {
   document: { title: string | null; fileName: string };
 };
 
-const eventsQuery = {
-  data: [] as Event[],
-  isLoading: false,
-};
+let events: Event[] = [];
 
-const utilsMock = {
-  document: { events: { invalidate: vi.fn() } },
-};
+const M = asId<"MatterId">("m1");
 
-const rejectMutate = vi.fn();
+/** Renderar med `document.events` redan i cachen, som efter första hämtningen. */
+function renderPanel(): SeededTrpcRender {
+  return renderWithSeededTrpc(<EventsPanel matterId={M} />, {
+    "document.events": () => events,
+    "document.rejectEvent": () => ({}),
+  }, (t, qc) => seedQuery(qc, t.document.events.queryKey({ matterId: M }), events));
+}
 
-vi.mock("@/lib/client/trpc", () => ({
-  trpc: {
-    useUtils: () => utilsMock,
-    document: {
-      events: { useQuery: () => eventsQuery },
-      rejectEvent: {
-        useMutation: () => ({ mutate: rejectMutate, isPending: false }),
-      },
-    },
-  },
-}));
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  eventsQuery.data = [];
-  eventsQuery.isLoading = false;
-});
+beforeEach(() => { events = []; });
 
 const baseEvent = (overrides: Partial<Event> = {}): Event => ({
   id: "e1",
@@ -65,20 +53,20 @@ const baseEvent = (overrides: Partial<Event> = {}): Event => ({
 
 describe("EventsPanel", () => {
   it("renderar inget vid isLoading", () => {
-    eventsQuery.isLoading = true;
-    const { container } = render(<EventsPanel matterId={asId<"MatterId">("m1")} />);
+    const fake = fakeTrpcLink({ "document.events": never });
+    const { container } = render(<TrpcTestProvider link={fake.link}><EventsPanel matterId={M} /></TrpcTestProvider>);
     expect(container).toBeEmptyDOMElement();
   });
 
   it("visar ett förklarande tomtillstånd när events är tomt (#1213)", () => {
-    eventsQuery.data = [];
-    render(<EventsPanel matterId={asId<"MatterId">("m1")} />);
+    events = [];
+    renderPanel();
     expect(screen.getByText(/Inga tidpunkter hittade ännu/)).toBeInTheDocument();
   });
 
   it("renderar event-titel, eventType och plats", () => {
-    eventsQuery.data = [baseEvent()];
-    render(<EventsPanel matterId={asId<"MatterId">("m1")} />);
+    events = [baseEvent()];
+    renderPanel();
     expect(screen.getByText("Huvudförhandling")).toBeInTheDocument();
     expect(screen.getByText("Förhandling")).toBeInTheDocument();
     expect(screen.getByText(/Stockholms tingsrätt/)).toBeInTheDocument();
@@ -86,59 +74,61 @@ describe("EventsPanel", () => {
   });
 
   it("visar 'i kalendern'-badge när status=ACCEPTED", () => {
-    eventsQuery.data = [baseEvent({ status: "ACCEPTED" })];
-    render(<EventsPanel matterId={asId<"MatterId">("m1")} />);
+    events = [baseEvent({ status: "ACCEPTED" })];
+    renderPanel();
     expect(screen.getByText(/i kalendern/)).toBeInTheDocument();
   });
 
   it("visar 'passerat'-badge för datum i det förflutna", () => {
-    eventsQuery.data = [baseEvent({ startAt: new Date("2000-01-01"), endAt: null })];
-    render(<EventsPanel matterId={asId<"MatterId">("m1")} />);
+    events = [baseEvent({ startAt: new Date("2000-01-01"), endAt: null })];
+    renderPanel();
     expect(screen.getByText(/passerat/)).toBeInTheDocument();
   });
 
   it(".ics-länk pekar mot /api/events/:id/ics", () => {
-    eventsQuery.data = [baseEvent({ id: "evt-42" })];
-    render(<EventsPanel matterId={asId<"MatterId">("m1")} />);
+    events = [baseEvent({ id: "evt-42" })];
+    renderPanel();
     const link = screen.getByRole("link", { name: /Lägg i kalender/ });
     expect(link).toHaveAttribute("href", "/api/events/evt-42/ics");
   });
 
-  it("klick på X-knappen anropar reject.mutate med eventId", () => {
-    eventsQuery.data = [baseEvent({ id: "e7" })];
-    render(<EventsPanel matterId={asId<"MatterId">("m1")} />);
+  it("klick på X-knappen anropar document.rejectEvent med eventId och hämtar om listan", async () => {
+    events = [baseEvent({ id: "e7" })];
+    const view = renderPanel();
     fireEvent.click(screen.getByRole("button", { name: "✕" }));
-    expect(rejectMutate).toHaveBeenCalledWith({ eventId: "e7" });
+    await waitFor(() => expect(invalidatedPaths(view.invalidate)).toEqual([`document.events {"matterId":"${M}"}`]));
+    expect(callsTo(view.fake, "document.rejectEvent")).toEqual([{ eventId: "e7" }]);
+    await waitFor(() => expect(callsTo(view.fake, "document.events")).toEqual([{ matterId: M }]));
   });
 
   it("visar fallback-filename när document.title saknas", () => {
-    eventsQuery.data = [
+    events = [
       baseEvent({ document: { title: null, fileName: "ladda-om.pdf" } }),
     ];
-    render(<EventsPanel matterId={asId<"MatterId">("m1")} />);
+    renderPanel();
     expect(screen.getByText(/ladda-om.pdf/)).toBeInTheDocument();
   });
 
   it("renderar allDay-event utan tidsdel", () => {
-    eventsQuery.data = [
+    events = [
       baseEvent({
         allDay: true,
         startAt: new Date("2099-08-20T00:00:00.000Z"),
         endAt: null,
       }),
     ];
-    render(<EventsPanel matterId={asId<"MatterId">("m1")} />);
+    renderPanel();
     // No "kl XX:XX" expected
     expect(screen.queryByText(/kl \d{2}:\d{2}/)).not.toBeInTheDocument();
   });
 
   it("visar antal i headern", () => {
-    eventsQuery.data = [
+    events = [
       baseEvent({ id: "a" }),
       baseEvent({ id: "b" }),
       baseEvent({ id: "c" }),
     ];
-    render(<EventsPanel matterId={asId<"MatterId">("m1")} />);
+    renderPanel();
     expect(screen.getByText("(3)")).toBeInTheDocument();
   });
 });

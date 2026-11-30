@@ -1,7 +1,8 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { inferRouterOutputs } from "@trpc/server";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import type { AppRouter } from "@/lib/server/routers/_app";
 import type { MatterId } from "@/lib/shared/schemas/ids";
 
@@ -29,12 +30,13 @@ function formatEventDate(startAt: Date, allDay: boolean, endAt: Date | null): st
 }
 
 export function EventsPanel({ matterId }: EventsPanelProps) {
-  const utils = trpc.useUtils();
-  const events = trpc.document.events.useQuery({ matterId });
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const events = useQuery(t.document.events.queryOptions({ matterId }));
 
-  const reject = trpc.document.rejectEvent.useMutation({
-    onSuccess: () => utils.document.events.invalidate({ matterId }),
-  });
+  const reject = useMutation(t.document.rejectEvent.mutationOptions({
+    onSuccess: () => queryClient.invalidateQueries(t.document.events.queryFilter({ matterId })),
+  }));
 
   if (events.isLoading) return null;
   const list = events.data ?? [];
@@ -62,7 +64,7 @@ export function EventsPanel({ matterId }: EventsPanelProps) {
             key={ev.id}
             ev={ev}
             past={new Date(ev.startAt) < today}
-            onAccepted={() => setTimeout(() => { void utils.document.events.invalidate({ matterId }); }, 500)}
+            onAccepted={() => setTimeout(() => { void queryClient.invalidateQueries(t.document.events.queryFilter({ matterId })); }, 500)}
             onReject={() => reject.mutate({ eventId: ev.id })}
             rejecting={reject.isPending}
           />

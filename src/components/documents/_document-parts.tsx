@@ -9,8 +9,9 @@
  * medvetet utanför scope.
  */
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { isDocumentKind, KIND_LABELS, KNOWN_KINDS, kindLabel } from "@/lib/shared/document-kind";
 import { documentKinds, type KindsCarrier } from "@/lib/shared/document-kinds";
 import type { DocumentPart } from "@/lib/shared/schemas/document";
@@ -44,13 +45,14 @@ async function openAtPage(doc: PartsDocLike, page: number): Promise<void> {
 }
 
 function PartRow({ doc, part, index }: { doc: PartsDocLike; part: DocumentPartView; index: number }) {
-  const utils = trpc.useUtils();
-  const setKind = trpc.document.setPartKind.useMutation({
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const setKind = useMutation(t.document.setPartKind.mutationOptions({
     onSuccess: () => {
-      void utils.document.partsByMatter.invalidate();
-      void utils.document.tree.invalidate();
+      void queryClient.invalidateQueries(t.document.partsByMatter.queryFilter());
+      void queryClient.invalidateQueries(t.document.tree.queryFilter());
     },
-  });
+  }));
   return (
     <li className="flex items-center gap-2 text-xs">
       <button type="button" onClick={() => void openAtPage(doc, part.fromPage)}
@@ -89,7 +91,8 @@ export function DocumentPartsList({ doc }: { doc: PartsDocLike }) {
 
 /** Hämta ärendets delar och hänge dem på dokumenten (sidordning). */
 export function useDocumentsWithParts<D extends { id: DocumentId }>(matterId: DocumentPart["matterId"], documents: readonly D[]): Array<D & { parts: DocumentPartView[] }> {
-  const { data } = trpc.document.partsByMatter.useQuery({ matterId });
+  const t = useTRPC();
+  const { data } = useQuery(t.document.partsByMatter.queryOptions({ matterId }));
   return useMemo(() => {
     const byDoc = new Map<string, DocumentPartView[]>();
     for (const p of data ?? []) byDoc.set(p.documentId, [...(byDoc.get(p.documentId) ?? []), p]);

@@ -7,9 +7,10 @@
  * skrivs inte över av en ny AI-analys (se routern).
  */
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Modal } from "@/components/ui/modal";
-import { trpc } from "@/lib/client/trpc";
+import { useTRPC } from "@/lib/client/trpc";
 import { cleanFileName } from "@/lib/shared/document-file-name";
 import { DOCUMENT_DIRECTION_LABELS, DOCUMENT_RECIPIENT_LABELS } from "@/lib/shared/schemas/enums";
 import type { DocumentId } from "@/lib/shared/schemas/ids";
@@ -41,11 +42,12 @@ function fileNameHint(input: string, original: string): string {
 function DetailsForm({ docId, doc, onClose }: { docId: DocumentId; doc: EditableDocument; onClose: () => void }) {
   const [v, setV] = useState<DocumentDetailsValues>(() => detailsFromDocument(doc));
   const set = <K extends keyof DocumentDetailsValues>(k: K) => (value: DocumentDetailsValues[K]) => setV({ ...v, [k]: value });
-  const utils = trpc.useUtils();
-  const update = trpc.document.updateDetails.useMutation({
-    onSuccess: () => { void utils.document.invalidate(); onClose(); },
-  });
-  const custom = trpc.organization.getSettings.useQuery().data?.documentKinds ?? [];
+  const t = useTRPC();
+  const queryClient = useQueryClient();
+  const update = useMutation(t.document.updateDetails.mutationOptions({
+    onSuccess: () => { void queryClient.invalidateQueries(t.document.pathFilter()); onClose(); },
+  }));
+  const custom = useQuery(t.organization.getSettings.queryOptions()).data?.documentKinds ?? [];
   const changes = detailsChanges(doc, v);
   const canSave = Object.keys(changes).length > 0 && canSaveDetails(doc, v);
   return (
