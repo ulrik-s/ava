@@ -1,0 +1,79 @@
+{
+ "title": "Kostnadsräkning T-2",
+ "subject": "Kostnadsräkning till rätten",
+ "pageSizes": [
+  [
+   595.28,
+   841.89
+  ],
+  [
+   595.28,
+   841.89
+  ]
+ ],
+ "pages": [
+  [
+   "rule|0 0 0|2.2 72 533 372.39",
+   "text|Times-Bold 12|0 0 0|4 631,00 kr|476 378.39",
+   "text|Times-Bold 12|0 0 0|Belopp inkl. moms|72 378.39",
+   "text|Times-Bold 12|0 0 0|KOSTNADSRÄKNING|72 630.89",
+   "text|Times-Bold 12|0 0 0|T-2 Anges vid betalning|164.124 612.89",
+   "text|Times-Italic 12|0.5 0.5 0.5|Enligt bifogad specifikation|72 552.89",
+   "text|Times-Italic 12|0.5 0.5 0.5|kr|523.004 552.89",
+   "text|Times-Italic 12|0.5 0.5 0.5|tid/antal|354.32 552.89",
+   "text|Times-Roman 12|0 0 0|1 697,00 kr|478.004 510.39",
+   "text|Times-Roman 12|0 0 0|1 856,00 kr|478.004 531.89",
+   "text|Times-Roman 12|0 0 0|1,5 á 1 131,25 kr|313.676 510.39",
+   "text|Times-Roman 12|0 0 0|1,5 á 1 237 kr|328.676 531.89",
+   "text|Times-Roman 12|0 0 0|152,00 kr|487.004 488.89",
+   "text|Times-Roman 12|0 0 0|24 juni 2026|72 348.39",
+   "text|Times-Roman 12|0 0 0|3 705,00 kr|478.004 431.39",
+   "text|Times-Roman 12|0 0 0|926,00 kr|487.004 396.39",
+   "text|Times-Roman 12|0 0 0|ARVODE|72 531.89",
+   "text|Times-Roman 12|0 0 0|Advokat|72 304.39",
+   "text|Times-Roman 12|0 0 0|Belopp exkl. moms|72 431.39",
+   "text|Times-Roman 12|0 0 0|Faktura-/ärendenr:|72 612.89",
+   "text|Times-Roman 12|0 0 0|Moms (25%)|72 396.39",
+   "text|Times-Roman 12|0 0 0|TIDSSPILLAN|72 510.39",
+   "text|Times-Roman 12|0 0 0|Test Testsson|72 318.39",
+   "text|Times-Roman 12|0 0 0|UTLÄGG|72 488.89"
+  ],
+  [
+   "rule|0 0 0|0.5 415 527 435.39",
+   "rule|0 0 0|0.5 480 510 525.49",
+   "rule|0 0 0|0.5 480 510 615.59",
+   "rule|0 0 0|0.6 77 108.163 461.89",
+   "rule|0 0 0|0.6 77 111.606 672.29",
+   "rule|0 0 0|0.6 77 128.777 551.99",
+   "rule|0 0 0|1 72 533 725.89",
+   "text|Times-Bold 11|0 0 0|1,5|496.25 511.49",
+   "text|Times-Bold 11|0 0 0|1,5|496.25 601.59",
+   "text|Times-Bold 11|0 0 0|152|510.5 421.39",
+   "text|Times-Bold 11|0 0 0|Arvode|77 673.89",
+   "text|Times-Bold 11|0 0 0|Summa|72 421.39",
+   "text|Times-Bold 11|0 0 0|Summa|72 511.49",
+   "text|Times-Bold 11|0 0 0|Summa|72 601.59",
+   "text|Times-Bold 11|0 0 0|Tidsspillan|77 553.59",
+   "text|Times-Bold 11|0 0 0|Utlägg|77 463.49",
+   "text|Times-Bold 12|0 0 0|ARBETSREDOGÖRELSE|72 748.89",
+   "text|Times-Roman 11|0 0 0|0,5|496.25 626.69",
+   "text|Times-Roman 11|0 0 0|0,5|496.25 641.79",
+   "text|Times-Roman 11|0 0 0|0,5|496.25 656.89",
+   "text|Times-Roman 11|0 0 0|1,5|496.25 536.59",
+   "text|Times-Roman 11|0 0 0|152|510.5 446.49",
+   "text|Times-Roman 11|0 0 0|16|434 446.49",
+   "text|Times-Roman 11|0 0 0|2026-06-10|77 626.69",
+   "text|Times-Roman 11|0 0 0|2026-06-10|77 641.79",
+   "text|Times-Roman 11|0 0 0|2026-06-10|77 656.89",
+   "text|Times-Roman 11|0 0 0|2026-06-11|77 446.49",
+   "text|Times-Roman 11|0 0 0|2026-06-11|77 536.59",
+   "text|Times-Roman 11|0 0 0|9,50|465.75 446.49",
+   "text|Times-Roman 11|0 0 0|Genomgång av handlingar|168 626.69",
+   "text|Times-Roman 11|0 0 0|Genomgång av handlingar|168 641.79",
+   "text|Times-Roman 11|0 0 0|Genomgång av handlingar|168 656.89",
+   "text|Times-Roman 11|0 0 0|Milersättning t/r|168 446.49",
+   "text|Times-Roman 11|0 0 0|Sida 2|283.736 39.89",
+   "text|Times-Roman 11|0 0 0|Tidsspillan resa t/r|168 536.59"
+  ]
+ ]
+}
