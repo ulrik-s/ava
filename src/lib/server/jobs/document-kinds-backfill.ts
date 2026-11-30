@@ -20,6 +20,7 @@ import type { OrganizationId } from "@/lib/shared/schemas/ids";
 import type { DocumentPartRepository } from "../repositories/document-part-repository";
 import type { DocumentRepository } from "../repositories/document-repository";
 import type { OrganizationRepository } from "../repositories/organization-repository";
+import { attempt } from "./backfill-attempt";
 
 export interface KindsBackfillDeps {
   documents: Pick<DocumentRepository, "listWithLegacyKinds" | "updateMetadata">;
@@ -50,17 +51,6 @@ async function backfillOrganization(deps: KindsBackfillDeps, id: OrganizationId)
   if (!org || storedList(org.documentKinds).length > 0 || storedList(org.documentTags).length === 0) return false;
   await deps.organizations.update(id, { documentKinds: organizationKinds(org), documentTags: [] });
   return true;
-}
-
-/** Kör `run`; ett fel räknas och loggas i stället för att kastas. */
-async function attempt<T>(result: KindsBackfillResult, label: string, run: () => Promise<T>, fallback: T, onError: (m: string) => void): Promise<T> {
-  try {
-    return await run();
-  } catch (err) {
-    result.failed++;
-    onError(`${label}: ${String(err)}`);
-    return fallback;
-  }
 }
 
 /** Flytta allt som bara har typer i de äldre fälten. Kastar aldrig. */

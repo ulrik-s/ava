@@ -102,3 +102,19 @@ export function releasePatch(t: LockableEntry, r: InvoiceRelease): ReleasePatch 
     ...(frozenByReleased && (own || t.invoiceId == null) ? { frozenAt: null, frozenByBillingRunId: null } : {}),
   };
 }
+
+/**
+ * Låstes posten felaktigt när fakturan skapades ur en kostnadsräkning (#2356)?
+ * I v0.7.83 frös `setVerdict` allt ofryst arbete i ärendet till
+ * kostnadsräkningen, med fakturans tidpunkt som `frozenAt`. Kostnadsräkningens
+ * egna poster frystes vid inskicket (`frozenAt` = `periodTo`), och
+ * prutningsutlägget har `invoiceId`; ingen av dem räknas.
+ *
+ * Gäller poster som en KOSTNADSRAKNING-körning med faktura frös; `periodTo` är
+ * körningens inskick. Samma regel som Drizzle-urvalet
+ * `mislockedByKostnadsrakningWhere`.
+ */
+export function isMislockedByKostnadsrakning(t: LockableEntry, periodTo: Date | string): boolean {
+  if (t.invoiceId != null || t.frozenAt == null) return false;
+  return new Date(t.frozenAt).getTime() > new Date(periodTo).getTime();
+}

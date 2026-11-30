@@ -70,7 +70,31 @@ export interface LawyerReportTimeEntry extends TimeEntry {
   matter: ReportMatterRef | null;
 }
 
-export interface TimeEntryRepository extends Repository<TimeEntry> {
+/**
+ * En post som en kostnadsräkning med faktura frös utan att fakturera den
+ * (#2356), med kostnadsräkningen. Tidsposter och utlägg (`Id`).
+ */
+export interface MislockedEntry<Id extends string> {
+  id: Id;
+  /** Kostnadsräkningen som låste posten. */
+  billingRunId: BillingRunId;
+  /** Kostnadsräkningens referens (`KR-YYYY-NNNN`). */
+  reference: string | null;
+  /** Inskicket. `null`: låsningen går inte att avgöra, och posten får vara. */
+  periodTo: Date | null;
+}
+
+/** Upplåsningen av poster som en kostnadsräkning låste felaktigt (#2356). */
+export interface MislockedRepository<Id extends string> {
+  /** Byråns felaktigt låsta poster (`isMislockedByKostnadsrakning`), och poster
+   *  i kostnadsräkningar med faktura men utan `periodTo` (`periodTo: null`). */
+  listMislockedByKostnadsrakning(organizationId: OrganizationId): Promise<Array<MislockedEntry<Id>>>;
+  /** Töm `frozenAt` och `frozenByBillingRunId` på de angivna posterna som saknar
+   *  `invoiceId` — spegelbilden av `freezeByIds`. No-op vid tomma ids. */
+  unfreezeByIds(ids: Id[]): Promise<void>;
+}
+
+export interface TimeEntryRepository extends Repository<TimeEntry>, MislockedRepository<TimeEntryId> {
   /** Org-scopad paginerad lista (datum desc) + total + summa minuter. */
   listForOrg(organizationId: OrganizationId, filter: TimeEntryListFilter): Promise<TimeEntryListResult>;
   /** Tidspost by id, org-scopad via ärendet (null om saknas/annan org/raderad). */
