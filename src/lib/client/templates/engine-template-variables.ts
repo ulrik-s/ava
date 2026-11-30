@@ -1,0 +1,151 @@
+/**
+ * Mallredigerarens variabler för en motormall (#2314, ADR 0042): vy-modellens
+ * fält för dokumentet, motorns hjälpfunktioner och delarna (`{{> namn}}`).
+ * Som HTML-mallarnas lista (`template-variables.ts`) visar den bara det som
+ * fylls i: `template-variables.test.ts` renderar varje fält mot exemplet
+ * (`template-examples.ts`). Hjälpfunktionernas beskrivningar typas ur
+ * `DOCUMENT_HELPERS`, så att en hjälpfunktion inte kan saknas i listan.
+ */
+
+import type { DOCUMENT_HELPERS } from "@/lib/client/documents/compile-template";
+import { STANDARD_TEMPLATES } from "@/lib/shared/documents/templates/standard";
+import type { DocumentEngineKey } from "@/lib/shared/schemas/enums";
+import {
+  helperVariables, TEMPLATE_HELPER_ARGS, TEMPLATE_HELPER_DESCRIPTIONS, TEMPLATE_HELPER_GROUP,
+  type TemplateVariable, type TemplateVariableGroup,
+} from "./template-variables";
+
+/** Namnen på dokumentmallarnas hjälpfunktioner. */
+export type DocumentHelperName = keyof typeof DOCUMENT_HELPERS;
+
+/** Vad varje hjälpfunktion i dokumentmallarna gör. */
+export const DOCUMENT_HELPER_DESCRIPTIONS: Record<DocumentHelperName, string> = {
+  ...TEMPLATE_HELPER_DESCRIPTIONS,
+  upper: "Text → VERSALER, faktura → FAKTURA",
+  pageNumber: "Sidans nummer (i sidhuvud och sidfot)",
+  pageCount: "Antal sidor (i sidhuvud och sidfot)",
+};
+
+const DOCUMENT_HELPER_ARGS: Record<DocumentHelperName, string> = {
+  ...TEMPLATE_HELPER_ARGS, upper: "heading", pageNumber: "", pageCount: "",
+};
+
+/** Gruppen med delarna ur AVA:s standardmall. */
+export const DOCUMENT_PARTS_GROUP = "Delar";
+
+/** Vad varje del i standardmallarna ritar. */
+export const DOCUMENT_PART_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  stilar: "De namngivna stilarna — först i <document>",
+  brevhuvud: "Loggan och mottagarens adress i fönsterkuvertets läge",
+  betalningsuppgifter: "Rubriken med nummer, uppgiftsblocket och dröjsmålsräntan",
+  avrakning: "Avräkningstabellen med totalraden",
+  sidfot: "Sidfoten på varje sida: sigill och byråns uppgifter",
+  fakturarader: "Sammanställningens rader",
+  summering: "Summeringsrutan: exkl moms, moms och att betala",
+  tidsspecifikation: "Tidsposterna per kategori",
+  utlaggsspecifikation: "Utläggen med netto och brutto",
+  specifikation: "Specifikationssidan: tid och utlägg",
+};
+
+const FAKTURA_FIELDS: readonly TemplateVariableGroup[] = [
+  {
+    group: "Fakturan",
+    vars: [
+      { key: "heading", desc: "Rubriken (Faktura, Kreditfaktura …)" },
+      { key: "invoiceNumber", desc: "Fakturanummer" },
+      { key: "ocr", desc: "OCR-nummer" },
+      { key: "date", desc: "Fakturadag" },
+      { key: "dueDate", desc: "Förfallodag" },
+      { key: "payable", desc: "Ska fakturan betalas? (använd med #if)" },
+      { key: "matterNumber", desc: "Ärendenummer" },
+      { key: "matterTitle", desc: "Ärendets titel" },
+      { key: "totalLabel", desc: "Etiketten på slutsumman" },
+      { key: "total", desc: "Att betala" },
+      { key: "totals.exclVat", desc: "Belopp exkl moms" },
+      { key: "totals.vatLabel", desc: "Momsens etikett, t.ex. Moms (25%)" },
+      { key: "totals.vat", desc: "Moms" },
+      { key: "totals.inclVat", desc: "Belopp inkl moms" },
+    ],
+  },
+  {
+    group: "Mottagare och byrå",
+    vars: [
+      { key: "recipient", desc: "Mottagarens namn" },
+      { key: "recipientLines", desc: "Mottagarens namn och adress, en rad per rad (loop)" },
+      { key: "clientName", desc: "Klientens namn" },
+      { key: "organizationName", desc: "Byråns namn" },
+      { key: "organizationOrgNumber", desc: "Byråns org.nummer" },
+      { key: "organizationVatNumber", desc: "Byråns momsregistreringsnummer" },
+      { key: "organizationPhone", desc: "Byråns telefon" },
+      { key: "organizationWebsite", desc: "Byråns webbplats" },
+      { key: "organizationBankgiro", desc: "Bankgiro" },
+      { key: "logo", desc: "Byråns logga — <image src=\"logo\"/> (använd med #if)" },
+      { key: "footerSeal", desc: "Sigillet i sidfoten — <image src=\"seal\"/> (använd med #if)" },
+    ],
+  },
+  {
+    group: "Sammanställning",
+    vars: [
+      { key: "summary", desc: "Sammanställningens rader (loop)" },
+      { key: "summary[i].label", desc: "Radens benämning" },
+      { key: "summary[i].rateLabel", desc: "Timpris" },
+      { key: "summary[i].hours", desc: "Timmar" },
+      { key: "summary[i].amount", desc: "Belopp" },
+      { key: "summaryTotalLabel", desc: "Etiketten på sammanställningens summa" },
+      { key: "summaryTotal", desc: "Sammanställningens summa" },
+      { key: "showSummaryTotal", desc: "Visa summan? (använd med #if)" },
+      { key: "hasSplit", desc: "Finns en uppdelning klient/betalare? (använd med #if)" },
+      { key: "splitRows", desc: "Uppdelningens rader (loop)" },
+      { key: "splitRows[i].label", desc: "Radens text" },
+      { key: "splitRows[i].amount", desc: "Belopp" },
+      { key: "settlementRows", desc: "Avräkningstabellens rader (loop)" },
+      { key: "settlementRows[i].label", desc: "Avräkning" },
+      { key: "settlementRows[i].amount", desc: "Belopp" },
+    ],
+  },
+  {
+    group: "Specifikation",
+    vars: [
+      { key: "hasSpec", desc: "Finns underlag att specificera? (använd med #if)" },
+      { key: "showTimeAmounts", desc: "Visa tidens belopp? (använd med #if)" },
+      { key: "timeLines", desc: "Alla tidsposter (loop)" },
+      { key: "timeLines[i].date", desc: "Datum" },
+      { key: "timeLines[i].description", desc: "Beskrivning" },
+      { key: "timeLines[i].hours", desc: "Timmar" },
+      { key: "timeLines[i].amount", desc: "Belopp" },
+      { key: "timeGroups", desc: "Tidsposterna per kategori (loop)" },
+      { key: "timeGroups[i].label", desc: "Kategorin" },
+      { key: "timeGroups[i].lines", desc: "Kategorins tidsposter (loop, som timeLines)" },
+      { key: "timeGroups[i].subtotalLabel", desc: "Delsummans etikett" },
+      { key: "timeGroups[i].amount", desc: "Delsumma" },
+      { key: "expenseLines", desc: "Utläggen (loop)" },
+      { key: "expenseLines[i].date", desc: "Datum" },
+      { key: "expenseLines[i].description", desc: "Beskrivning" },
+      { key: "expenseLines[i].net", desc: "Netto" },
+      { key: "expenseLines[i].gross", desc: "Brutto" },
+      { key: "expenseNetTotal", desc: "Summa utlägg netto" },
+      { key: "expenseGrossTotal", desc: "Summa utlägg brutto" },
+    ],
+  },
+];
+
+/** Vy-modellens fält per motordokument, i panelens ordning. */
+export const ENGINE_FIELD_GROUPS: Readonly<Record<DocumentEngineKey, readonly TemplateVariableGroup[]>> = {
+  FAKTURA: FAKTURA_FIELDS,
+};
+
+function partVariables(key: DocumentEngineKey): TemplateVariable[] {
+  return Object.keys(STANDARD_TEMPLATES[key].source.partials).map((name) => ({
+    key: `{{> ${name}}}`,
+    desc: DOCUMENT_PART_DESCRIPTIONS[name] ?? "Del ur AVA:s standardmall",
+  }));
+}
+
+/** Variablerna som redigeraren visar för en motormall: fälten, hjälpfunktionerna och delarna. */
+export function engineTemplateVariables(key: DocumentEngineKey): readonly TemplateVariableGroup[] {
+  return [
+    ...ENGINE_FIELD_GROUPS[key],
+    { group: TEMPLATE_HELPER_GROUP, vars: helperVariables(DOCUMENT_HELPER_DESCRIPTIONS, DOCUMENT_HELPER_ARGS) },
+    { group: DOCUMENT_PARTS_GROUP, vars: partVariables(key) },
+  ];
+}

@@ -41,6 +41,7 @@ export default function EditTemplateClient({ id: paramId }: { id: string }) {
           initialDescription={template.data.description ?? ""}
           initialCategory={template.data.category ?? ""}
           initialContent={template.data.content}
+          engineKey={template.data.engineKey ?? null}
           onSave={(data) => update.mutate({ id, ...data })}
           onCancel={() => router.push("/templates")}
           saving={update.isPending}

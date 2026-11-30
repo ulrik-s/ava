@@ -36,18 +36,24 @@ export const TEMPLATE_HELPER_DESCRIPTIONS: Record<TemplateHelperName, string> = 
 };
 
 /** Argumentet i exemplet för varje hjälpfunktion. */
-const TEMPLATE_HELPER_ARGS: Record<TemplateHelperName, string> = {
+export const TEMPLATE_HELPER_ARGS: Record<TemplateHelperName, string> = {
   formatDate: "date",
   formatDateShort: "date",
   formatAmount: "amountInOre",
   formatHours: "minutes",
 };
 
-function helperVariables(): TemplateVariable[] {
-  // Object.keys tappar nyckeltypen; posten är uttömmande över TemplateHelperName (Record-typen ovan).
-  return (Object.keys(TEMPLATE_HELPER_DESCRIPTIONS) as TemplateHelperName[]).map((name) => ({
-    key: `{{${name} ${TEMPLATE_HELPER_ARGS[name]}}}`,
-    desc: TEMPLATE_HELPER_DESCRIPTIONS[name],
+/**
+ * Hjälpfunktionerna som variabler: `{{namn argument}}` (bara `{{namn}}` när
+ * argumentet är tomt) med beskrivningen. Delas med motormallarnas lista (#2314).
+ */
+export function helperVariables<K extends string>(
+  descriptions: Readonly<Record<K, string>>, args: Readonly<Record<K, string>>,
+): TemplateVariable[] {
+  // Object.keys tappar nyckeltypen; posten är uttömmande över K (Record-typen ovan).
+  return (Object.keys(descriptions) as K[]).map((name) => ({
+    key: `{{${args[name] ? `${name} ${args[name]}` : name}}}`,
+    desc: descriptions[name],
   }));
 }
 
@@ -110,5 +116,5 @@ export const TEMPLATE_VARIABLES: readonly TemplateVariableGroup[] = [
       { key: "generatedBy.title", desc: "Den som skapar dokumentets titel" },
     ],
   },
-  { group: TEMPLATE_HELPER_GROUP, vars: helperVariables() },
+  { group: TEMPLATE_HELPER_GROUP, vars: helperVariables(TEMPLATE_HELPER_DESCRIPTIONS, TEMPLATE_HELPER_ARGS) },
 ];

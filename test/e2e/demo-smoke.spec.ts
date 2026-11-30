@@ -70,6 +70,29 @@ test("dokumentmallar visas (data laddas från .ava/templates/)", async ({ page }
   await expect(page.getByRole("cell", { name: "Kostnadsräkning till rätten", exact: true })).toBeVisible({ timeout: 15_000 });
 });
 
+// Standardmallarna i Dokumentmallar (#2314, ADR 0042): admin kopierar
+// standardfakturan, redigeraren ritar PDF:en ur exemplet, och kopian står
+// sedan i byråns lista med "Byrån har en egen" på standardmallen.
+test("admin kopierar standardfakturan och ser byråns mall i listan (#2314)", async ({ page }) => {
+  await page.setViewportSize({ width: 1470, height: 956 });
+  await page.goto(`${BASE}/templates/`);
+
+  const standard = page.getByRole("region", { name: "Standardmallar" }).getByRole("listitem").filter({ hasText: "Faktura" });
+  await expect(standard).toContainText("Används", { timeout: 30_000 });
+  await standard.getByRole("button", { name: "Kopiera till byråns mall" }).click();
+
+  await expect(page.getByRole("heading", { name: "Redigera mall" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Spara mall" })).toBeEnabled({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Förhandsgranskning" }).click();
+  await expect(page.getByTitle("Förhandsgranskning")).toHaveAttribute("data", /^blob:/);
+  await page.getByRole("button", { name: "Spara mall" }).click();
+
+  await expect(page.getByRole("heading", { name: "Dokumentmallar" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("cell", { name: "Faktura", exact: true })).toBeVisible();
+  await expect(standard).toContainText("Byrån har en egen");
+  await expect(standard.getByRole("button", { name: "Kopiera till byråns mall" })).toHaveCount(0);
+});
+
 test("ärendelistan visar seedens egna ärenden", async ({ page }) => {
   const seed = await fetchDemoSeed(page, BASE);
   await page.goto(`${BASE}/matters/`);

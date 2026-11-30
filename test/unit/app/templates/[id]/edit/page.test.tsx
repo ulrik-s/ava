@@ -20,17 +20,20 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/components/settings/template-editor", () => ({
   TemplateEditor: ({
     initialName,
+    engineKey,
     onSave,
     onCancel,
     saving,
   }: {
     initialName: string;
+    engineKey: string | null;
     onSave: (d: { name: string; description: string; category: string; content: string }) => void;
     onCancel: () => void;
     saving: boolean;
   }) => (
     <div data-testid="template-editor">
       <span data-testid="initial-name">{initialName}</span>
+      <span data-testid="engine-key">{engineKey ?? "html"}</span>
       <button
         onClick={() =>
           onSave({ name: "Uppdaterad", description: "d", category: "c", content: "<p/>" })
@@ -96,6 +99,7 @@ describe("EditTemplatePage", () => {
     expect(
       screen.getByRole("heading", { name: /Redigera mall/i }),
     ).toBeInTheDocument();
+    expect(screen.getByTestId("engine-key")).toHaveTextContent("html");
     expect(fake.calls[0]).toMatchObject({ path: "documentTemplate.getById", input: { id: "t1" } });
   });
 
@@ -138,5 +142,10 @@ describe("EditTemplatePage", () => {
     await save();
     await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/templates"));
     expect(invalidatedPaths(invalidate)).toEqual(["documentTemplate.getById {\"id\":\"t1\"}", "documentTemplate.list"]);
+  });
+
+  it("en motormall öppnas med sin sort i redigeraren (#2314)", async () => {
+    renderPage({ "documentTemplate.getById": () => ({ ...TEMPLATE, engineKey: "FAKTURA", basedOnVersion: 1 }) });
+    expect(await screen.findByTestId("engine-key")).toHaveTextContent("FAKTURA");
   });
 });
