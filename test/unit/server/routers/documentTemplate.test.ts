@@ -226,3 +226,91 @@ describe("documentTemplate — behörighet för icke-admin (#1370)", () => {
     expect(await makeCaller("org-a", "LAWYER").list()).toHaveLength(1);
   });
 });
+
+// ─── Mallens sort (#2312) ────────────────────────────────────────
+
+const FAKTURA_TEMPLATE = { ...TEMPLATE_A, id: "tpl-f", engineKey: "FAKTURA", basedOnVersion: 1 };
+
+describe("documentTemplate.forEngineKey (#2312)", () => {
+  it.each(["ADMIN", "LAWYER", "ASSISTANT"] as const)("%s läser byråns mall, avgränsad till byrån", async (role) => {
+    mockPrisma.documentTemplate.findFirst.mockResolvedValue(FAKTURA_TEMPLATE);
+    expect(await makeCaller("org-a", role).forEngineKey({ key: "FAKTURA" })).toMatchObject({ id: "tpl-f", content: TEMPLATE_A.content });
+    expect(mockPrisma.documentTemplate.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { engineKey: "FAKTURA", organizationId: "org-a" } }),
+    );
+  });
+
+  it("null när byrån saknar mall (eller bara en annan byrå har en)", async () => {
+    mockPrisma.documentTemplate.findFirst.mockResolvedValue(null);
+    expect(await makeCaller("org-b", "LAWYER").forEngineKey({ key: "FAKTURA" })).toBeNull();
+  });
+
+  it("null för en mjukt raderad mall", async () => {
+    mockPrisma.documentTemplate.findFirst.mockResolvedValue({ ...FAKTURA_TEMPLATE, deletedAt: new Date() });
+    expect(await makeCaller().forEngineKey({ key: "FAKTURA" })).toBeNull();
+  });
+
+  it("okänd sort nekas", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await expect(makeCaller().forEngineKey({ key: "BREV" as any })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+});
+
+describe("documentTemplate.create med sort (#2312)", () => {
+  it("admin skapar byråns mall med sort och standardversion", async () => {
+    mockPrisma.documentTemplate.findFirst.mockResolvedValue(null);
+    mockPrisma.documentTemplate.create.mockResolvedValue(FAKTURA_TEMPLATE);
+    await makeCaller("org-a").create({ name: "Faktura", content: "<document/>", engineKey: "FAKTURA", basedOnVersion: 1 });
+    expect(mockPrisma.documentTemplate.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ engineKey: "FAKTURA", basedOnVersion: 1, organizationId: "org-a" }) }),
+    );
+  });
+
+  it("CONFLICT när byrån redan har en mall av samma sort", async () => {
+    mockPrisma.documentTemplate.findFirst.mockResolvedValue(FAKTURA_TEMPLATE);
+    await expect(
+      makeCaller("org-a").create({ name: "Faktura 2", content: "<document/>", engineKey: "FAKTURA", basedOnVersion: 1 }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(mockPrisma.documentTemplate.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { engineKey: "FAKTURA" as const },
+    { basedOnVersion: 1 },
+  ])("bara en av engineKey/basedOnVersion ger BAD_REQUEST (%o)", async (fields) => {
+    await expect(makeCaller().create({ name: "Faktura", content: "<document/>", ...fields })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(mockPrisma.documentTemplate.create).not.toHaveBeenCalled();
+  });
+
+  it("utan sort slås ingen befintlig mall upp", async () => {
+    mockPrisma.documentTemplate.create.mockResolvedValue(TEMPLATE_A);
+    await makeCaller().create({ name: "Fullmakt", content: "<p/>" });
+    expect(mockPrisma.documentTemplate.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("LAWYER får inte skapa en mall med sort", async () => {
+    await expect(
+      makeCaller("org-a", "LAWYER").create({ name: "Faktura", content: "<document/>", engineKey: "FAKTURA", basedOnVersion: 1 }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("update tar inte emot sort eller standardversion", async () => {
+    mockPrisma.documentTemplate.findFirst.mockResolvedValue(TEMPLATE_A);
+    mockPrisma.documentTemplate.update.mockResolvedValue(TEMPLATE_A);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await makeCaller().update({ id: "tpl-1", name: "Nytt", engineKey: "FAKTURA", basedOnVersion: 3 } as any);
+    const [[arg]] = mockPrisma.documentTemplate.update.mock.calls as [[{ data: Record<string, unknown> }]];
+    expect(arg.data).not.toHaveProperty("engineKey");
+    expect(arg.data).not.toHaveProperty("basedOnVersion");
+  });
+});
+
+describe("documentTemplate.list med sort (#2312)", () => {
+  it("listan väljer sort och standardversion", async () => {
+    mockPrisma.documentTemplate.findMany.mockResolvedValue([FAKTURA_TEMPLATE]);
+    expect(await makeCaller().list()).toEqual([expect.objectContaining({ engineKey: "FAKTURA", basedOnVersion: 1 })]);
+    expect(mockPrisma.documentTemplate.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ select: expect.objectContaining({ engineKey: true, basedOnVersion: true }) }),
+    );
+  });
+});

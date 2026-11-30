@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest-compat";
 import { LocalStore } from "@/lib/server/data-store/in-memory/local-store";
 import { documentTemplates, users } from "@/lib/server/db/schema";
+import type { DocumentTemplateRepository } from "@/lib/server/repositories/document-template-repository";
 import { DrizzleDocumentTemplateRepository } from "@/lib/server/repositories/drizzle-document-template-repository";
 import { InMemoryDocumentTemplateRepository } from "@/lib/server/repositories/in-memory-document-template-repository";
 import { prebakeJoins } from "@/lib/shared/demo-source";
@@ -51,5 +52,60 @@ describe("DocumentTemplateRepository — Drizzle (pglite)", () => {
     expect(list[0]!.createdBy?.name).toBe("Anna");
     expect(await repo.getByIdInOrg(t1, org)).toMatchObject({ id: t1 });
     expect(await repo.getByIdInOrg(t1, asId<"OrganizationId">(uuidv7()))).toBeNull();
+  });
+});
+
+/** Mallens sort (#2312): samma testfall mot båda implementationerna. */
+describe("DocumentTemplateRepository — mallens sort (#2312)", () => {
+  const ORG = asId<"OrganizationId">(uuidv7());
+  const OTHER = asId<"OrganizationId">(uuidv7());
+  const DELETED_ONLY = asId<"OrganizationId">(uuidv7());
+  const userId = uuidv7();
+  const own = asId<"DocumentTemplateId">(uuidv7());
+  const html = asId<"DocumentTemplateId">(uuidv7());
+  const deleted = asId<"DocumentTemplateId">(uuidv7());
+  const other = asId<"DocumentTemplateId">(uuidv7());
+  const tpl = (id: string, organizationId: string, extra: Record<string, unknown>) => ({
+    id, organizationId, name: "Mall", content: `innehåll ${id}`, createdById: userId, ...extra,
+  });
+  const ownRow = tpl(own, ORG, { engineKey: "FAKTURA", basedOnVersion: 1 });
+  const htmlRow = tpl(html, ORG, {});
+  const otherRow = tpl(other, OTHER, { engineKey: "FAKTURA", basedOnVersion: 2 });
+  const deletedRow = tpl(deleted, DELETED_ONLY, { engineKey: "FAKTURA", basedOnVersion: 1, deletedAt: new Date("2026-01-01") });
+
+  const contract = (name: string, makeRepo: () => Promise<DocumentTemplateRepository>) => {
+    it(`${name}: listForOrg ger sort och version men inte content`, async () => {
+      const list = await (await makeRepo()).listForOrg(ORG);
+      const byId = new Map(list.map((r) => [r.id, r]));
+      expect(byId.get(own)).toMatchObject({ engineKey: "FAKTURA", basedOnVersion: 1 });
+      expect(byId.get(html)).toMatchObject({ engineKey: null, basedOnVersion: null });
+      expect(list.every((r) => !("content" in r))).toBe(true);
+    });
+
+    it(`${name}: getByEngineKeyInOrg ger byråns mall med content, aldrig en annan byrås eller en raderad`, async () => {
+      const repo = await makeRepo();
+      expect(await repo.getByEngineKeyInOrg("FAKTURA", ORG)).toMatchObject({ id: own, content: `innehåll ${own}`, createdBy: { name: "Anna" } });
+      expect(await repo.getByEngineKeyInOrg("FAKTURA", OTHER)).toMatchObject({ id: other, basedOnVersion: 2 });
+      expect(await repo.getByEngineKeyInOrg("FAKTURA", DELETED_ONLY)).toBeNull();
+      expect(await repo.getByEngineKeyInOrg("FAKTURA", asId<"OrganizationId">(uuidv7()))).toBeNull();
+    });
+  };
+
+  contract("in-memory", () => Promise.resolve(new InMemoryDocumentTemplateRepository(new LocalStore(prebakeJoins({
+    users: [{ id: userId, name: "Anna" }],
+    documentTemplates: [ownRow, htmlRow, otherRow, deletedRow],
+  }), async () => {}))));
+
+  let handle: TestDbHandle | undefined;
+  afterAll(async () => { await handle?.close(); });
+  contract("Drizzle", async () => {
+    if (!handle) {
+      handle = await createTestDb();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const v = (o: Record<string, unknown>) => ({ version: 1, ...o }) as any;
+      await handle.db.insert(users).values(v({ id: userId, organizationId: ORG, email: "anna@x", name: "Anna" }));
+      await handle.db.insert(documentTemplates).values([ownRow, htmlRow, otherRow, deletedRow].map(v));
+    }
+    return new DrizzleDocumentTemplateRepository(handle.db);
   });
 });
