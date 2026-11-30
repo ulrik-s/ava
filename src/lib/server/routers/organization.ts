@@ -4,6 +4,7 @@ import { ledgerAccountMapSchema } from "@/lib/shared/accounting/account-map";
 import { organizationKinds } from "@/lib/shared/document-kinds";
 import { omitUndefined } from "@/lib/shared/omit-undefined";
 import { orgImageSchema } from "@/lib/shared/org-image";
+import { withDefaultPublicAssignmentTypes } from "@/lib/shared/public-assignment";
 import { hourlyRatesSchema } from "@/lib/shared/schemas/hourly-rates";
 import { officeIdSchema, organizationIdSchema, asId } from "@/lib/shared/schemas/ids";
 import { orgThresholdSchema, paymentTermDaysSchema, type Office, type Organization } from "@/lib/shared/schemas/organization";
@@ -163,7 +164,10 @@ export const organizationRouter = router({
     .mutation(({ ctx, input }) => {
       // omitUndefined: `exactOptionalPropertyTypes` tillåter inte explicit
       // undefined på fält med default (standardAtgarder).
-      return ctx.repos.organizations.create(omitUndefined(input) satisfies Partial<Organization>);
+      // #2325: en ny byrå får standardtyperna för offentligt uppdrag, markerade.
+      return ctx.repos.organizations.create({
+        ...omitUndefined(input), ...withDefaultPublicAssignmentTypes([]),
+      } satisfies Partial<Organization>);
     }),
 
   // ── Offices ─────────────────────────────────────────────────────

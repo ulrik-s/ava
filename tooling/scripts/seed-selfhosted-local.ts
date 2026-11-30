@@ -21,6 +21,7 @@
 import { createPostgresDb } from "@/lib/server/db/client";
 import { createDbChangeLogRecorder, enableChangeLogOnAll } from "@/lib/server/repositories/change-log-recorder";
 import { buildDrizzleRepositories } from "@/lib/server/repositories/drizzle-repositories";
+import { withDefaultPublicAssignmentTypes } from "@/lib/shared/public-assignment";
 import type { UserRole } from "@/lib/shared/schemas/enums";
 import { asId } from "@/lib/shared/schemas/ids";
 import type { Organization } from "@/lib/shared/schemas/organization";
@@ -53,7 +54,9 @@ async function main(): Promise<void> {
   enableChangeLogOnAll(repos, createDbChangeLogRecorder(db));
   try {
     if (!(await repos.organizations.getById(ORG))) {
-      await repos.organizations.create({ id: ORG, name: ORG_NAME } satisfies Partial<Organization>);
+      await repos.organizations.create({
+        id: ORG, name: ORG_NAME, ...withDefaultPublicAssignmentTypes([]),
+      } satisfies Partial<Organization>);
     }
     // --demo (#633-uppf.): demo-seeden mappar sin admin + huvud-jurist till
     // KC-login-emailen (admin@/lawyer@ava.test) och ÄGER datan → skapa INTE

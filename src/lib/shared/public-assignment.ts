@@ -10,6 +10,7 @@
  */
 
 import type { PaymentMethod } from "./schemas/enums";
+import type { Organization } from "./schemas/organization";
 
 /** Det regeln behöver ur byråns inställningar. Saknat/`null` = inga markerade. */
 export interface PublicAssignmentSettings {
@@ -31,6 +32,31 @@ export function lockedPaymentMethod(
   org: PublicAssignmentSettings | null | undefined, matterType: string | null | undefined,
 ): PaymentMethod | undefined {
   return isPublicAssignmentType(org, matterType) ? PUBLIC_ASSIGNMENT_METHOD : undefined;
+}
+
+/** Ärendetyperna som markeras som offentligt uppdrag hos en ny byrå. */
+export const DEFAULT_PUBLIC_ASSIGNMENT_TYPES: readonly string[] = [
+  "Offentlig försvarare", "Målsägandebiträde", "Förvaltarskap", "Särskild företrädare",
+];
+
+const sameName = (a: string, b: string): boolean => a.toLocaleLowerCase("sv") === b.toLocaleLowerCase("sv");
+
+/**
+ * Byråns ärendetyper med de fyra standardtyperna tillagda om de saknas, och
+ * markeringen. En befintlig typ med annat skiftläge behåller byråns stavning.
+ * En ny byrå skapas med `withDefaultPublicAssignmentTypes([])` (#2325).
+ */
+export function withDefaultPublicAssignmentTypes(
+  matterTypes: readonly string[],
+): Pick<Organization, "matterTypes" | "publicAssignmentMatterTypes"> {
+  const types = [...matterTypes];
+  const marked: string[] = [];
+  for (const name of DEFAULT_PUBLIC_ASSIGNMENT_TYPES) {
+    const existing = types.find((t) => sameName(t, name));
+    if (!existing) types.push(name);
+    marked.push(existing ?? name);
+  }
+  return { matterTypes: types, publicAssignmentMatterTypes: marked };
 }
 
 /**
