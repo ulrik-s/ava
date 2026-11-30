@@ -302,6 +302,9 @@ describe("synken: rekommendation, veto och automatiskt godkännande", () => {
   it("Svara → Godkänd: tavlans kommentar först (startar agenten), sedan bort med blockerad; torrkörning skriver inget", () => {
     const blocked = (n: number): OpenItem => open(n, ["intern", "undersökt", "blockerad"]);
     expect(decideColumn(["intern", "undersökt", "blockerad"], "Godkänd")).toEqual({ kind: "follow" });
+    // Redan godkänd och sedan blockerad: Godkänd är bara den gamla kolumnen (ava-feedback#158).
+    expect(decideColumn(["intern", "verifierad", "blockerad"], "Godkänd")).toEqual({ kind: "set", column: "Svara" });
+    expect(decideColumn(["intern", "design-godkänd", "blockerad"], "Godkänd")).toEqual({ kind: "set", column: "Svara" });
     const { r, gh } = sync([blocked(30)], [card(30, "Godkänd")], {});
     expect(r.followed).toEqual([30]);
     expect(r.approved).toEqual([]);
