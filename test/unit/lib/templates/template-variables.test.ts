@@ -5,25 +5,34 @@
  */
 
 import { describe, it, expect } from "vitest-compat";
+import { compileDocumentMarkup, DOCUMENT_HELPERS } from "@/lib/client/documents/compile-template";
+import { fakturaExampleView } from "@/lib/client/documents/template-examples";
 import { renderHandlebars, TEMPLATE_HELPERS } from "@/lib/client/kostnadsrakning/render-handlebars";
 import { buildTemplateContext } from "@/lib/client/templates/build-template-context";
 import {
+  DOCUMENT_HELPER_DESCRIPTIONS, DOCUMENT_PART_DESCRIPTIONS, DOCUMENT_PARTS_GROUP, ENGINE_FIELD_GROUPS, engineTemplateVariables,
+} from "@/lib/client/templates/engine-template-variables";
+import {
   TEMPLATE_HELPER_DESCRIPTIONS, TEMPLATE_HELPER_GROUP, TEMPLATE_VARIABLES, type TemplateHelperName,
 } from "@/lib/client/templates/template-variables";
+import { STANDARD_TEMPLATES } from "@/lib/shared/documents/templates/standard";
 import { FULL } from "../../../helpers/template-context-fixture";
 import { buildSeed } from "@/../tooling/scripts/seed-data";
 
 const ctx = buildTemplateContext(FULL);
 
 /** Nycklarna som är listor: de som står före `[i].` i någon annan nyckel. */
+function listKeysOf(keys: readonly string[]): Set<string> {
+  return new Set(keys.filter((k) => keys.some((other) => other.startsWith(`${k}[i].`))));
+}
 const ALL_KEYS = TEMPLATE_VARIABLES.flatMap((g) => g.vars.map((v) => v.key));
-const LIST_KEYS = new Set(ALL_KEYS.filter((k) => ALL_KEYS.some((other) => other.startsWith(`${k}[i].`))));
+const LIST_KEYS = listKeysOf(ALL_KEYS);
 
 /** Mallen som prövar en nyckel: skalär `{{a.b}}`, listfält `{{#each a}}{{b}}{{/each}}`, lista `{{#each a}}x{{/each}}`. */
-function templateFor(key: string): string {
+function templateFor(key: string, lists: ReadonlySet<string> = LIST_KEYS): string {
   const [list = "", field] = key.split("[i].");
   if (field !== undefined) return `{{#each ${list}}}{{${field}}}{{/each}}`;
-  return LIST_KEYS.has(key) ? `{{#each ${key}}}x{{/each}}` : `{{${key}}}`;
+  return lists.has(key) ? `{{#each ${key}}}x{{/each}}` : `{{${key}}}`;
 }
 
 /** Kastar med nyckelns namn när den blir tom mot kontexten. */
@@ -79,5 +88,42 @@ describe("seedens mall Fullmakt (#2119)", () => {
     if (typeof fullmakt?.content !== "string") throw new Error("seeden saknar Fullmakt");
     const html = renderHandlebars(fullmakt.content, buildTemplateContext(FULL));
     expect(html).toContain("<p>Anna Andersson ger härmed Karin Advokat rätt att företräda mig i ärende 2026-0001.</p>");
+  });
+});
+
+describe("motormallarnas variabler mot exemplet (#2314)", () => {
+  const example = fakturaExampleView();
+  const partials = STANDARD_TEMPLATES.FAKTURA.source.partials;
+  const fieldKeys = ENGINE_FIELD_GROUPS.FAKTURA.flatMap((g) => g.vars.map((v) => v.key));
+  const lists = listKeysOf(fieldKeys);
+  const groups = engineTemplateVariables("FAKTURA");
+  const varsOf = (group: string) => groups.find((g) => g.group === group)?.vars ?? [];
+
+  /** Rendera i motorn (strikt: ett fält som saknas i exemplet kastar). */
+  const renderEngine = (template: string): string => compileDocumentMarkup({ template, partials }, example).trim();
+
+  it.each(fieldKeys)("%s fylls i av fakturans exempel", (key) => {
+    expect(renderEngine(templateFor(key, lists))).not.toBe("");
+  });
+
+  it("grupperna: fakturans fält, hjälpfunktionerna och delarna", () => {
+    expect(groups.map((g) => g.group)).toEqual(["Fakturan", "Mottagare och byrå", "Sammanställning", "Specifikation", TEMPLATE_HELPER_GROUP, DOCUMENT_PARTS_GROUP]);
+  });
+
+  it("en rad per hjälpfunktion i DOCUMENT_HELPERS, utan argument för sidnumren", () => {
+    const helpers = varsOf(TEMPLATE_HELPER_GROUP);
+    expect(Object.keys(DOCUMENT_HELPER_DESCRIPTIONS).sort()).toEqual(Object.keys(DOCUMENT_HELPERS).sort());
+    expect(helpers.map((v) => v.key)).toEqual([
+      "{{formatDate date}}", "{{formatDateShort date}}", "{{formatAmount amountInOre}}", "{{formatHours minutes}}",
+      "{{upper heading}}", "{{pageNumber}}", "{{pageCount}}",
+    ]);
+    expect(renderEngine("{{upper heading}}")).toBe("FAKTURA");
+  });
+
+  it("en rad per del i standardmallen, med beskrivning, och varje del ritas ur exemplet", () => {
+    const parts = varsOf(DOCUMENT_PARTS_GROUP);
+    expect(parts.map((v) => v.key)).toEqual(Object.keys(partials).map((name) => `{{> ${name}}}`));
+    for (const name of Object.keys(partials)) expect(DOCUMENT_PART_DESCRIPTIONS[name]).toBeTruthy();
+    for (const part of parts) expect(renderEngine(part.key)).not.toBe("");
   });
 });

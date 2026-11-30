@@ -1,14 +1,19 @@
 "use client";
 
 import { ChevronDown, ChevronRight, Eye, Code } from "lucide-react";
-import { useState, useMemo } from "react";
-import { TEMPLATE_VARIABLES } from "@/lib/client/templates/template-variables";
+import { useState, useMemo, type ReactNode } from "react";
+import { engineTemplateVariables } from "@/lib/client/templates/engine-template-variables";
+import { TEMPLATE_VARIABLES, type TemplateVariableGroup } from "@/lib/client/templates/template-variables";
+import type { DocumentEngineKey } from "@/lib/shared/schemas/enums";
+import { EnginePdfPreview, EngineTemplateError, useEnginePreview, type EnginePreview } from "./engine-template-preview";
 
 interface Props {
   initialName?: string;
   initialDescription?: string;
   initialCategory?: string;
   initialContent?: string;
+  /** Motordokumentet mallen gäller (#2314): variabler och förhandsgranskning ur motorn. Saknas = HTML-mall. */
+  engineKey?: DocumentEngineKey | null;
   onSave: (data: { name: string; description: string; category: string; content: string }) => void;
   onCancel: () => void;
   saving?: boolean;
@@ -19,6 +24,7 @@ export function TemplateEditor({
   initialDescription = "",
   initialCategory = "",
   initialContent = "",
+  engineKey = null,
   onSave,
   onCancel,
   saving = false,
@@ -29,7 +35,9 @@ export function TemplateEditor({
   const [content, setContent] = useState(initialContent);
   const [activeTab, setActiveTab] = useState<"editor" | "preview">("editor");
   const [refOpen, setRefOpen] = useState(false);
-  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set(["Ärende", "Parter"]));
+  const groups = variableGroupsFor(engineKey);
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => initialExpandedGroups(engineKey, groups));
+  const preview = useEnginePreview(engineKey, content);
 
   const previewHtml = useMemo(() => {
     if (!content) return "<p style='color:#999;padding:2rem'>Skriv en mall till vänster för att se förhandsgranskning.</p>";
@@ -83,26 +91,52 @@ export function TemplateEditor({
         toggleRef={() => setRefOpen((v) => !v)}
         content={content}
         setContent={setContent}
-        previewHtml={previewHtml}
+        previewPane={<PreviewPane engineKey={engineKey} preview={preview} previewHtml={previewHtml} />}
+        groups={groups}
         expandedGroups={expandedGroups}
         toggleGroup={toggleGroup}
         onInsert={insertVariable}
       />
 
+      <EngineTemplateError preview={preview} />
+
       <EditorActions
         onCancel={onCancel}
         onSave={handleSave}
         saving={saving}
-        disabled={!name.trim() || !content.trim() || saving}
+        disabled={!canSave({ name, content, saving, engineKey, preview })}
       />
     </div>
   );
 }
 
+/** Panelens variabler: motormallens (#2314) eller HTML-mallarnas. */
+function variableGroupsFor(engineKey: DocumentEngineKey | null): readonly TemplateVariableGroup[] {
+  return engineKey ? engineTemplateVariables(engineKey) : TEMPLATE_VARIABLES;
+}
+
+/** Förhandsgranskningen: PDF:en ur motorn för en motormall, annars den markerade HTML:en. */
+function PreviewPane({ engineKey, preview, previewHtml }: { engineKey: DocumentEngineKey | null; preview: EnginePreview; previewHtml: string }) {
+  if (engineKey) return <EnginePdfPreview preview={preview} />;
+  return <iframe srcDoc={previewHtml} className="flex-1 bg-white" sandbox="allow-same-origin" title="Förhandsgranskning" />;
+}
+
+/** Grupperna som är öppna från början: Ärende och Parter, för en motormall den första. */
+function initialExpandedGroups(engineKey: DocumentEngineKey | null, groups: readonly TemplateVariableGroup[]): Set<string> {
+  if (!engineKey) return new Set(["Ärende", "Parter"]);
+  return new Set(groups.slice(0, 1).map((g) => g.group));
+}
+
+/** Går mallen att spara? Namn och innehåll krävs, och en motormall måste gå att rita. */
+function canSave(s: { name: string; content: string; saving: boolean; engineKey: DocumentEngineKey | null; preview: EnginePreview }): boolean {
+  if (!s.name.trim() || !s.content.trim() || s.saving) return false;
+  return !s.engineKey || s.preview.kind === "ok";
+}
+
 function EditorPane({
   activeTab, setActiveTab, refOpen, toggleRef,
-  content, setContent, previewHtml,
-  expandedGroups, toggleGroup, onInsert,
+  content, setContent, previewPane,
+  groups, expandedGroups, toggleGroup, onInsert,
 }: {
   activeTab: "editor" | "preview";
   setActiveTab: (t: "editor" | "preview") => void;
@@ -110,7 +144,8 @@ function EditorPane({
   toggleRef: () => void;
   content: string;
   setContent: (v: string) => void;
-  previewHtml: string;
+  previewPane: ReactNode;
+  groups: readonly TemplateVariableGroup[];
   expandedGroups: Set<string>;
   toggleGroup: (g: string) => void;
   onInsert: (key: string) => void;
@@ -127,6 +162,7 @@ function EditorPane({
       <div className="flex flex-1 min-h-0">
         {refOpen && (
           <VariableSidebar
+            groups={groups}
             expandedGroups={expandedGroups}
             toggleGroup={toggleGroup}
             onInsert={onInsert}
@@ -143,14 +179,7 @@ function EditorPane({
           />
         )}
 
-        {activeTab === "preview" && (
-          <iframe
-            srcDoc={previewHtml}
-            className="flex-1 bg-white"
-            sandbox="allow-same-origin"
-            title="Förhandsgranskning"
-          />
-        )}
+        {activeTab === "preview" && previewPane}
       </div>
     </div>
   );
@@ -251,15 +280,16 @@ function EditorTabs({
 }
 
 function VariableSidebar({
-  expandedGroups, toggleGroup, onInsert,
+  groups, expandedGroups, toggleGroup, onInsert,
 }: {
+  groups: readonly TemplateVariableGroup[];
   expandedGroups: Set<string>;
   toggleGroup: (g: string) => void;
   onInsert: (key: string) => void;
 }) {
   return (
     <div className="w-64 border-r border-gray-200 overflow-y-auto bg-gray-50 text-xs">
-      {TEMPLATE_VARIABLES.map((section) => (
+      {groups.map((section) => (
         <div key={section.group}>
           <button
             onClick={() => toggleGroup(section.group)}

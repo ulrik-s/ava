@@ -2,9 +2,10 @@
  * Test för TemplateEditor — formulärfält, tab-växling, variabel-sidebar.
  */
 
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest-compat";
 import { TemplateEditor } from "@/components/settings/template-editor";
+import { STANDARD_TEMPLATES } from "@/lib/shared/documents/templates/standard";
 
 const onSave = vi.fn();
 const onCancel = vi.fn();
@@ -152,5 +153,83 @@ describe("TemplateEditor", () => {
     );
     const btn = screen.getByRole<HTMLButtonElement>("button", { name: /Sparar…/i });
     expect(btn.disabled).toBe(true);
+  });
+});
+
+describe("TemplateEditor för en motormall (#2314)", () => {
+  const STANDARD = STANDARD_TEMPLATES.FAKTURA.source.template;
+  const BROKEN = "<document>{{> stilar}}<foo/></document>";
+  const createUrl = vi.fn((_: Blob) => "blob:faktura");
+  const revokeUrl = vi.fn();
+
+  beforeEach(() => {
+    createUrl.mockClear();
+    revokeUrl.mockClear();
+    globalThis.URL.createObjectURL = createUrl;
+    globalThis.URL.revokeObjectURL = revokeUrl;
+  });
+
+  const renderEngine = (content: string) => render(
+    <TemplateEditor initialName="Faktura" initialContent={content} engineKey="FAKTURA" onSave={onSave} onCancel={onCancel} />,
+  );
+  const saveButton = () => screen.getByRole<HTMLButtonElement>("button", { name: /Spara mall/i });
+
+  it("panelen Variabler visar vy-fälten, motorns hjälpare och delarna, inte HTML-mallarnas lista", () => {
+    renderEngine(STANDARD);
+    fireEvent.click(screen.getByRole("button", { name: /Variabler/i }));
+    expect(screen.getByText("{{invoiceNumber}}")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ärende" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Hjälpfunktioner" }));
+    expect(screen.getByText("{{upper heading}}")).toBeInTheDocument();
+    expect(screen.getByText("{{pageNumber}}")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delar" }));
+    expect(screen.getByText("{{> brevhuvud}}")).toBeInTheDocument();
+  });
+
+  it("ritar PDF:en ur exemplet: Spara går när mallen går att rita, och fliken visar PDF:en", async () => {
+    renderEngine(STANDARD);
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /Förhandsgranskning/i }));
+    expect(screen.getByText("Ritar förhandsgranskningen…")).toBeInTheDocument();
+    await waitFor(() => expect(saveButton().disabled).toBe(false), { timeout: 5000 });
+    expect((await screen.findByTitle("Förhandsgranskning")).getAttribute("data")).toBe("blob:faktura");
+    expect(createUrl.mock.calls[0]?.[0].type).toBe("application/pdf");
+    fireEvent.click(saveButton());
+    expect(onSave).toHaveBeenCalledWith({ name: "Faktura", description: "", category: "", content: STANDARD });
+  });
+
+  it("ett fel i mallen visas med rad och element, och Spara är avstängt", async () => {
+    renderEngine(BROKEN);
+    const alert = await screen.findByRole("alert", {}, { timeout: 5000 });
+    expect(alert).toHaveTextContent(/Rad \d+: <foo> är inte tillåtet i <document>/);
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /Förhandsgranskning/i }));
+    expect(screen.getByText(/Mallen går inte att rita/)).toBeInTheDocument();
+  });
+
+  it("rättas mallen försvinner felet och PDF:en ritas om", async () => {
+    renderEngine(BROKEN);
+    await screen.findByRole("alert", {}, { timeout: 5000 });
+    const editor = screen.getAllByRole("textbox").find((el) => el.tagName === "TEXTAREA");
+    if (!editor) throw new Error("textrutan saknas");
+    fireEvent.change(editor, { target: { value: STANDARD } });
+    await waitFor(() => expect(saveButton().disabled).toBe(false), { timeout: 5000 });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("blob-URL:en släpps när redigeraren stängs", async () => {
+    const view = renderEngine(STANDARD);
+    fireEvent.click(screen.getByRole("button", { name: /Förhandsgranskning/i }));
+    await waitFor(() => expect(createUrl).toHaveBeenCalled(), { timeout: 5000 });
+    view.unmount();
+    expect(revokeUrl).toHaveBeenCalledWith("blob:faktura");
+  });
+
+  it("en HTML-mall ritas inte i motorn", async () => {
+    render(<TemplateEditor initialName="X" initialContent="<p>{{matter.title}}</p>" onSave={onSave} onCancel={onCancel} />);
+    expect(saveButton().disabled).toBe(false);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
