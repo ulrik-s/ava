@@ -10,10 +10,10 @@
 
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { ERROR_REPORT_LEVELS, errorReportSchema } from "@/lib/shared/observability/error-report";
+import { ERROR_LOG_SOURCES, ERROR_REPORT_LEVELS, errorReportSchema } from "@/lib/shared/observability/error-report";
 import { createHourlyLimit } from "../hourly-limit";
 import { acceptReport, listErrors, summarizeDay, yesterday } from "../observability/error-log-service";
-import { ERROR_LOG_SOURCES, type ErrorLogStore } from "../observability/error-log-store";
+import type { ErrorLogStore } from "../observability/error-log-store";
 import { adminProcedure, orgProcedure, router } from "../trpc";
 
 const limit = createHourlyLimit();

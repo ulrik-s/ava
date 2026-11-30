@@ -15,6 +15,9 @@ import { SHAPE as REQUEST_ID_SHAPE } from "./request-id";
 /** Klienterna som rapporterar. Servern själv skriver via loggens sink. */
 export const ERROR_REPORT_SOURCES = ["web", "helper", "outlook"] as const;
 
+/** Var en post i felloggen kan komma ifrån: servern själv eller en av klienterna (#2341). */
+export const ERROR_LOG_SOURCES = ["server", ...ERROR_REPORT_SOURCES] as const;
+
 /** Nivåerna felloggen sparar. */
 export const ERROR_REPORT_LEVELS = ["warn", "error"] as const;
 
