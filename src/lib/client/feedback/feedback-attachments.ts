@@ -5,6 +5,7 @@
  * plats, kamera, tidpunkt) och skalar ned stora bilder. Dokument skickas som
  * de är. Filnamnet följer aldrig med — det kan innehålla klientnamn.
  */
+import { bytesToBase64 } from "@/lib/shared/content-address";
 import {
   ATTACHMENT_EXT, FEEDBACK_ATTACHMENT_TYPES, type FeedbackAttachment, type FeedbackAttachmentType, type FeedbackImageType,
   isAttachmentType, isImageType, MAX_FEEDBACK_ATTACHMENT_BYTES,
@@ -45,14 +46,6 @@ export function typeOfFile(file: Blob & { name?: string }): FeedbackAttachmentTy
   return FEEDBACK_ATTACHMENT_TYPES.find((t) => ATTACHMENT_EXT[t] === ext) ?? null;
 }
 
-/** Byten som base64 (utan `data:`-prefix), i bitar så att stora filer inte spräcker anropsstacken. */
-async function toBase64(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-}
-
 /** Utfallet för en vald fil. */
 export type PickResult = { ok: true; attachment: PickedAttachment } | { ok: false; error: string };
 
@@ -65,7 +58,7 @@ export async function pickAttachment(file: Blob & { name?: string }, codec: Imag
   try {
     const blob = isImageType(type) ? await codec.reencode(file, type) : file;
     if (blob.size > MAX_FEEDBACK_ATTACHMENT_BYTES) return { ok: false, error: TOO_BIG };
-    const data = await toBase64(blob);
+    const data = bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
     return { ok: true, attachment: { type, data, preview: isImageType(type) ? `data:${type};base64,${data}` : null } };
   } catch {
     return { ok: false, error: "Filen gick inte att läsa." };

@@ -16,7 +16,6 @@
 
 import type { OrganizationId } from "@/lib/shared/schemas/ids";
 import type { Repositories } from "../repositories/repositories";
-import { backfillBadDebtWriteOffs } from "./bad-debt-write-off-backfill";
 import { backfillDocumentKinds } from "./document-kinds-backfill";
 
 /** Det en fyllning får av servern. */
@@ -58,17 +57,6 @@ export const STARTUP_BACKFILLS: readonly StartupBackfill[] = [
       return `${r.documents} dokument, ${r.organizations} byråer flyttade, ${r.failed} fel`;
     },
     ownerIssue: "https://github.com/ulrik-s/ava-feedback/issues/57",
-    removeBy: "2027-01-31",
-  },
-  {
-    // #1809: äldre BAD_DEBT-fakturor utan WriteOff-post får en (ADR 0007), som
-    // demons migrate-on-read. Bara INSERT, rör inte bokföringen.
-    name: "kundförlust",
-    run: async ({ repos, organizationIds, onError }) => {
-      const r = await backfillBadDebtWriteOffs(repos, organizationIds, onError);
-      return `${r.writeOffs} avskrivningsposter skapade, ${r.failed} fel`;
-    },
-    ownerIssue: "https://github.com/ulrik-s/ava-feedback/issues/142",
     removeBy: "2027-01-31",
   },
 ];

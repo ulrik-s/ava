@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest-compat";
 import {
-  addDays, STOCKHOLM_TZ, stockholmDateTime, stockholmDay, stockholmDayStart, stockholmPeriod, stockholmTime, stockholmYear,
+  addDays, STOCKHOLM_TZ, stockholmDateTime, stockholmDay, stockholmDayStart, stockholmDaysBetween, stockholmPeriod, stockholmTime, stockholmYear,
 } from "@/lib/shared/stockholm-time";
 
 describe("stockholmDay", () => {
@@ -156,5 +156,20 @@ describe("addDays (#2095)", () => {
 
   it("en ogiltig dag kastar RangeError", () => {
     expect(() => addDays("inte-ett-datum", 1)).toThrow(RangeError);
+  });
+});
+
+describe("stockholmDaysBetween (#2008)", () => {
+  it("samma svenska dag ger 0, även när UTC-dygnet skiljer", () => {
+    expect(stockholmDaysBetween(new Date("2026-09-05T22:30:00Z"), new Date("2026-09-06T21:30:00Z"))).toBe(0);
+  });
+
+  it("över sommartidsskiftet: hela dagar, inte 23- eller 25-timmarsdygn", () => {
+    expect(stockholmDaysBetween(new Date("2026-03-28T12:00:00Z"), new Date("2026-03-30T12:00:00Z"))).toBe(2);
+    expect(stockholmDaysBetween(new Date("2026-10-24T12:00:00Z"), new Date("2026-10-26T12:00:00Z"))).toBe(2);
+  });
+
+  it("negativ riktning: `to` före `from`", () => {
+    expect(stockholmDaysBetween(new Date("2026-09-12T10:00:00Z"), new Date("2026-09-05T10:00:00Z"))).toBe(-7);
   });
 });

@@ -80,3 +80,14 @@ export function stockholmPeriod(from: string, to: string): { from: Date; to: Dat
   const dayAfter = addDays(to, 1);
   return { from: stockholmDayStart(from), to: new Date(stockholmDayStart(dayAfter).getTime() - 1) };
 }
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Hela svenska kalenderdagar mellan två tidpunkter (`to` − `from`, #2008).
+ * Negativt = `to` ligger före `from`. Varje dag räknas som UTC-midnatt, så
+ * skillnaden är alltid hela dygn, även över sommartidsskiftet.
+ */
+export function stockholmDaysBetween(from: Date, to: Date): number {
+  return Math.round((Date.parse(stockholmDay(to)) - Date.parse(stockholmDay(from))) / DAY_MS);
+}

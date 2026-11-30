@@ -342,6 +342,15 @@ module.exports = {
       from: { path: "^(src/(app|components|lib/(client|shared))|helper-ui|office-addin|tooling/ava-cli)/" },
       to: { path: "^src/lib/server/(secrets/|integrations/((fortnox|msgraph)/)?(token-store|oauth)\\.ts$)" },
     },
+    {
+      name: "routers-not-import-db-or-drizzle",
+      severity: "error",
+      comment:
+        "ADR 0001 (regel 1) + ADR 0020: routrar läser/skriver bara via ctx.dataStore/ctx.repos. " +
+        "De importerar aldrig Drizzle-schemat (server/db/) eller en Drizzle-implementation av ett repository.",
+      from: { path: "^src/lib/server/routers/" },
+      to: { path: "^src/lib/server/(db/|repositories/drizzle-)" },
+    },
   ],
   options: {
     // Följ type-only-imports (`import type`). Utan detta räknas inte type-

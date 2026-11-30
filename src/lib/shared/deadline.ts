@@ -4,7 +4,7 @@
  * 00:00 i dag är lika mycket "i dag" som en kl. 23:59.
  */
 
-import { toIsoDate } from "./iso-date";
+import { stockholmDaysBetween } from "./stockholm-time";
 
 /** `overdue` = passerad, `today` = i dag, `upcoming` = framtida, `none` = ingen frist. */
 export type DeadlineState = "overdue" | "today" | "upcoming" | "none";
@@ -15,20 +15,10 @@ export interface Deadline {
   daysLate: number;
 }
 
-const DAY_MS = 86_400_000;
-
-/**
- * Den svenska kalenderdagen som UTC-midnatt (ms) — skillnaden mellan två är
- * alltid hela dygn, även över sommartidsskiftet. Demo-datalagret ger ibland
- * ISO-strängar, därav `string`.
- */
-function stockholmDayMs(d: Date | string): number {
-  return Date.parse(toIsoDate(d));
-}
-
 export function deadlineOf(dueAt: Date | string | null | undefined, now: Date = new Date()): Deadline {
   if (dueAt == null || Number.isNaN(new Date(dueAt).getTime())) return { state: "none", daysLate: 0 };
-  const daysLate = (stockholmDayMs(now) - stockholmDayMs(dueAt)) / DAY_MS;
+  // Demo-datalagret ger ibland ISO-strängar, därav `new Date(dueAt)`.
+  const daysLate = stockholmDaysBetween(new Date(dueAt), now);
   if (daysLate > 0) return { state: "overdue", daysLate };
   return { state: daysLate === 0 ? "today" : "upcoming", daysLate };
 }

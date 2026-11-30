@@ -4,9 +4,9 @@
  * AVA Helper, öppna mail-appen med PDF:en som bilaga.
  */
 import type { inferRouterInputs } from "@trpc/server";
-import { bytesToBase64 } from "@/lib/client/bytes-base64";
 import { composeMailViaHelper } from "@/lib/client/helper/use-helper";
 import type { AppRouter } from "@/lib/server/routers/_app";
+import { bytesToBase64 } from "@/lib/shared/content-address";
 import type { BillingRunId, MatterId } from "@/lib/shared/schemas/ids";
 
 type RouterInputs = inferRouterInputs<AppRouter>;
