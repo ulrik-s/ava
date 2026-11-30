@@ -51,8 +51,15 @@ describe("STARTUP_BACKFILLS", () => {
     await runStartupBackfills({ deps, log: (m) => lines.push(m) });
     expect(lines.filter((l) => l.includes(": klar — "))).toEqual([
       "uppstartsfyllning dokumenttyper: klar — 0 dokument, 0 byråer flyttade, 0 fel",
+      "uppstartsfyllning kostnadsräkningslås: klar — 0 tidsposter och 0 utlägg upplåsta i 0 kostnadsräkningar, 0 hoppade över (utan periodTo), 0 fel",
       "uppstartsfyllning slutregleringens kostnadsräkning: klar — 0 kopplade, 0 lämnade, 0 fel",
     ]);
+  });
+
+  it("kostnadsräkningslås ägs av #2356 och tas bort senast 2027-03-31", () => {
+    expect(STARTUP_BACKFILLS.find((b) => b.name === "kostnadsräkningslås")).toMatchObject({
+      ownerIssue: "ulrik-s/ava#2356", removeBy: "2027-03-31",
+    });
   });
 });
 
@@ -63,12 +70,14 @@ describe("runStartupBackfills", () => {
     const ok = backfill("prov", (d) => {
       seen = d;
       d.onError("rad 7: trasig");
+      d.log("KR-2026-0001: 2 rader");
       return Promise.resolve("3 rader");
     });
     await runStartupBackfills({ deps, log: (m) => lines.push(m), backfills: [ok] });
     expect(lines).toEqual([
       "uppstartsfyllning prov: startar (tas bort senast 2099-12-31, ulrik-s/ava#2177)",
       "uppstartsfyllning prov: rad 7: trasig",
+      "uppstartsfyllning prov: KR-2026-0001: 2 rader",
       "uppstartsfyllning prov: klar — 3 rader",
     ]);
     expect(seen?.repos).toBe(repos);

@@ -10,7 +10,7 @@ import { z } from "zod";
 import { LocalStore } from "@/lib/server/data-store/in-memory/local-store";
 import {
   invoices, matters, payments, writeOffs, paymentPlans, paymentPlanReminders,
-  timeEntries, expenses, documents, users, accontoDeductions,
+  timeEntries, expenses, documents, users, accontoDeductions, billingRuns,
 } from "@/lib/server/db/schema";
 import { DrizzleInvoiceRepository } from "@/lib/server/repositories/drizzle-invoice-repository";
 import { InMemoryInvoiceRepository } from "@/lib/server/repositories/in-memory-invoice-repository";
@@ -187,6 +187,21 @@ describe("InvoiceRepository — in-memory", () => {
     const full = await new InMemoryInvoiceRepository(store).getByIdFull(asId<"InvoiceId">(invId), asId<"OrganizationId">("org-1"));
     expect(full?.accontoDeductions).toHaveLength(1);
     expect((full?.accontoDeductions[0]?.accontoInvoice as { id?: string } | null)?.id).toBe(accontoId);
+    expect(full?.billingRuns).toEqual([]);
+  });
+
+  it("getByIdFull tar med körningarna som pekar på fakturan, utan raderade (#2357)", async () => {
+    const run = (id: string, o: Record<string, unknown> = {}) => ({
+      id, matterId, type: "KOSTNADSRAKNING", recipient: "DOMSTOL", status: "SENT", invoiceId: invId, ...o,
+    });
+    const store = new LocalStore({
+      matters: [{ id: matterId, organizationId: "org-1", matterNumber: "2026-1", title: "T" }],
+      invoices: [inv({ id: invId, matterId, invoiceType: "FINAL" })],
+      billingRuns: [run("run-kr"), run("run-raderad", { deletedAt: new Date() }), run("run-annan", { invoiceId: uuidv7() })],
+      payments: [], writeOffs: [],
+    }, async () => {});
+    const full = await new InMemoryInvoiceRepository(store).getByIdFull(asId<"InvoiceId">(invId), asId<"OrganizationId">("org-1"));
+    expect(full?.billingRuns.map((r) => [r.id, r.type, r.status])).toEqual([["run-kr", "KOSTNADSRAKNING", "SENT"]]);
   });
 
   it("listForOrg org-scopar, filtrerar och tar med listrelationer", async () => {
@@ -416,6 +431,29 @@ describe("InvoiceRepository — Drizzle (pglite)", () => {
     expect(full?.accontoDeductions).toHaveLength(1);
     expect(full?.accontoDeductions[0]?.accontoInvoice?.id).toBe(accontoId);
     expect(full?.creditNote?.id).toBe(creditId);
+    expect(full?.billingRuns).toEqual([]);
+  });
+
+  it("getByIdFull: körningarna som pekar på fakturan, med typ och status, utan raderade (#2357)", async () => {
+    const db = handle.db;
+    const org = uuidv7();
+    const mId = uuidv7();
+    const invoiceId = uuidv7();
+    const runId = uuidv7();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const v = (o: Record<string, unknown>) => ({ version: 1, ...o }) as any;
+    const run = (o: Record<string, unknown>) => v({
+      matterId: mId, type: "KOSTNADSRAKNING", recipient: "DOMSTOL", status: "SENT",
+      workValueOreAtRun: 100_000, proposedAmountOre: 100_000, amountOre: 100_000, invoiceId, ...o,
+    });
+    await db.insert(matters).values(v({ id: mId, organizationId: org, matterNumber: "2026-1", title: "T" }));
+    await db.insert(invoices).values(inv({ id: invoiceId, matterId: mId, invoiceType: "FINAL" }) as never);
+    await db.insert(billingRuns).values(run({ id: runId }));
+    await db.insert(billingRuns).values(run({ id: uuidv7(), deletedAt: new Date() }));
+    await db.insert(billingRuns).values(run({ id: uuidv7(), invoiceId: null, type: "FINAL", recipient: "KLIENT" }));
+
+    const full = await new DrizzleInvoiceRepository(db).getByIdFull(asId<"InvoiceId">(invoiceId), asId<"OrganizationId">(org));
+    expect(full?.billingRuns.map((r) => [r.id, r.type, r.status])).toEqual([[runId, "KOSTNADSRAKNING", "SENT"]]);
   });
 
   it("listForOrg: org-scope via join + self-ref-berikning per rad", async () => {

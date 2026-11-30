@@ -95,6 +95,12 @@ describe("RedoInvoiceDialog per läge", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("utkast ur en kostnadsräkning: skälet visas, ingen Makulera (#2357)", () => {
+    renderDialog({ status: "DRAFT", billingRuns: [{ type: "KOSTNADSRAKNING" }] });
+    expect(screen.getByText(/bygger på domstolens beslut om en kostnadsräkning/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Kreditera|Makulera/ })).not.toBeInTheDocument();
+  });
+
   it("utan nummer och med serverfel: felet visas", () => {
     renderDialog({ invoiceNumber: null }, { error: "Servern nekade" });
     expect(screen.getByRole("alert")).toHaveTextContent("Servern nekade");

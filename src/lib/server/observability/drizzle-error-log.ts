@@ -4,12 +4,13 @@
  */
 
 import { and, count, desc, eq, gte, lt, type SQL } from "drizzle-orm";
+import { ERROR_LOG_SOURCES } from "@/lib/shared/observability/error-report";
 import { stockholmDay } from "@/lib/shared/stockholm-time";
 import { uuidv7 } from "@/lib/shared/uuid";
 import { errorLog, errorLogDigest } from "../db/schema";
 import type { AppDb } from "../db/types";
 import {
-  ERROR_LOG_SOURCES, type ErrorLogDigestKey, type ErrorLogEntry, type ErrorLogGroup, type ErrorLogItem, type ErrorLogLevel, type ErrorLogPage,
+  type ErrorLogDigestKey, type ErrorLogEntry, type ErrorLogGroup, type ErrorLogItem, type ErrorLogLevel, type ErrorLogPage,
   type ErrorLogQuery, type ErrorLogRange, type ErrorLogSource, type ErrorLogStore,
 } from "./error-log-store";
 

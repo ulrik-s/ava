@@ -4,21 +4,27 @@
  */
 
 import type { Expense } from "@/lib/shared/schemas/billing";
-import type { BillingRunId, ExpenseId, InvoiceId, MatterId, OrganizationId, UserId } from "@/lib/shared/schemas/ids";
+import { asId, type BillingRunId, type ExpenseId, type InvoiceId, type MatterId, type OrganizationId, type UserId } from "@/lib/shared/schemas/ids";
 import { unlockedMatch, type InvoiceRelease } from "@/lib/shared/time-entry-lock";
 import type { IDataStore } from "../data-store/IDataStore";
 import type {
   ExpenseListOptions, ExpenseListResult, ExpenseListRow, ExpenseRepository, LawyerReportExpense,
 } from "./expense-repository";
 import { releaseInvoiceInMemory } from "./in-memory-invoice-release";
+import { listMislockedInMemory, unfreezeByIdsInMemory } from "./in-memory-mislocked";
 import { InMemoryRepository, withDateObject } from "./in-memory-repository";
+import type { MislockedEntry } from "./time-entry-repository";
 
 /** Delegaten repot behöver — uppfylls av `IDataStore`, `DataStoreTx` och `LocalStore`. */
-export type ExpenseRepoSource = Pick<IDataStore, "expenses">;
+export type ExpenseRepoSource = Pick<IDataStore, "expenses" | "billingRuns">;
 
 export class InMemoryExpenseRepository extends InMemoryRepository<Expense> implements ExpenseRepository {
+  /** Körningarna — urvalet av felaktigt låsta poster (#2356). */
+  private readonly runs: ExpenseRepoSource["billingRuns"];
+
   constructor(store: ExpenseRepoSource, now?: () => Date) {
     super(store.expenses, now ?? (() => new Date()));
+    this.runs = store.billingRuns;
   }
 
   async listForOrg(organizationId: OrganizationId, opts: ExpenseListOptions): Promise<ExpenseListResult> {
@@ -114,5 +120,14 @@ export class InMemoryExpenseRepository extends InMemoryRepository<Expense> imple
       include: { matter: { include: { contacts: { where: { role: "KLIENT" }, include: { contact: { select: { name: true } } }, take: 1 } } } },
       orderBy: { date: "asc" },
     })) as LawyerReportExpense[]).map(withDateObject);
+  }
+
+  async listMislockedByKostnadsrakning(organizationId: OrganizationId): Promise<Array<MislockedEntry<ExpenseId>>> {
+    const rows = await listMislockedInMemory(this.delegate, this.runs, organizationId);
+    return rows.map((r) => ({ ...r, id: asId<"ExpenseId">(r.id) }));
+  }
+
+  async unfreezeByIds(ids: ExpenseId[]): Promise<void> {
+    await unfreezeByIdsInMemory(this.delegate, ids);
   }
 }

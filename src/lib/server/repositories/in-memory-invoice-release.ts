@@ -10,12 +10,12 @@ import { releasePatch, type InvoiceRelease, type LockableEntry } from "@/lib/sha
 import type { Delegate } from "../data-store/IDataStore";
 
 /** Strängvärdet, eller `null` för allt annat (en otypad rad ur query-engine:n). */
-function str(value: unknown): string | null {
+export function str(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
 
 /** Låsfälten ur en otypad rad, utan cast. */
-function lockFieldsOf(row: Readonly<Record<string, unknown>>): LockableEntry {
+export function lockFieldsOf(row: Readonly<Record<string, unknown>>): LockableEntry {
   const frozenAt = row.frozenAt instanceof Date ? row.frozenAt : str(row.frozenAt);
   const runId = str(row.frozenByBillingRunId);
   return { invoiceId: str(row.invoiceId), frozenAt, frozenByBillingRunId: runId === null ? null : asId<"BillingRunId">(runId) };

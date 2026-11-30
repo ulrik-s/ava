@@ -10,14 +10,15 @@ import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm"
 import type { Expense } from "@/lib/shared/schemas/billing";
 import { asId, type BillingRunId, type ExpenseId, type InvoiceId, type MatterId, type OrganizationId, type UserId } from "@/lib/shared/schemas/ids";
 import type { InvoiceRelease } from "@/lib/shared/time-entry-lock";
-import { expenses, invoices, matters, users } from "../db/schema";
+import { billingRuns, expenses, invoices, matters, users } from "../db/schema";
 import type { AppDb } from "../db/types";
-import { releaseInvoiceWhere, unlockedWhere } from "./billing-lock-sql";
+import { mislockedByKostnadsrakningWhere, releaseInvoiceWhere, unlockedWhere } from "./billing-lock-sql";
 import { DrizzleRepository, versionedTable } from "./drizzle-repository";
 import type {
   ExpenseListOptions, ExpenseListResult, ExpenseListRow, ExpenseRepository, LawyerReportExpense,
 } from "./expense-repository";
 import { matterOrg } from "./matter-org";
+import type { MislockedEntry } from "./time-entry-repository";
 
 export class DrizzleExpenseRepository extends DrizzleRepository<Expense> implements ExpenseRepository {
   constructor(db: AppDb, now: () => Date = () => new Date()) {
@@ -151,5 +152,19 @@ export class DrizzleExpenseRepository extends DrizzleRepository<Expense> impleme
         contacts: r.klient ? [{ contact: { name: r.klient } }] : [],
       },
     }));
+  }
+
+  async listMislockedByKostnadsrakning(organizationId: OrganizationId): Promise<Array<MislockedEntry<ExpenseId>>> {
+    return await this.db
+      .select({ id: expenses.id, billingRunId: billingRuns.id, reference: billingRuns.reference, periodTo: billingRuns.periodTo })
+      .from(expenses)
+      .innerJoin(billingRuns, eq(expenses.frozenByBillingRunId, billingRuns.id))
+      .innerJoin(matters, eq(expenses.matterId, matters.id))
+      .where(and(eq(matters.organizationId, organizationId), mislockedByKostnadsrakningWhere(expenses)));
+  }
+
+  async unfreezeByIds(ids: ExpenseId[]): Promise<void> {
+    if (ids.length === 0) return;
+    await this.updateWhere(and(inArray(expenses.id, ids), isNull(expenses.invoiceId)), { frozenAt: null, frozenByBillingRunId: null });
   }
 }

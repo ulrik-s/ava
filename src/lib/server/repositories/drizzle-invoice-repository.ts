@@ -14,7 +14,7 @@ import type { Invoice } from "@/lib/shared/schemas/billing";
 import { asId, type InvoiceId, type MatterId, type OrganizationId } from "@/lib/shared/schemas/ids";
 import { stockholmYear } from "@/lib/shared/stockholm-time";
 import { uuidv7 } from "@/lib/shared/uuid";
-import { accontoDeductions, invoiceNumbers, invoices, matters, paymentPlans, payments, writeOffs } from "../db/schema";
+import { accontoDeductions, billingRuns, invoiceNumbers, invoices, matters, paymentPlans, payments, writeOffs } from "../db/schema";
 import type { AppDb } from "../db/types";
 import { formatSeriesNumber } from "../number-series";
 import { DrizzleRepository, versionedTable } from "./drizzle-repository";
@@ -98,12 +98,15 @@ export class DrizzleInvoiceRepository extends DrizzleRepository<Invoice> impleme
     );
     const creditedInvoice = await this.rawInvoice(base.creditedInvoiceId);
     const creditNoteRows = await this.db.select().from(invoices).where(eq(invoices.creditedInvoiceId, id)).limit(1);
+    const runs = await this.db.select().from(billingRuns)
+      .where(and(eq(billingRuns.invoiceId, id), isNull(billingRuns.deletedAt)));
     return {
       ...base,
       accontoDeductions: accontoDeductionsFull,
       deductedOnFinals,
       creditedInvoice,
       creditNote: creditNoteRows[0] ?? null,
+      billingRuns: runs,
     };
   }
 
