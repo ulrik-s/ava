@@ -330,6 +330,19 @@ module.exports = {
       to: { path: "^src/lib/server/routers/billingRun/" },
     },
     {
+      // ADR 0005 §3: hemligheter lämnar aldrig servern. Valvet (secrets/) och
+      // integrationernas token-store/oauth får bara importeras av server-koden,
+      // inte ens type-only och inte från composition-root i browsern.
+      name: "secrets-stay-on-server",
+      severity: "error",
+      comment:
+        "Hemligheter och tokens (src/lib/server/secrets/, integrations/*token-store, " +
+        "*/oauth) får bara importeras av server-koden (ADR 0005 §3). Klient, UI, " +
+        "shared, helper-ui, office-addin och ava-cli går via tRPC.",
+      from: { path: "^(src/(app|components|lib/(client|shared))|helper-ui|office-addin|tooling/ava-cli)/" },
+      to: { path: "^src/lib/server/(secrets/|integrations/((fortnox|msgraph)/)?(token-store|oauth)\\.ts$)" },
+    },
+    {
       name: "routers-not-import-db-or-drizzle",
       severity: "error",
       comment:
