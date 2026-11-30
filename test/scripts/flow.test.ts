@@ -548,6 +548,22 @@ describe("händelsestyrningen", () => {
     expect(await dispatchLabel(flow, payload("verifierad"), { ROUTINE_TOKEN_L2: "t" }, { fetch: okFetch(calls), log: () => {}, recentEvents: () => [lev(20, 4, "verifierad")] })).toBe(true);
   });
 
+  it("rutinens eget låsfönster (lock_minutes): en start före fönstret låser inte", async () => {
+    const l2 = flow.routines.L2;
+    if (!l2) throw new Error("L2 saknas i flow.yaml");
+    const short: Flow = { ...flow, routines: { ...flow.routines, L2: { ...l2, lock_minutes: 3 } } };
+    const io = (msAgo: number) => ({ fetch: okFetch([]), log: () => {}, recentEvents: () => [lev(20, 4, "verifierad"), lev(10, 3, "verifierad", msAgo)] });
+    expect(await dispatchLabel(short, payload("verifierad"), { ROUTINE_TOKEN_L2: "t" }, io(5 * 60_000))).toBe(true);
+    expect(await dispatchLabel(short, payload("verifierad"), { ROUTINE_TOKEN_L2: "t" }, io(60_000))).toBe(false);
+    // Med standardfönstret (15 min) låser samma start för fem minuter sedan.
+    expect(await dispatchLabel(flow, payload("verifierad"), { ROUTINE_TOKEN_L2: "t" }, io(5 * 60_000))).toBe(false);
+  });
+
+  it("flow.yaml: granskningen (L3) har kort lås, implementationen (L4) standardfönstret", () => {
+    expect(flow.routines.L3?.lock_minutes).toBe(3);
+    expect(flow.routines.L4?.lock_minutes).toBe(FIRE_WINDOW_MS / 60_000);
+  });
+
   it("går låset inte att läsa startas rutinen ändå, och felet loggas (#1774)", async () => {
     const calls: Call[] = [];
     const lines: string[] = [];

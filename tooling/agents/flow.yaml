@@ -369,6 +369,9 @@ routines:
     prompt: tooling/agents/3-granskning.md
     trigger_id: trig_01Uojap85XQbybQMenuaVf1F
     events: []
+    # Kort lås: med 15 minuter väntade det som kom till granskning strax efter
+    # en start i upp till 3 timmar (tavlan stod still tre gånger 2026-11-30).
+    lock_minutes: 3
   L4:
     name: AVA - 4 - Implementation - User Feedback
     prompt: tooling/agents/4-implementation.md

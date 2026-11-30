@@ -82,6 +82,12 @@ const routineSchema = z.object({
    * fler bara för en loop som själv tar en sak åt gången med en push (L4).
    */
   parallel: z.number().int().min(1).max(5).default(1),
+  /**
+   * Låsfönstret i minuter. En körning tar bara det som låg i kön när den startade,
+   * så det som kommer senare i fönstret väntar på nästa schemalagda körning. Kort
+   * för loopar där en extra körning kostar lite (L3), långt för L4 (#1837).
+   */
+  lock_minutes: z.number().int().min(1).max(60).default(15),
 });
 
 export const flowSchema = z.object({
