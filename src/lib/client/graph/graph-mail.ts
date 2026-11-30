@@ -16,7 +16,7 @@
  * API-form verifierad mot Microsoft Learn (user: sendMail / outlook-get-mime-message).
  */
 
-import { bytesToBase64 } from "@/lib/client/bytes-base64";
+import { bytesToBase64 } from "@/lib/shared/content-address";
 
 /** Graph v1.0-bas. */
 export const GRAPH_BASE = "https://graph.microsoft.com/v1.0";

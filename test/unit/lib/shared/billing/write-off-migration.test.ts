@@ -5,7 +5,7 @@
 
 import { describe, it, expect } from "vitest-compat";
 import {
-  estimatedWriteOffDate, MIGRATION_REASON, MIGRATION_RECORDED_BY, MIGRATION_SYSTEM_USER_ID, synthesizeBadDebtWriteOffs,
+  MIGRATION_REASON, MIGRATION_RECORDED_BY, synthesizeBadDebtWriteOffs,
 } from "@/lib/shared/billing/write-off-migration";
 
 const inv = (over: Record<string, unknown> = {}) => ({
@@ -61,23 +61,9 @@ describe("synthesizeBadDebtWriteOffs", () => {
   });
 });
 
-describe("estimatedWriteOffDate (#1809)", () => {
-  it("följer samma fältordning som migreringen och ger ett Date", () => {
-    expect(estimatedWriteOffDate(inv())).toEqual(new Date("2026-05-01T00:00:00Z"));
-    expect(estimatedWriteOffDate({ dueAt: "2026-02-01T00:00:00Z", invoiceDate: "2026-01-01T00:00:00Z" }))
-      .toEqual(new Date("2026-02-01T00:00:00Z"));
-    expect(estimatedWriteOffDate({ createdAt: new Date("2025-12-01T00:00:00Z") })).toEqual(new Date("2025-12-01T00:00:00Z"));
-  });
-
-  it("null när inget datumfält finns", () => {
-    expect(estimatedWriteOffDate({})).toBeNull();
-  });
-});
-
-describe("serverns markörer (#1809)", () => {
-  it("orsaken och det nollställda systemid:t", () => {
+describe("migreringens markörer", () => {
+  it("orsaken och markören för recordedById", () => {
     expect(MIGRATION_REASON).toBe("Migrerad från BAD_DEBT-status (ADR 0007)");
-    expect(MIGRATION_SYSTEM_USER_ID).toBe("00000000-0000-0000-0000-000000000000");
     expect(MIGRATION_RECORDED_BY).toBe("system:bad-debt-migration");
   });
 });

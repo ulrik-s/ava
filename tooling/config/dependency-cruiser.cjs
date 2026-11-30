@@ -329,6 +329,15 @@ module.exports = {
       from: { pathNot: "^src/lib/server/routers/billingRun(/|\\.ts$)" },
       to: { path: "^src/lib/server/routers/billingRun/" },
     },
+    {
+      name: "routers-not-import-db-or-drizzle",
+      severity: "error",
+      comment:
+        "ADR 0001 (regel 1) + ADR 0020: routrar läser/skriver bara via ctx.dataStore/ctx.repos. " +
+        "De importerar aldrig Drizzle-schemat (server/db/) eller en Drizzle-implementation av ett repository.",
+      from: { path: "^src/lib/server/routers/" },
+      to: { path: "^src/lib/server/(db/|repositories/drizzle-)" },
+    },
   ],
   options: {
     // Följ type-only-imports (`import type`). Utan detta räknas inte type-

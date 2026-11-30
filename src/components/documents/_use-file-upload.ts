@@ -125,7 +125,11 @@ export function withPendingUploads(visible: readonly DocumentRecord[], pending: 
   return [...visible, ...pending.filter((d) => !ids.has(d.id))];
 }
 
-/** Placeholder-raderna medan en uppladdning pågår. */
+/**
+ * Placeholder-raderna och markeringen "Laddar upp" medan en uppladdning pågår.
+ * De har var sin livslängd (#2249): placeholdern behövs bara tills lagrets rad
+ * syns (`showStored`), markeringen tills bytes:en är uppe eller felat (`finish`).
+ */
 function usePendingUploads() {
   const [uploadingIds, setUploadingIds] = useState<Set<string>>(new Set());
   const [pendingUploads, setPendingUploads] = useState<DocumentRecord[]>([]);
@@ -133,8 +137,13 @@ function usePendingUploads() {
     setPendingUploads((p) => [...p, doc]);
     setUploadingIds((s) => new Set(s).add(doc.id));
   };
-  const remove = (id: string) => {
+  /** Lagrets rad syns: placeholdern behövs inte längre, markeringen står kvar. */
+  const showStored = (id: string) => {
     setPendingUploads((p) => p.filter((d) => d.id !== id));
+  };
+  /** Uppladdningen är klar eller felade: placeholdern och markeringen tas bort. */
+  const finish = (id: string) => {
+    showStored(id);
     setUploadingIds((s) => { const next = new Set(s); next.delete(id); return next; });
   };
   /** Byt placeholder-id mot riktigt id så raden inte hoppar. */
@@ -142,7 +151,7 @@ function usePendingUploads() {
     setUploadingIds((s) => { const next = new Set(s); next.delete(from); next.add(to); return next; });
     setPendingUploads((p) => p.map((d) => (d.id === from ? { ...d, id: asId<"DocumentId">(to) } : d)));
   };
-  return { uploadingIds, pendingUploads, add, remove, rename };
+  return { uploadingIds, pendingUploads, add, showStored, finish, rename };
 }
 
 /**
@@ -161,10 +170,24 @@ export function useFileUpload({ matterId, mutations }: {
   const pending = usePendingUploads();
   const chain = useRef<Promise<void>>(Promise.resolve());
 
-  /** Register + bytes; placeholder-raden tas bort när trädet hämtats om. */
+  /**
+   * Register; trädet hämtas om och först då tas placeholdern bort, så att
+   * lagrets rad tar över utan glapp (#2249). Vid fel städar `registerUpload`.
+   */
+  async function registerAndShow(doc: UploadResult, folderId: DocumentFolderId | null): Promise<void> {
+    await mutations.createFromFsa({ ...doc, matterId, ...(folderId ? { folderId } : {}) });
+    await utils.document.tree.invalidate({ matterId });
+    pending.showStored(doc.id);
+  }
+
+  /**
+   * Register + bytes; markeringen "Laddar upp" står kvar tills bytes:en är uppe
+   * eller felat. Bytes:en repekar `storagePath`, så trädet läses om igen innan
+   * markeringen tas bort: annars öppnar t.ex. Maila… den gamla sökvägen.
+   */
   async function registerUpload(doc: UploadResult, folderId: DocumentFolderId | null, serverBytes: Uint8Array | null): Promise<void> {
     try {
-      await mutations.createFromFsa({ ...doc, matterId, ...(folderId ? { folderId } : {}) });
+      await registerAndShow(doc, folderId);
       // Server-first: ladda upp bytes (content-adresserat) efter att metadatan
       // registrerats → repekar storagePath + triggar server-klassificering.
       if (serverBytes) {
@@ -173,7 +196,7 @@ export function useFileUpload({ matterId, mutations }: {
       }
     } finally {
       await utils.document.tree.invalidate({ matterId });
-      pending.remove(doc.id);
+      pending.finish(doc.id);
     }
   }
 
@@ -209,7 +232,7 @@ export function useFileUpload({ matterId, mutations }: {
       await registerUpload(doc, folderId, serverBytes);
       await startBackgroundJobs(doc, serverBytes);
     } catch (err) {
-      pending.remove(placeholderId);
+      pending.finish(placeholderId);
       throw err;
     }
   }

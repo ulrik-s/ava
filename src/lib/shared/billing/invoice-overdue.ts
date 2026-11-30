@@ -7,7 +7,7 @@
  * så att listan och bevakningen aldrig kan säga olika saker.
  */
 
-import { daysBetween } from "../watchlist";
+import { stockholmDaysBetween } from "../stockholm-time";
 import { isLive } from "./invoice-state-machine";
 
 /** Fakturans fält som regeln läser. Datum kan vara Date eller ISO-sträng. */
@@ -31,7 +31,7 @@ export function outstandingOre(inv: OverdueCandidate): number {
 export function overdueDays(inv: OverdueCandidate, now: Date): number | null {
   if (!isLive(inv.status) || inv.dueDate == null) return null;
   if (outstandingOre(inv) <= 0) return null;
-  const days = daysBetween(new Date(inv.dueDate), now);
+  const days = stockholmDaysBetween(new Date(inv.dueDate), now);
   return days > 0 ? days : null;
 }
 

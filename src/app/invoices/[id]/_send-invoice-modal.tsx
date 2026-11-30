@@ -13,13 +13,13 @@ import { Mail, Download, X } from "lucide-react";
 import { useState } from "react";
 
 import { useBillingQueryUtils } from "@/lib/client/billing/use-billing-query-utils";
-import { bytesToBase64 } from "@/lib/client/bytes-base64";
 import type { AgencyTemplate, FakturaPdf } from "@/lib/client/documents/faktura-pdf";
 import { downloadBytes } from "@/lib/client/download-text";
 import { useHelper, composeMailViaHelper } from "@/lib/client/helper/use-helper";
 import { fakturaOrgMeta, type FakturaOrgMeta, type FakturaOrgSettings } from "@/lib/client/kostnadsrakning/faktura-org-meta";
 import type { FakturaBreakdown, InvoiceSpecification } from "@/lib/client/kostnadsrakning/faktura-template";
 import { useTRPC } from "@/lib/client/trpc";
+import { bytesToBase64 } from "@/lib/shared/content-address";
 import { formatKr } from "@/lib/shared/kr-format";
 import type { AmountRounding, InvoicePurpose, InvoiceType } from "@/lib/shared/schemas/enums";
 import type { InvoiceId, MatterId } from "@/lib/shared/schemas/ids";
