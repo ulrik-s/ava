@@ -325,7 +325,7 @@ describe("KostnadsrakningModal — postlistan (#1889)", () => {
     expect(screen.getByText(/Utlägg inkl moms \(0 st\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByText("Generera + spara"));
     await waitFor(() => expect(createRun).toHaveBeenCalledOnce());
-    expect(createRun.mock.calls[0]?.[1]).toEqual({ timeEntryIds: ["te-h", "te-a"], expenseIds: [] });
+    expect(createRun.mock.calls[0]?.[1]).toEqual({ timeEntryIds: ["te-a", "te-h"], expenseIds: [] }); // datumordning (#2368)
   });
 
   it("dokumentet får bara ofrysta utlägg — det redan frysta är inte med", async () => {

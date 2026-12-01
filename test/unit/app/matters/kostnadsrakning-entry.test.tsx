@@ -89,6 +89,16 @@ describe("RattshjalpKrDialog — postlistan (#1889)", () => {
     expect(amountOf(/^Utlägg$/)).toMatch(/^0/);
   });
 
+  it("summan följer Markera alla (#2368): av ger 0, på igen ger allt", async () => {
+    await renderDialog();
+    const arvode = amountOf(/Arvode/);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Markera alla" }));
+    expect(amountOf(/^Utlägg$/)).toMatch(/^0/);
+    expect(amountOf(/Arvode/)).not.toBe(arvode);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Markera alla" }));
+    expect(amountOf(/Arvode/)).toBe(arvode);
+  });
+
   it("orörd lista: inga id:n, och dokumentet får de ofrysta posterna — inte det frysta utlägget", async () => {
     await renderDialog();
     fireEvent.click(screen.getByRole("button", { name: "Skapa kostnadsräkning" }));
