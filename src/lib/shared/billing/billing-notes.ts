@@ -77,6 +77,24 @@ export function beslutRegisteredNote(b: BeslutNoteInput): string {
   return `${vem} registrerat: dömt belopp ${formatKr(b.awardedOre)} (yrkat ${formatKr(b.claimedOre)})${prutning}`;
 }
 
+/** Ett belopp i beslutet, så som rättelsens anteckning visar det. */
+export interface BeslutAmounts {
+  awardedOre: number;
+  /** Registrerad prutning (negativ eller null). */
+  prutningOre: number | null | undefined;
+}
+
+/** "dömt belopp X, prutning Y" — prutningen bara när den finns. */
+function beslutAmountsText(b: BeslutAmounts): string {
+  const prutning = b.prutningOre ? `, prutning ${formatKr(Math.abs(b.prutningOre))}` : "";
+  return `dömt belopp ${formatKr(b.awardedOre)}${prutning}`;
+}
+
+/** Ett registrerat beslut rättat (#2359): det gamla och det nya beloppet. */
+export function beslutCorrectedNote(before: BeslutAmounts, after: BeslutAmounts): string {
+  return `Beslut rättat: ${beslutAmountsText(after)} (tidigare ${beslutAmountsText(before)})`;
+}
+
 export function krAppealedNote(reference: string | null | undefined): string {
   const ref = reference ? ` ${reference}` : "";
   return `Beslutet om kostnadsräkning${ref} överklagat till hovrätten`;

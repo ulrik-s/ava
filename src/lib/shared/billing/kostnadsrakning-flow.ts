@@ -11,7 +11,10 @@
  *   INSKICKAD  ──registrera beslut──▶ BESLUTAD
  *   BESLUTAD   ──skapa faktura──────▶ FAKTURERAD
  *   BESLUTAD   ──överklaga──────────▶ ÖVERKLAGAD            (endast om ej slutgiltigt)
- *   ÖVERKLAGAD ──hovrättens beslut──▶ BESLUTAD (slutgiltigt → bara faktura kvar)
+ *   ÖVERKLAGAD ──hovrättens beslut──▶ BESLUTAD (slutgiltigt → faktura eller rätta)
+ *   BESLUTAD   ──rätta beslut───────▶ BESLUTAD               (#2359, slutgiltigt behålls)
+ *   FAKTURERAD ──gör om fakturan────▶ BESLUTAD               (#2359, fakturan makulerad
+ *                                                             eller krediterad; ingen knapp)
  *
  * Speglar mönstret i {@link file://./invoice-state-machine.ts}.
  */
@@ -39,7 +42,11 @@ export type KostnadsrakningAction =
   | "REGISTRERA_BESLUT"
   | "SKAPA_FAKTURA"
   | "OVERKLAGA"
-  | "REGISTRERA_HOVRATT_BESLUT";
+  | "REGISTRERA_HOVRATT_BESLUT"
+  /** Rätta ett registrerat beslut (#2359): nya belopp, samma tillstånd. */
+  | "RATTA_BESLUT"
+  /** Fakturan ur kostnadsräkningen görs om (#2359): bara omgörningen, aldrig en knapp. */
+  | "GOR_OM_FAKTURA";
 
 /** KR:ns tillstånd: status + om beslutet är slutgiltigt (efter hovrätten). */
 export interface KostnadsrakningState {
@@ -52,10 +59,10 @@ export interface KostnadsrakningState {
 export function availableKrActions(state: KostnadsrakningState): readonly KostnadsrakningAction[] {
   switch (state.status) {
     case "INSKICKAD": return ["REGISTRERA_BESLUT"];
-    // Slutgiltigt beslut (hovrätten) → bara fakturera; annars även överklaga.
-    case "BESLUTAD": return state.slutgiltigt ? ["SKAPA_FAKTURA"] : ["SKAPA_FAKTURA", "OVERKLAGA"];
+    // Slutgiltigt beslut (hovrätten) → fakturera eller rätta; annars även överklaga.
+    case "BESLUTAD": return state.slutgiltigt ? ["SKAPA_FAKTURA", "RATTA_BESLUT"] : ["SKAPA_FAKTURA", "RATTA_BESLUT", "OVERKLAGA"];
     case "OVERKLAGAD": return ["REGISTRERA_HOVRATT_BESLUT"];
-    case "FAKTURERAD": return [];
+    case "FAKTURERAD": return ["GOR_OM_FAKTURA"];
   }
 }
 
@@ -76,7 +83,23 @@ export function applyKrAction(state: KostnadsrakningState, action: Kostnadsrakni
     // Hovrättens beslut är slutgiltigt.
     case "REGISTRERA_HOVRATT_BESLUT": return { status: "BESLUTAD", slutgiltigt: true };
     case "SKAPA_FAKTURA": return { status: "FAKTURERAD", slutgiltigt: state.slutgiltigt };
+    // Rättelsen och omgörningen ändrar inte om beslutet är slutgiltigt.
+    case "RATTA_BESLUT":
+    case "GOR_OM_FAKTURA": return { status: "BESLUTAD", slutgiltigt: state.slutgiltigt };
   }
+}
+
+/** Åtgärderna som registrerar eller rättar domstolens beslut (dialogen Registrera beslut). */
+export type KrBeslutAction = Extract<KostnadsrakningAction, "REGISTRERA_BESLUT" | "REGISTRERA_HOVRATT_BESLUT" | "RATTA_BESLUT">;
+
+/**
+ * Vilken beslutsåtgärd ett inskickat belopp är i tillståndet (#2359): i
+ * ÖVERKLAGAD hovrättens beslut, i BESLUTAD en rättelse, annars det första
+ * beslutet. `applyKrAction` avgör sedan om åtgärden är tillåten.
+ */
+export function krBeslutActionFor(state: KostnadsrakningState): KrBeslutAction {
+  if (state.status === "OVERKLAGAD") return "REGISTRERA_HOVRATT_BESLUT";
+  return state.status === "BESLUTAD" ? "RATTA_BESLUT" : "REGISTRERA_BESLUT";
 }
 
 

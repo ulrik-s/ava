@@ -22,7 +22,9 @@ import type { BillingRunType, InvoicePurpose, InvoiceStatus, InvoiceType } from 
  * läggas till med sitt eget fall.
  *   - `none`: fakturan skapades direkt (aconto, slutfaktura, rådgivning …),
  *   - `kostnadsrakning`: en KOSTNADSRAKNING-körning pekar på fakturan
- *     (domstolens beslut om en kostnadsräkning).
+ *     (domstolens beslut om en kostnadsräkning). Den görs om som andra
+ *     fakturor (#2359), men kostnadsräkningen går tillbaka till Beslutad
+ *     och dialogen säger det.
  */
 export type InvoiceOrigin = { kind: "none" } | { kind: "kostnadsrakning" };
 
@@ -75,19 +77,6 @@ function closedBlocker(f: RedoFacts): string | null {
   return null;
 }
 
-/** Skälet när fakturan bygger på domstolens beslut om en kostnadsräkning. */
-export const KOSTNADSRAKNING_REDO_REASON =
-  "Fakturan bygger på domstolens beslut om en kostnadsräkning och görs inte om här.";
-
-/**
- * Ursprung som inte görs om här, med skälet (uttömmande per `kind`). Prövas
- * först, så att skälet är detsamma som servern gav före #2357.
- */
-const ORIGIN_BLOCKERS: Readonly<Record<InvoiceOrigin["kind"], string | null>> = {
-  none: null,
-  kostnadsrakning: KOSTNADSRAKNING_REDO_REASON,
-};
-
 /** Fakturor som skapats av ett flöde som inte görs om här. */
 function flowBlocker(f: RedoFacts): string | null {
   if (f.purpose === "RADGIVNING") {
@@ -110,9 +99,10 @@ function ledgerBlocker(f: RedoFacts): string | null {
 /**
  * Hur fakturan görs om: ett obokfört utkast makuleras, en utställd (eller
  * bokförd) faktura krediteras och görs om. Annars ingen väg, med skälet.
+ * Ursprunget ändrar inte vägen (#2359), bara vad som släpps med fakturan.
  */
 export function redoOption(f: RedoFacts): RedoOption {
-  const reason = ORIGIN_BLOCKERS[f.origin.kind] ?? closedBlocker(f) ?? flowBlocker(f) ?? ledgerBlocker(f);
+  const reason = closedBlocker(f) ?? flowBlocker(f) ?? ledgerBlocker(f);
   if (reason !== null) return { kind: "blocked", reason };
   return f.status === "DRAFT" && f.ledgerRef === null ? { kind: "void" } : { kind: "credit" };
 }

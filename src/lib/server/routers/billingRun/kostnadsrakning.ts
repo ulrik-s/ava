@@ -8,12 +8,12 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import {
-  beslutRegisteredNote, invoiceCreatedNote, kostnadsrakningSubmittedNote, krAppealedNote, krVoidedNote,
+  beslutCorrectedNote, beslutRegisteredNote, invoiceCreatedNote, kostnadsrakningSubmittedNote, krAppealedNote, krVoidedNote,
 } from "@/lib/shared/billing/billing-notes";
 import { krCanCreateInvoice } from "@/lib/shared/billing/billing-todo";
 import { krGrossOre, matterKrArvodeRows } from "@/lib/shared/billing/billing-work-value";
 import { isKrWorkEntry } from "@/lib/shared/billing/kostnadsrakning";
-import { canVoidKostnadsrakning, krStateOf, type KostnadsrakningAction } from "@/lib/shared/billing/kostnadsrakning-flow";
+import { canVoidKostnadsrakning, krBeslutActionFor, krStateOf } from "@/lib/shared/billing/kostnadsrakning-flow";
 import { DEFAULT_VAT_RATE } from "@/lib/shared/billing/vat";
 import { CURRENT_ROUNDING, splitGross } from "@/lib/shared/billing/whole-kronor";
 import { forordnandeAvslutSchema } from "@/lib/shared/schemas/enums";
@@ -143,7 +143,8 @@ export const kostnadsrakningProcedures = {
   /**
    * Registrera domstolens beslut PÅ kostnadsräkningen (#828): dömt belopp +
    * ev. prutning. INSKICKAD → BESLUTAD (tingsrätten); ÖVERKLAGAD → BESLUTAD
-   * slutgiltigt (hovrätten). Skapar INGEN faktura — det är ett separat steg.
+   * slutgiltigt (hovrätten); BESLUTAD → BESLUTAD rättar beslutet (#2359).
+   * Skapar INGEN faktura — det är ett separat steg.
    */
   recordKostnadsrakningBeslut: orgProcedure
     .input(z.object({
@@ -155,16 +156,16 @@ export const kostnadsrakningProcedures = {
       return ctx.repos.transaction(async (tx) => {
         const run = await assertKostnadsrakning(tx, input.billingRunId, ctx.orgId);
         const state = krStateOf(run);
-        const action: KostnadsrakningAction = state.status === "OVERKLAGAD" ? "REGISTRERA_HOVRATT_BESLUT" : "REGISTRERA_BESLUT";
+        const action = krBeslutActionFor(state);
         const next = applyKrTransition(state, action);
         const updated = await tx.billingRuns.update(run.id, {
           kostnadsrakningStatus: next.status, beslutSlutgiltigt: next.slutgiltigt,
           awardedOre: input.awardedOre, prutningOre: input.prutningOre ?? null,
         });
-        await logMatterNote(tx, ctx, run.matterId, beslutRegisteredNote({
-          hovratt: action === "REGISTRERA_HOVRATT_BESLUT", awardedOre: input.awardedOre,
-          claimedOre: run.workValueOreAtRun, prutningOre: input.prutningOre,
-        }));
+        const beslut = { awardedOre: input.awardedOre, claimedOre: run.workValueOreAtRun, prutningOre: input.prutningOre };
+        await logMatterNote(tx, ctx, run.matterId, action === "RATTA_BESLUT"
+          ? beslutCorrectedNote({ awardedOre: run.awardedOre ?? 0, prutningOre: run.prutningOre }, beslut)
+          : beslutRegisteredNote({ ...beslut, hovratt: action === "REGISTRERA_HOVRATT_BESLUT" }));
         return { run: updated };
       });
     }),

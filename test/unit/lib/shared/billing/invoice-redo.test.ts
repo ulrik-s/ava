@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest-compat";
 import {
-  ISSUED_CANCEL_REASON, KOSTNADSRAKNING_REDO_REASON, PAID_REDO_REASON, WRITTEN_OFF_REDO_REASON, redoFactsOf, redoOption, type RedoFacts,
+  ISSUED_CANCEL_REASON, PAID_REDO_REASON, WRITTEN_OFF_REDO_REASON, redoFactsOf, redoOption, type RedoFacts,
 } from "@/lib/shared/billing/invoice-redo";
 import { asId } from "@/lib/shared/schemas/ids";
 import { releasePatch } from "@/lib/shared/time-entry-lock";
@@ -39,8 +39,8 @@ describe("redoOption", () => {
     ["betald", { status: "PAID", paidOre: 100 }, PAID_REDO_REASON],
     ["delbetald", { status: "SENT", paidOre: 1 }, PAID_REDO_REASON],
     ["kundförlust", { status: "BAD_DEBT", writtenOffOre: 100 }, WRITTEN_OFF_REDO_REASON],
-    ["utkast ur en kostnadsräkning", { origin: { kind: "kostnadsrakning" } }, KOSTNADSRAKNING_REDO_REASON],
-    ["skickad ur en kostnadsräkning", { origin: { kind: "kostnadsrakning" }, status: "SENT" }, KOSTNADSRAKNING_REDO_REASON],
+    ["betald ur en kostnadsräkning", { origin: { kind: "kostnadsrakning" }, status: "PAID", paidOre: 100 }, PAID_REDO_REASON],
+    ["avskriven ur en kostnadsräkning", { origin: { kind: "kostnadsrakning" }, status: "BAD_DEBT", writtenOffOre: 1 }, WRITTEN_OFF_REDO_REASON],
     ["delvis avskriven", { status: "SENT", writtenOffOre: 1 }, WRITTEN_OFF_REDO_REASON],
   ];
   for (const [name, facts, reason] of blocked) {
@@ -51,9 +51,11 @@ describe("redoOption", () => {
     });
   }
 
-  it("ursprunget kostnadsräkning ger serverns skäl före alla andra (som före #2357)", () => {
-    const option = redoOption({ ...base, origin: { kind: "kostnadsrakning" }, status: "CANCELLED", paidOre: 1 });
-    expect(option).toEqual({ kind: "blocked", reason: KOSTNADSRAKNING_REDO_REASON });
+  it("ursprunget kostnadsräkning görs om som andra fakturor (#2359)", () => {
+    const kr = { ...base, origin: { kind: "kostnadsrakning" } } as const;
+    expect(redoOption(kr)).toEqual({ kind: "void" });
+    expect(redoOption({ ...kr, ledgerRef: "A/1" })).toEqual({ kind: "credit" });
+    expect(redoOption({ ...kr, status: "SENT" })).toEqual({ kind: "credit" });
   });
 
   it("en ACCONTO med settlementBreakdown (acontots nedbrytning) är ingen slutreglering", () => {

@@ -125,6 +125,12 @@ function BillingDialogs({ matterId, matter, rows, dialog, setDialog, verdictRunI
   );
 }
 
+/** Beslutsdialogen för kortets körning (registrera eller rätta, #2359); ingen körning = ingen dialog. */
+function BeslutDialogFor({ rows, runId, onClose, onDone }: { rows: readonly BillingRunRow[]; runId: BillingRunId | null; onClose: () => void; onDone: () => void }) {
+  const run = rows.find((r) => r.id === runId);
+  return run ? <RecordBeslutDialog run={run} onClose={onClose} onDone={onDone} /> : null;
+}
+
 export function BillingPanel({ matterId, matter, shortcutRequested, shortcutPreferred, onShortcutDone }: Props) {
   const t = useTRPC();
   const queryClient = useQueryClient();
@@ -186,7 +192,7 @@ export function BillingPanel({ matterId, matter, shortcutRequested, shortcutPref
         onVoid: (id) => voidKr.mutate({ billingRunId: id }),
       }} />
       <MutationErrorLine error={voidKr.error} />
-      {beslutRunId && <RecordBeslutDialog billingRunId={beslutRunId} onClose={() => setBeslutRunId(null)} onDone={refetch} />}
+      <BeslutDialogFor rows={rows} runId={beslutRunId} onClose={() => setBeslutRunId(null)} onDone={refetch} />
       <RattshjalpRateSchedule matter={matter} rows={rows} />
       <RunsList matterId={matterId} rows={rows} standalone={standalone} loading={runs.isLoading} />
       <BillingDialogs matterId={matterId} matter={matter} rows={rows}

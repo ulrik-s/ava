@@ -8,6 +8,9 @@
  *   - en skickad eller bokförd faktura krediteras och görs om; därefter öppnas
  *     ärendets fakturering så att den rätta fakturan kan skapas direkt,
  *   - annars förklaras varför den inte kan göras om här.
+ * En faktura ur en kostnadsräkning (#2359) görs om på samma sätt; punkterna
+ * säger då att kostnadsräkningen går tillbaka till Beslutad, och efter en
+ * kreditering öppnas ärendets Fakturering utan någon fakturadialog.
  *
  * Mutationerna kommer som props (sidan äger dem); dialogen navigerar själv
  * till faktureringen efter en lyckad kreditering.
@@ -17,7 +20,7 @@ import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { shellPath } from "@/lib/client/demo/entity-href";
 import { BILLING_SHORTCUT_PARAM } from "@/lib/shared/billing/billing-flow";
-import { redoFactsOf, redoOption, type RedoInvoice, type RedoOption } from "@/lib/shared/billing/invoice-redo";
+import { redoFactsOf, redoOption, type InvoiceOrigin, type RedoInvoice, type RedoOption } from "@/lib/shared/billing/invoice-redo";
 import { formatKr } from "@/lib/shared/kr-format";
 import { ledgerRefOf, type LedgerRefRow } from "@/lib/shared/ledger-ref";
 import type { InvoiceType } from "@/lib/shared/schemas/enums";
@@ -34,7 +37,30 @@ interface CopyInput {
   invoiceNumber: string;
   amount: number;
   hasActivePlan: boolean;
+  /** Fakturans ursprung (`redoFactsOf`): avgör vad som släpps med den. */
+  origin: InvoiceOrigin;
 }
+
+/** Fakturans väg när den kan göras om. */
+type RedoWay = Exclude<RedoOption["kind"], "blocked">;
+
+const POSTS_BACK = "Tidsposterna och utläggen kommer tillbaka under Fakturera.";
+const KR_BACK = [
+  "Kostnadsräkningen går tillbaka till Beslutad, och dess tidsposter och utlägg hör fortfarande till den.",
+  "Prutningen enligt dom tas bort från fakturan.",
+];
+
+/** Punkterna om vad som händer efteråt, per ursprung och väg. */
+const AFTER_POINTS: Readonly<Record<InvoiceOrigin["kind"], Readonly<Record<RedoWay, readonly string[]>>>> = {
+  none: {
+    void: [POSTS_BACK, "Aconton som fakturan drog av kan dras av på nästa faktura."],
+    credit: [POSTS_BACK, "Faktureringen öppnas sedan, så att du kan skapa den rätta fakturan direkt."],
+  },
+  kostnadsrakning: {
+    void: [...KR_BACK, "Du kan sedan rätta beslutet och välja Skapa faktura på kostnadsräkningens kort."],
+    credit: [...KR_BACK, "Ärendets fakturering öppnas sedan, där du kan rätta beslutet och välja Skapa faktura på kostnadsräkningens kort."],
+  },
+};
 
 /** Dialogens text för vägen — ren funktion, så att varje läge kan prövas för sig. */
 export function redoCopy(option: RedoOption, inv: CopyInput): RedoCopy {
@@ -45,8 +71,7 @@ export function redoCopy(option: RedoOption, inv: CopyInput): RedoCopy {
         lead: `Faktura ${nr} är skapad men inte skickad eller bokförd. Makulera den och skapa en ny.`,
         points: [
           `Fakturan finns kvar som annullerad med sitt nummer ${nr}, som inte används igen.`,
-          "Tidsposterna och utläggen kommer tillbaka under Fakturera.",
-          "Aconton som fakturan drog av kan dras av på nästa faktura.",
+          ...AFTER_POINTS[inv.origin.kind].void,
         ],
         confirm: `Makulera faktura ${nr}`,
       };
@@ -56,8 +81,7 @@ export function redoCopy(option: RedoOption, inv: CopyInput): RedoCopy {
         points: [
           `En kreditfaktura på ${formatKr(-inv.amount)} får ett nytt nummer och hänvisar till faktura ${nr}, som annulleras.`,
           ...(inv.hasActivePlan ? ["Avbetalningsplanen avbryts."] : []),
-          "Tidsposterna och utläggen kommer tillbaka under Fakturera.",
-          "Faktureringen öppnas sedan, så att du kan skapa den rätta fakturan direkt.",
+          ...AFTER_POINTS[inv.origin.kind].credit,
         ],
         confirm: `Kreditera faktura ${nr} och gör om`,
       };
@@ -70,8 +94,13 @@ export function redoCopy(option: RedoOption, inv: CopyInput): RedoCopy {
   }
 }
 
-/** Faktureringsdialogen som ska öppnas för den nya fakturan: aconto för ett aconto, annars faktura. */
-export function redoBillingType(invoiceType: InvoiceType): "ACCONTO" | "FINAL" {
+/**
+ * Genvägens värde efter en kreditering: aconto för ett aconto, annars faktura.
+ * En faktura ur en kostnadsräkning (#2359) öppnar bara Fakturering (`1`), där
+ * beslutet rättas och fakturan skapas på kostnadsräkningens kort.
+ */
+export function redoBillingShortcut(invoiceType: InvoiceType, origin: InvoiceOrigin): "ACCONTO" | "FINAL" | "1" {
+  if (origin.kind === "kostnadsrakning") return "1";
   return invoiceType === "ACCONTO" ? "ACCONTO" : "FINAL";
 }
 
@@ -110,8 +139,9 @@ export function RedoInvoiceDialog({ inv, paidOre, writtenOffOre, hasActivePlan, 
   const router = useRouter();
   const [notes, setNotes] = useState("");
   const notesId = useId();
-  const option = redoOption(redoFactsOf(inv, { ledgerRef: ledgerRefOf(inv), paidOre, writtenOffOre }));
-  const copy = redoCopy(option, { invoiceNumber: inv.invoiceNumber ?? "(utan nummer)", amount: inv.amount, hasActivePlan });
+  const facts = redoFactsOf(inv, { ledgerRef: ledgerRefOf(inv), paidOre, writtenOffOre });
+  const option = redoOption(facts);
+  const copy = redoCopy(option, { invoiceNumber: inv.invoiceNumber ?? "(utan nummer)", amount: inv.amount, hasActivePlan, origin: facts.origin });
 
   const confirm = async (): Promise<void> => {
     if (option.kind === "void") {
@@ -119,7 +149,7 @@ export function RedoInvoiceDialog({ inv, paidOre, writtenOffOre, hasActivePlan, 
       return;
     }
     if (!(await attempt(() => onCredit(notes.trim() || undefined)))) return;
-    router.push(shellPath("matters", inv.matterId, undefined, { [BILLING_SHORTCUT_PARAM]: redoBillingType(inv.invoiceType) }));
+    router.push(shellPath("matters", inv.matterId, undefined, { [BILLING_SHORTCUT_PARAM]: redoBillingShortcut(inv.invoiceType, facts.origin) }));
   };
 
   return (

@@ -3,8 +3,8 @@
  */
 import { describe, it, expect } from "vitest-compat";
 import {
-  availableKrActions, canKrAction, applyKrAction, isActiveKr, krStateOf, KOSTNADSRAKNING_STATUS_LABELS,
-  type ActiveKrSource, type KostnadsrakningState,
+  availableKrActions, canKrAction, applyKrAction, isActiveKr, krBeslutActionFor, krStateOf, KOSTNADSRAKNING_STATUS_LABELS,
+  type ActiveKrSource, type KostnadsrakningAction, type KostnadsrakningState, type KostnadsrakningStatus,
 } from "@/lib/shared/billing/kostnadsrakning-flow";
 
 const inskickad: KostnadsrakningState = { status: "INSKICKAD", slutgiltigt: false };
@@ -14,20 +14,21 @@ describe("availableKrActions", () => {
     expect(availableKrActions(inskickad)).toEqual(["REGISTRERA_BESLUT"]);
   });
 
-  it("BESLUTAD (ej slutgiltigt) → skapa faktura ELLER överklaga", () => {
-    expect(availableKrActions({ status: "BESLUTAD", slutgiltigt: false })).toEqual(["SKAPA_FAKTURA", "OVERKLAGA"]);
+  it("BESLUTAD (ej slutgiltigt) → skapa faktura, rätta beslut ELLER överklaga", () => {
+    expect(availableKrActions({ status: "BESLUTAD", slutgiltigt: false })).toEqual(["SKAPA_FAKTURA", "RATTA_BESLUT", "OVERKLAGA"]);
   });
 
-  it("BESLUTAD slutgiltigt (efter hovrätten) → bara faktura, ingen ny överklagan", () => {
-    expect(availableKrActions({ status: "BESLUTAD", slutgiltigt: true })).toEqual(["SKAPA_FAKTURA"]);
+  it("BESLUTAD slutgiltigt (efter hovrätten) → faktura eller rätta, ingen ny överklagan", () => {
+    expect(availableKrActions({ status: "BESLUTAD", slutgiltigt: true })).toEqual(["SKAPA_FAKTURA", "RATTA_BESLUT"]);
   });
 
   it("ÖVERKLAGAD → bara registrera hovrättens beslut", () => {
     expect(availableKrActions({ status: "OVERKLAGAD", slutgiltigt: false })).toEqual(["REGISTRERA_HOVRATT_BESLUT"]);
   });
 
-  it("FAKTURERAD → inga åtgärder (terminalt)", () => {
-    expect(availableKrActions({ status: "FAKTURERAD", slutgiltigt: true })).toEqual([]);
+  it("FAKTURERAD → bara göra om fakturan (#2359), aldrig en ny faktura", () => {
+    expect(availableKrActions({ status: "FAKTURERAD", slutgiltigt: true })).toEqual(["GOR_OM_FAKTURA"]);
+    expect(canKrAction({ status: "FAKTURERAD", slutgiltigt: false }, "SKAPA_FAKTURA")).toBe(false);
   });
 });
 
@@ -54,8 +55,33 @@ describe("applyKrAction — övergångar", () => {
     expect(() => applyKrAction(inskickad, "SKAPA_FAKTURA")).toThrow(/inte tillåten/);
   });
 
+  const STATUSES: readonly KostnadsrakningStatus[] = ["INSKICKAD", "BESLUTAD", "OVERKLAGAD", "FAKTURERAD"];
+  const edges: ReadonlyArray<[KostnadsrakningAction, KostnadsrakningStatus]> = [["RATTA_BESLUT", "BESLUTAD"], ["GOR_OM_FAKTURA", "FAKTURERAD"]];
+  for (const [action, from] of edges) {
+    it(`${action}: ${from} → BESLUTAD och slutgiltigt behålls (#2359)`, () => {
+      for (const slutgiltigt of [true, false]) {
+        expect(applyKrAction({ status: from, slutgiltigt }, action)).toEqual({ status: "BESLUTAD", slutgiltigt });
+      }
+    });
+    it(`${action} är inte tillåten utanför ${from}`, () => {
+      for (const status of STATUSES.filter((s) => s !== from)) {
+        expect(() => applyKrAction({ status, slutgiltigt: false }, action)).toThrow(/inte tillåten/);
+      }
+    });
+  }
+
   it("kastar vid dubbel överklagan (slutgiltigt beslut)", () => {
     expect(() => applyKrAction({ status: "BESLUTAD", slutgiltigt: true }, "OVERKLAGA")).toThrow(/inte tillåten/);
+  });
+});
+
+describe("krBeslutActionFor (#2359)", () => {
+  it("väljer beslutsåtgärden ur tillståndet", () => {
+    expect(krBeslutActionFor({ status: "INSKICKAD", slutgiltigt: false })).toBe("REGISTRERA_BESLUT");
+    expect(krBeslutActionFor({ status: "OVERKLAGAD", slutgiltigt: false })).toBe("REGISTRERA_HOVRATT_BESLUT");
+    expect(krBeslutActionFor({ status: "BESLUTAD", slutgiltigt: true })).toBe("RATTA_BESLUT");
+    // FAKTURERAD: ett första beslut, som maskinen sedan nekar.
+    expect(krBeslutActionFor({ status: "FAKTURERAD", slutgiltigt: false })).toBe("REGISTRERA_BESLUT");
   });
 });
 
