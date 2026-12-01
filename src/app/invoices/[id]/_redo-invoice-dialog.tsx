@@ -11,6 +11,9 @@
  * En faktura ur en kostnadsräkning (#2359) görs om på samma sätt; punkterna
  * säger då att kostnadsräkningen går tillbaka till Beslutad, och efter en
  * kreditering öppnas ärendets Fakturering utan någon fakturadialog.
+ * Slutregleringens två fakturor ur en kostnadsräkning (#2360) görs om
+ * tillsammans: läget Gör om slutregleringen nämner båda med nummer och väg,
+ * och regelns svar för paret kommer från servern (`settlementOption`).
  *
  * Mutationerna kommer som props (sidan äger dem); dialogen navigerar själv
  * till faktureringen efter en lyckad kreditering.
@@ -20,7 +23,10 @@ import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { shellPath } from "@/lib/client/demo/entity-href";
 import { BILLING_SHORTCUT_PARAM } from "@/lib/shared/billing/billing-flow";
-import { redoFactsOf, redoOption, type InvoiceOrigin, type RedoInvoice, type RedoOption } from "@/lib/shared/billing/invoice-redo";
+import {
+  redoFactsOf, redoOption,
+  type InvoiceOrigin, type RedoFacts, type RedoInvoice, type RedoOption, type SettlementRedoPart,
+} from "@/lib/shared/billing/invoice-redo";
 import { formatKr } from "@/lib/shared/kr-format";
 import { ledgerRefOf, type LedgerRefRow } from "@/lib/shared/ledger-ref";
 import type { InvoiceType } from "@/lib/shared/schemas/enums";
@@ -41,8 +47,8 @@ interface CopyInput {
   origin: InvoiceOrigin;
 }
 
-/** Fakturans väg när den kan göras om. */
-type RedoWay = Exclude<RedoOption["kind"], "blocked">;
+/** En ensam fakturas väg när den kan göras om. */
+type RedoWay = SettlementRedoPart["way"];
 
 const POSTS_BACK = "Tidsposterna och utläggen kommer tillbaka under Fakturera.";
 const KR_BACK = [
@@ -50,17 +56,46 @@ const KR_BACK = [
   "Prutningen enligt dom tas bort från fakturan.",
 ];
 
+const KR_POINTS: Readonly<Record<RedoWay, readonly string[]>> = {
+  void: [...KR_BACK, "Du kan sedan rätta beslutet och välja Skapa faktura på kostnadsräkningens kort."],
+  credit: [...KR_BACK, "Ärendets fakturering öppnas sedan, där du kan rätta beslutet och välja Skapa faktura på kostnadsräkningens kort."],
+};
+
 /** Punkterna om vad som händer efteråt, per ursprung och väg. */
 const AFTER_POINTS: Readonly<Record<InvoiceOrigin["kind"], Readonly<Record<RedoWay, readonly string[]>>>> = {
   none: {
     void: [POSTS_BACK, "Aconton som fakturan drog av kan dras av på nästa faktura."],
     credit: [POSTS_BACK, "Faktureringen öppnas sedan, så att du kan skapa den rätta fakturan direkt."],
   },
-  kostnadsrakning: {
-    void: [...KR_BACK, "Du kan sedan rätta beslutet och välja Skapa faktura på kostnadsräkningens kort."],
-    credit: [...KR_BACK, "Ärendets fakturering öppnas sedan, där du kan rätta beslutet och välja Skapa faktura på kostnadsräkningens kort."],
-  },
+  kostnadsrakning: KR_POINTS,
+  // Slutregleringens fakturor görs om som par (`settlement`); ensamma når de aldrig hit.
+  settlement: KR_POINTS,
 };
+
+/** Punkterna efter delarna när slutregleringen görs om (#2360). */
+const SETTLEMENT_POINTS = [
+  "De aconton som klientfakturan drog av dras av igen när slutregleringen görs om.",
+  "Byråns prutningspost tas bort.",
+  "Kostnadsräkningen går tillbaka till Beslutad, så att beslutet kan rättas och Slutreglera (dom) göras igen.",
+  "Ärendets fakturering öppnas sedan.",
+];
+
+/** Vad som händer med en av slutregleringens fakturor. */
+function settlementPartPoint(part: SettlementRedoPart): string {
+  return part.way === "void"
+    ? `Faktura ${part.invoiceNumber} makuleras. Den finns kvar som annullerad med sitt nummer, som inte används igen.`
+    : `Faktura ${part.invoiceNumber} krediteras. En kreditfaktura får ett nytt nummer och hänvisar till den.`;
+}
+
+/** Texten för läget Gör om slutregleringen. */
+function settlementCopy(parts: readonly SettlementRedoPart[]): RedoCopy {
+  const numbers = parts.map((p) => p.invoiceNumber).join(" och ");
+  return {
+    lead: `Fakturorna ${numbers} skapades tillsammans när kostnadsräkningen slutreglerades. Gör om slutregleringen.`,
+    points: [...parts.map(settlementPartPoint), ...SETTLEMENT_POINTS],
+    confirm: "Gör om slutregleringen",
+  };
+}
 
 /** Dialogens text för vägen — ren funktion, så att varje läge kan prövas för sig. */
 export function redoCopy(option: RedoOption, inv: CopyInput): RedoCopy {
@@ -85,6 +120,8 @@ export function redoCopy(option: RedoOption, inv: CopyInput): RedoCopy {
         ],
         confirm: `Kreditera faktura ${nr} och gör om`,
       };
+    case "settlement":
+      return settlementCopy(option.parts);
     case "blocked":
       return { lead: option.reason, points: [] };
     default: {
@@ -100,7 +137,7 @@ export function redoCopy(option: RedoOption, inv: CopyInput): RedoCopy {
  * beslutet rättas och fakturan skapas på kostnadsräkningens kort.
  */
 export function redoBillingShortcut(invoiceType: InvoiceType, origin: InvoiceOrigin): "ACCONTO" | "FINAL" | "1" {
-  if (origin.kind === "kostnadsrakning") return "1";
+  if (origin.kind !== "none") return "1";
   return invoiceType === "ACCONTO" ? "ACCONTO" : "FINAL";
 }
 
@@ -111,8 +148,27 @@ export interface RedoDialogInvoice extends RedoInvoice, LedgerRefRow {
   amount: number;
 }
 
+/**
+ * Regelns svar i dialogen. För slutregleringens fakturor (#2360) gäller
+ * parets svar från servern (`settlementOption`): `undefined` medan det hämtas,
+ * `null` när fakturan inte hör till en kopplad slutreglering (då gäller
+ * regeln för en ensam faktura).
+ */
+export function dialogOption(facts: RedoFacts, settlementOption: RedoOption | null | undefined): RedoOption {
+  if (facts.origin.kind !== "settlement" || settlementOption === null) return redoOption(facts);
+  return settlementOption ?? { kind: "blocked", reason: "Hämtar slutregleringens fakturor …" };
+}
+
+/** Behöver vägen en anledning (en kreditfaktura skapas)? */
+function createsCredit(option: RedoOption): boolean {
+  if (option.kind === "settlement") return option.parts.some((p) => p.way === "credit");
+  return option.kind === "credit";
+}
+
 interface Props {
   inv: RedoDialogInvoice;
+  /** Slutregleringens par (#2360, `billingRun.settlementRedoOption`); se `dialogOption`. */
+  settlementOption?: RedoOption | null | undefined;
   paidOre: number;
   writtenOffOre: number;
   hasActivePlan: boolean;
@@ -122,6 +178,8 @@ interface Props {
   onVoid: () => Promise<unknown>;
   /** Kreditera och gör om, med valfri anledning på kreditfakturan. */
   onCredit: (notes: string | undefined) => Promise<unknown>;
+  /** Gör om slutregleringen (#2360), med valfri anledning på kreditfakturorna. */
+  onRedoSettlement: (notes: string | undefined) => Promise<unknown>;
   onClose: () => void;
 }
 
@@ -135,12 +193,13 @@ async function attempt(action: () => Promise<unknown>): Promise<boolean> {
   }
 }
 
-export function RedoInvoiceDialog({ inv, paidOre, writtenOffOre, hasActivePlan, isPending, error, onVoid, onCredit, onClose }: Props) {
+export function RedoInvoiceDialog(props: Props) {
+  const { inv, paidOre, writtenOffOre, hasActivePlan, isPending, error, onVoid, onClose } = props;
   const router = useRouter();
   const [notes, setNotes] = useState("");
   const notesId = useId();
   const facts = redoFactsOf(inv, { ledgerRef: ledgerRefOf(inv), paidOre, writtenOffOre });
-  const option = redoOption(facts);
+  const option = dialogOption(facts, props.settlementOption);
   const copy = redoCopy(option, { invoiceNumber: inv.invoiceNumber ?? "(utan nummer)", amount: inv.amount, hasActivePlan, origin: facts.origin });
 
   const confirm = async (): Promise<void> => {
@@ -148,7 +207,8 @@ export function RedoInvoiceDialog({ inv, paidOre, writtenOffOre, hasActivePlan, 
       await onVoid();
       return;
     }
-    if (!(await attempt(() => onCredit(notes.trim() || undefined)))) return;
+    const redo = option.kind === "settlement" ? props.onRedoSettlement : props.onCredit;
+    if (!(await attempt(() => redo(notes.trim() || undefined)))) return;
     router.push(shellPath("matters", inv.matterId, undefined, { [BILLING_SHORTCUT_PARAM]: redoBillingShortcut(inv.invoiceType, facts.origin) }));
   };
 
@@ -162,7 +222,7 @@ export function RedoInvoiceDialog({ inv, paidOre, writtenOffOre, hasActivePlan, 
             {copy.points.map((p) => <li key={p}>{p}</li>)}
           </ul>
         )}
-        {option.kind === "credit" && (
+        {createsCredit(option) && (
           <div className="mb-3">
             <label htmlFor={notesId} className="block text-xs font-medium mb-1">Anledning (valfri, står på kreditfakturan)</label>
             <textarea id={notesId} value={notes} onChange={(e) => setNotes(e.target.value)} rows={2}

@@ -5,7 +5,9 @@
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest-compat";
-import { RedoInvoiceDialog, redoBillingShortcut, redoCopy, type RedoDialogInvoice } from "@/app/invoices/[id]/_redo-invoice-dialog";
+import { RedoInvoiceDialog, dialogOption, redoBillingShortcut, redoCopy, type RedoDialogInvoice } from "@/app/invoices/[id]/_redo-invoice-dialog";
+import { SETTLEMENT_REDO_REASON, type RedoFacts, type RedoOption } from "@/lib/shared/billing/invoice-redo";
+import { asId } from "@/lib/shared/schemas/ids";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -15,17 +17,32 @@ const inv: RedoDialogInvoice = {
   creditNote: null, deductedOnFinals: [],
 };
 
-function renderDialog(over: Partial<RedoDialogInvoice> = {}, opts: { paidOre?: number; writtenOffOre?: number; plan?: boolean; error?: string } = {}) {
+interface RenderOpts { paidOre?: number; writtenOffOre?: number; plan?: boolean; error?: string; settlement?: RedoOption | null }
+
+function renderDialog(over: Partial<RedoDialogInvoice> = {}, opts: RenderOpts = {}) {
   const onVoid = vi.fn(async () => {});
   const onCredit = vi.fn(async (_notes: string | undefined) => {});
+  const onRedoSettlement = vi.fn(async (_notes: string | undefined) => {});
   const onClose = vi.fn();
   render(
     <RedoInvoiceDialog inv={{ ...inv, ...over }} paidOre={opts.paidOre ?? 0} writtenOffOre={opts.writtenOffOre ?? 0}
-      hasActivePlan={opts.plan ?? false} isPending={false} error={opts.error ?? null}
-      onVoid={onVoid} onCredit={onCredit} onClose={onClose} />,
+      hasActivePlan={opts.plan ?? false} isPending={false} error={opts.error ?? null} settlementOption={opts.settlement}
+      onVoid={onVoid} onCredit={onCredit} onRedoSettlement={onRedoSettlement} onClose={onClose} />,
   );
-  return { onVoid, onCredit, onClose };
+  return { onVoid, onCredit, onRedoSettlement, onClose };
 }
+
+/** Slutregleringens faktura (#2360): en levande körning pekar på kostnadsräkningen. */
+const settledInv: Partial<RedoDialogInvoice> = {
+  status: "DRAFT", settlementBreakdown: { x: 1 }, billingRuns: [{ type: "FINAL", status: "SENT", krBillingRunId: "kr-1" }],
+};
+const pair = (payerWay: "void" | "credit"): RedoOption => ({
+  kind: "settlement",
+  parts: [
+    { invoiceId: asId<"InvoiceId">("i-p"), invoiceNumber: "F-2026-0042", way: payerWay },
+    { invoiceId: asId<"InvoiceId">("i-k"), invoiceNumber: "F-2026-0043", way: "void" },
+  ],
+});
 
 beforeEach(() => { push.mockClear(); });
 
@@ -56,6 +73,15 @@ describe("redoCopy", () => {
     expect(credited.points.join(" ")).toMatch(/kreditfaktura.*hänvisar till faktura F-1.*tillbaka till Beslutad.*Prutningen.*fakturering öppnas.*Skapa faktura/);
   });
 
+  it("gör om slutregleringen (#2360): båda fakturorna med nummer och väg, och punkterna", () => {
+    const copy = redoCopy(pair("credit"), { ...input, origin: { kind: "settlement" } });
+    expect(copy.confirm).toBe("Gör om slutregleringen");
+    expect(copy.lead).toMatch(/Fakturorna F-2026-0042 och F-2026-0043 .*slutreglerades/);
+    expect(copy.points.join(" ")).toMatch(
+      /F-2026-0042 krediteras.*F-2026-0043 makuleras.*aconton som klientfakturan drog av dras av igen.*prutningspost tas bort.*tillbaka till Beslutad.*Slutreglera \(dom\)/,
+    );
+  });
+
   it("ingen väg: bara skälet, ingen bekräftelse", () => {
     expect(redoCopy({ kind: "blocked", reason: "Nej." }, input)).toEqual({ lead: "Nej.", points: [] });
   });
@@ -69,8 +95,24 @@ describe("redoBillingShortcut", () => {
     expect(redoBillingShortcut("STANDARD", none)).toBe("FINAL");
   });
 
-  it("ur en kostnadsräkning öppnas bara Fakturering (#2359)", () => {
+  it("ur en kostnadsräkning öppnas bara Fakturering (#2359, #2360)", () => {
     expect(redoBillingShortcut("FINAL", { kind: "kostnadsrakning" })).toBe("1");
+    expect(redoBillingShortcut("FINAL", { kind: "settlement" })).toBe("1");
+  });
+});
+
+describe("dialogOption (#2360)", () => {
+  const facts: RedoFacts = {
+    origin: { kind: "settlement" }, status: "DRAFT", invoiceType: "FINAL", purpose: null, hasSettlementBreakdown: true,
+    ledgerRef: null, hasCreditNote: false, paidOre: 0, writtenOffOre: 0, liveDeductingFinals: [],
+  };
+  it("slutreglering: parets svar; medan det hämtas ingen väg; utan par dagens skäl", () => {
+    expect(dialogOption(facts, pair("void"))).toEqual(pair("void"));
+    expect(dialogOption(facts, undefined)).toEqual({ kind: "blocked", reason: expect.stringMatching(/^Hämtar/) });
+    expect(dialogOption(facts, null)).toEqual({ kind: "blocked", reason: SETTLEMENT_REDO_REASON });
+  });
+  it("annat ursprung: regeln för en ensam faktura, parets svar spelar ingen roll", () => {
+    expect(dialogOption({ ...facts, origin: { kind: "none" }, hasSettlementBreakdown: false }, pair("void"))).toEqual({ kind: "void" });
   });
 });
 
@@ -123,6 +165,40 @@ describe("RedoInvoiceDialog per läge", () => {
     renderDialog({ billingRuns: [{ type: "KOSTNADSRAKNING" }] });
     fireEvent.click(screen.getByRole("button", { name: "Kreditera faktura F-2026-0042 och gör om" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/matters/__shell__/?id=m1&fakturera=1"));
+  });
+
+  it("slutreglering med två utkast: ingen anledning, Gör om slutregleringen, sedan Fakturering (#2360)", async () => {
+    const { onRedoSettlement, onVoid } = renderDialog(settledInv, { settlement: pair("void") });
+    expect(screen.queryByLabelText(/Anledning/)).not.toBeInTheDocument();
+    expect(screen.getByText(/F-2026-0043 makuleras/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Gör om slutregleringen" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/matters/__shell__/?id=m1&fakturera=1"));
+    expect(onRedoSettlement).toHaveBeenCalledWith(undefined);
+    expect(onVoid).not.toHaveBeenCalled();
+  });
+
+  it("slutreglering där en faktura krediteras: anledningen visas och skickas med (#2360)", async () => {
+    const { onRedoSettlement } = renderDialog(settledInv, { settlement: pair("credit") });
+    fireEvent.change(screen.getByLabelText(/Anledning/), { target: { value: "Fel beslut" } });
+    fireEvent.click(screen.getByRole("button", { name: "Gör om slutregleringen" }));
+    await waitFor(() => expect(onRedoSettlement).toHaveBeenCalledWith("Fel beslut"));
+  });
+
+  it("slutreglering blockerad: skälet med den andra fakturans nummer, ingen åtgärd (#2360)", () => {
+    renderDialog(settledInv, { settlement: { kind: "blocked", reason: "Faktura F-2026-0043 i samma slutreglering: betald." } });
+    expect(screen.getByText(/F-2026-0043 i samma slutreglering/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Gör om slutregleringen" })).not.toBeInTheDocument();
+  });
+
+  it("slutreglering som misslyckas: ingen navigering (#2360)", async () => {
+    const onRedoSettlement = vi.fn(() => Promise.reject(new Error("nej")));
+    render(
+      <RedoInvoiceDialog inv={{ ...inv, ...settledInv }} paidOre={0} writtenOffOre={0} hasActivePlan={false} isPending={false}
+        error={null} settlementOption={pair("void")} onVoid={vi.fn()} onCredit={vi.fn()} onRedoSettlement={onRedoSettlement} onClose={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Gör om slutregleringen" }));
+    await waitFor(() => expect(onRedoSettlement).toHaveBeenCalled());
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("utan nummer och med serverfel: felet visas", () => {

@@ -45,6 +45,7 @@ const PROCEDURES: Readonly<Record<string, string>> = {
   "billingRun.setVerdict": "Faktura efter dom",
   "billingRun.settleCoverage": "Slutreglering",
   "billingRun.recordInsurerPruning": "Försäkringens prutning",
+  "billingRun.redoSettlement": "Omgjord slutreglering",
   "invoiceDispatch.queue": "Utskick av faktura",
   "invoiceDispatch.recordManual": "Registrerat utskick av faktura",
   "invoiceDispatch.updateStatus": "Status för fakturautskick",

@@ -6,7 +6,9 @@
 
 import { describe, expect, it } from "vitest-compat";
 import {
-  ISSUED_CANCEL_REASON, PAID_REDO_REASON, WRITTEN_OFF_REDO_REASON, redoFactsOf, redoOption, type RedoFacts,
+  ISSUED_CANCEL_REASON, PAID_REDO_REASON, SETTLEMENT_REDO_REASON, WRITTEN_OFF_REDO_REASON,
+  isLiveDeduction, redoFactsOf, redoOption, settlementKrIdOf, settlementRedoOption,
+  type RedoFacts, type SettlementPartFacts,
 } from "@/lib/shared/billing/invoice-redo";
 import { asId } from "@/lib/shared/schemas/ids";
 import { releasePatch } from "@/lib/shared/time-entry-lock";
@@ -96,6 +98,83 @@ describe("redoFactsOf", () => {
     expect(redoFactsOf({ ...inv, billingRuns: [{ type: "FINAL" }, { type: "KOSTNADSRAKNING" }] }, ledger).origin)
       .toEqual({ kind: "kostnadsrakning" });
     expect(redoFactsOf({ ...inv, billingRuns: [{ type: "FINAL" }] }, ledger).origin).toEqual({ kind: "none" });
+  });
+});
+
+describe("ursprunget slutreglering med kostnadsräkning (#2360)", () => {
+  const ledger = { ledgerRef: null, paidOre: 0, writtenOffOre: 0 };
+  const inv = { status: "DRAFT", invoiceType: "FINAL", settlementBreakdown: { x: 1 } } as const;
+
+  it("en levande körning med krBillingRunId ger slutreglering", () => {
+    const runs = [{ type: "FINAL", status: "SENT", krBillingRunId: "kr-1" }] as const;
+    expect(redoFactsOf({ ...inv, billingRuns: runs }, ledger).origin).toEqual({ kind: "settlement" });
+    expect(settlementKrIdOf({ billingRuns: runs })).toBe("kr-1");
+  });
+
+  it("en annullerad körning, eller ingen koppling, ger ingen slutreglering", () => {
+    expect(settlementKrIdOf({ billingRuns: [{ type: "FINAL", status: "VOIDED", krBillingRunId: "kr-1" }] })).toBeNull();
+    expect(settlementKrIdOf({ billingRuns: [{ type: "FINAL", status: "SENT", krBillingRunId: null }] })).toBeNull();
+    expect(settlementKrIdOf({})).toBeNull();
+    expect(redoFactsOf({ ...inv, billingRuns: [{ type: "FINAL", krBillingRunId: null }] }, ledger).origin).toEqual({ kind: "none" });
+  });
+
+  it("ensam behåller slutregleringens faktura dagens skäl", () => {
+    expect(redoOption({ ...base, origin: { kind: "settlement" }, hasSettlementBreakdown: true }))
+      .toEqual({ kind: "blocked", reason: SETTLEMENT_REDO_REASON });
+  });
+});
+
+describe("settlementRedoOption (#2360)", () => {
+  const payerId = asId<"InvoiceId">("inv-payer");
+  const clientId = asId<"InvoiceId">("inv-client");
+  const settled: RedoFacts = { ...base, origin: { kind: "settlement" }, hasSettlementBreakdown: true };
+  const part = (id: typeof payerId, nr: string, facts: Partial<RedoFacts> = {}): SettlementPartFacts =>
+    ({ invoiceId: id, invoiceNumber: nr, facts: { ...settled, ...facts } });
+
+  it("båda utkast: båda makuleras", () => {
+    expect(settlementRedoOption([part(payerId, "F-1"), part(clientId, "F-2")], payerId)).toEqual({
+      kind: "settlement",
+      parts: [{ invoiceId: payerId, invoiceNumber: "F-1", way: "void" }, { invoiceId: clientId, invoiceNumber: "F-2", way: "void" }],
+    });
+  });
+
+  it("ett utkast och en skickad: varje del följer sin egen regel", () => {
+    const option = settlementRedoOption([part(payerId, "F-1", { status: "SENT" }), part(clientId, "F-2")], clientId);
+    expect(option).toEqual({
+      kind: "settlement",
+      parts: [{ invoiceId: payerId, invoiceNumber: "F-1", way: "credit" }, { invoiceId: clientId, invoiceNumber: "F-2", way: "void" }],
+    });
+  });
+
+  it("en betald del blockerar paret; skälet nämner den andra fakturans nummer", () => {
+    const parts = [part(payerId, "F-1", { status: "PAID", paidOre: 100 }), part(clientId, "F-2")];
+    expect(settlementRedoOption(parts, clientId)).toEqual({ kind: "blocked", reason: `Faktura F-1 i samma slutreglering: ${PAID_REDO_REASON}` });
+    expect(settlementRedoOption(parts, payerId)).toEqual({ kind: "blocked", reason: PAID_REDO_REASON });
+  });
+
+  it("en avskriven del blockerar paret", () => {
+    const parts = [part(payerId, "F-1"), part(clientId, "F-2", { status: "SENT", writtenOffOre: 1 })];
+    expect(settlementRedoOption(parts, payerId)).toEqual({ kind: "blocked", reason: `Faktura F-2 i samma slutreglering: ${WRITTEN_OFF_REDO_REASON}` });
+  });
+
+  it("en klientdel som blev kreditfaktura blockeras som i dag", () => {
+    const option = settlementRedoOption([part(payerId, "F-1"), part(clientId, "F-2", { invoiceType: "CREDIT", status: "SENT" })], clientId);
+    expect(option).toEqual({ kind: "blocked", reason: expect.stringMatching(/^En kreditfaktura kan inte göras om/) });
+  });
+
+  it("ett par som inte är två fakturor görs inte om här", () => {
+    expect(settlementRedoOption([part(payerId, "F-1")], payerId)).toEqual({ kind: "blocked", reason: SETTLEMENT_REDO_REASON });
+  });
+});
+
+describe("isLiveDeduction (#2360)", () => {
+  it("bara ett oraderat avdrag på en levande slutfaktura gäller", () => {
+    expect(isLiveDeduction({ finalInvoice: { status: "DRAFT" } })).toBe(true);
+    expect(isLiveDeduction({ deletedAt: null, finalInvoice: { status: "SENT", deletedAt: null } })).toBe(true);
+    expect(isLiveDeduction({ finalInvoice: { status: "CANCELLED" } })).toBe(false);
+    expect(isLiveDeduction({ finalInvoice: { status: "SENT", deletedAt: new Date() } })).toBe(false);
+    expect(isLiveDeduction({ deletedAt: new Date(), finalInvoice: { status: "SENT" } })).toBe(false);
+    expect(isLiveDeduction({ finalInvoice: null })).toBe(false);
   });
 });
 

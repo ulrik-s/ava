@@ -44,6 +44,8 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   "billingRun.setVerdict": "Registrera domen på ett offentligt uppdrag och skapa domstolsfakturan ur den beslutade kostnadsräkningen.",
   "billingRun.coverageSplit": "Räkna ut hur ett täckningsärende (rättshjälp eller rättsskydd) fördelas mellan klient, betalare och byråns egen förlust, värderat på det timarvode som gällde. Read-only — driver panelen; fakturorna skapas i slutregleringen.",
   "billingRun.settleCoverage": "Slutreglera ett täckningsärende när betalaren svarat: skapar klientfaktura (självrisk och prutning), betalarfaktura (försäkring eller stat) och bokar byråns förlust. Fryser allt arbete.",
+  "billingRun.settlementRedoOption": "Visa hur slutregleringens två fakturor ur en kostnadsräkning görs om tillsammans: varje fakturas väg (makuleras eller krediteras), eller varför paret inte kan göras om. Tomt när fakturan inte hör till en sådan slutreglering.",
+  "billingRun.redoSettlement": "Gör om slutregleringen ur en kostnadsräkning: båda fakturorna makuleras eller krediteras, byråns prutningspost tas bort och kostnadsräkningen går tillbaka till Beslutad, så att den kan slutregleras igen.",
   "billingRun.recordInsurerPruning": "Registrera försäkringsbolagets prutning efter slutreglering. Flyttar beloppet från försäkringsfakturan till klientfakturan — totalen är oförändrad och inga nya fakturor uppstår. Kräver befintliga slutregleringsfakturor.",
 
   // ── Kalender ─────────────────────────────────────────────────────
