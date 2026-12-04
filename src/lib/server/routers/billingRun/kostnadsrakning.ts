@@ -16,6 +16,7 @@ import { isKrWorkEntry } from "@/lib/shared/billing/kostnadsrakning";
 import { canVoidKostnadsrakning, krBeslutActionFor, krStateOf } from "@/lib/shared/billing/kostnadsrakning-flow";
 import { DEFAULT_VAT_RATE } from "@/lib/shared/billing/vat";
 import { CURRENT_ROUNDING, splitGross } from "@/lib/shared/billing/whole-kronor";
+import { isoDateOrDateTimeInput } from "@/lib/shared/schemas/common";
 import { forordnandeAvslutSchema } from "@/lib/shared/schemas/enums";
 import {
   asId, billingRunIdSchema, contactIdSchema, expenseIdSchema, matterIdSchema, timeEntryIdSchema,
@@ -23,7 +24,7 @@ import {
 } from "@/lib/shared/schemas/ids";
 import { stockholmYear } from "@/lib/shared/stockholm-time";
 import { krCourtName } from "../../billing/kr-court";
-import { krRunForordnandeAvslut, krRunGrossOre, krRunValuedMatter, valueKrRun } from "../../billing/kr-run-valuation";
+import { krRunForordnandeAvslut, krRunGrossOre, krRunValuedMatter, krYrkandeDate, valueKrRun } from "../../billing/kr-run-valuation";
 import { logMatterNote } from "../../billing/matter-note";
 import { removeVoidedKrDocuments } from "../../billing/void-kr-documents";
 import { emit } from "../../events/emit";
@@ -73,6 +74,8 @@ export const kostnadsrakningProcedures = {
       expenseIds: z.array(expenseIdSchema).optional(),
       // Domstolen vald i dialogen (#1891), bara till anteckningen; utan fältet ärendets.
       courtContactId: contactIdSchema.optional(),
+      // Kostnadsräkningens datum (#2372), i dag eller framåt; utan fältet anropstiden.
+      yrkandeDate: isoDateOrDateTimeInput.optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       return ctx.repos.transaction(async (tx) => {
@@ -89,15 +92,16 @@ export const kostnadsrakningProcedures = {
         // beredskapen, räknat med SAMMA funktion som dokumentet.
         // Avrundat per rad till hela kronor som kostnadsräkningens dokument (#1218).
         const now = callTime(ctx);
-        const valuation = valueKrRun(matter, work, input, now);
+        const yrkande = krYrkandeDate(ctx, input.yrkandeDate);
+        const valuation = valueKrRun(matter, work, input, yrkande);
         if (Object.keys(valuation.matterPatch).length > 0) await tx.matters.update(input.matterId, valuation.matterPatch);
         const grossValue = krRunGrossOre(valuation, () =>
-          krGrossOre(work, matterKrArvodeRows(krRunValuedMatter(matter, valuation, input), work, now)));
+          krGrossOre(work, matterKrArvodeRows(krRunValuedMatter(matter, valuation, input), work, yrkande)));
         const run = await tx.billingRuns.create({
           id: asId<"BillingRunId">(newRowId(ctx, "billingRun")),
           matterId: input.matterId, type: "KOSTNADSRAKNING", recipient: "DOMSTOL",
           status: "PENDING_VERDICT", kostnadsrakningStatus: "INSKICKAD", workValueOreAtRun: grossValue,
-          reference: await tx.billingRuns.nextKrReference(ctx.orgId, stockholmYear(now)),
+          reference: await tx.billingRuns.nextKrReference(ctx.orgId, stockholmYear(yrkande)),
           proposedAmountOre: grossValue, amountOre: grossValue,
           invoiceId: null, deductedBillingRunIds: [],
           // Avslutet bara i egen kolumn (#2180, contract #2192); anteckningen är juristens.
@@ -107,7 +111,7 @@ export const kostnadsrakningProcedures = {
         // lämnar "Upparbetat ofakturerat". Dom/slutreglering läser raderna via
         // körningen (fetchWorkByRun), inte som ofryst.
         await freezeSelectedWork(tx, { matterId: input.matterId, selected, runId: run.id, now });
-        await logMatterNote(tx, ctx, input.matterId, kostnadsrakningSubmittedNote(run.reference, court, grossValue));
+        await logMatterNote(tx, ctx, input.matterId, kostnadsrakningSubmittedNote(run.reference, court, grossValue), yrkande);
         return { run };
       });
     }),
