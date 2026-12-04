@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { FileDown } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { DocumentBrowser } from "@/components/documents/document-browser";
@@ -81,7 +80,7 @@ export default function MatterDetailClient({ id: paramId }: { id: string }) {
     receivables: () => <ExpectedReceivablesSection matterId={id} isCourtMatter={isCourtMatter(m)} />,
     watch: () => <WatchSection matterId={id} />,
     contacts: () => <ContactsSection matterId={id} contacts={m.contacts} matterTitle={m.title} />,
-    documents: () => <DocumentBrowser matterId={id} />,
+    documents: () => <DocumentBrowser matterId={id} onCreateDocument={() => setShowGenerateModal(true)} />,
     events: () => <EventsPanel matterId={id} />,
     suggestions: () => <SuggestionsPanel matterId={id} />,
     notes: () => <ServiceNotesSection matterId={id} />,
@@ -99,7 +98,7 @@ export default function MatterDetailClient({ id: paramId }: { id: string }) {
             <div className="mb-1">
               <Link href="/matters" className="text-xs text-blue-600 hover:underline">&larr; Tillbaka till ärenden</Link>
             </div>
-            <MatterHeader matter={m} klient={klient} contacts={m.contacts} onOpenGenerate={() => setShowGenerateModal(true)} />
+            <MatterHeader matter={m} klient={klient} contacts={m.contacts} />
           </>
         )}
       />
@@ -130,7 +129,6 @@ interface HeaderProps {
   /** Alla ärendets kontakter — styr om försäkringsreferensen visas (#1511)
    *  och ger försäkringsbolaget i betalningsraden (#1518). */
   contacts: readonly NamedMatterContact[];
-  onOpenGenerate: () => void;
 }
 
 /** Klient + ärendetyp-raden under titeln. Utbruten ur MatterHeader så dess
@@ -147,11 +145,12 @@ function MatterClientLine({ klient, matterType }: { klient: MatterContact[]; mat
   );
 }
 
-/** Taxa-badge + status-badge + status-/genererings-actions (höger sida av
- *  headern). Utbruten ur MatterHeader (status-ternarierna). */
-function MatterHeaderActions({ m, isPending, onClose, onReopen, onGenerate }: {
+/** Taxa-badge + status-badge + status-actions (höger sida av headern).
+ *  Utbruten ur MatterHeader (status-ternarierna). Nytt dokument skapas
+ *  från Dokument-panelens lila rad (#2385). */
+function MatterHeaderActions({ m, isPending, onClose, onReopen }: {
   m: HeaderProps["matter"]; isPending: boolean;
-  onClose: () => void; onReopen: () => void; onGenerate: () => void;
+  onClose: () => void; onReopen: () => void;
 }) {
   return (
     <div className="flex items-center gap-2">
@@ -181,17 +180,11 @@ function MatterHeaderActions({ m, isPending, onClose, onReopen, onGenerate }: {
           Återöppna
         </button>
       ) : null}
-      <button
-        onClick={onGenerate}
-        className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium bg-white border border-gray-300 rounded-full hover:bg-gray-50 text-gray-700"
-      >
-        <FileDown size={13} /> Generera dokument
-      </button>
     </div>
   );
 }
 
-function MatterHeader({ matter: m, klient, contacts, onOpenGenerate }: HeaderProps) {
+function MatterHeader({ matter: m, klient, contacts }: HeaderProps) {
   // Avsluta och Återöppna delas med Att åtgärda (#2100).
   const status = useMatterStatusActions();
 
@@ -219,7 +212,6 @@ function MatterHeader({ matter: m, klient, contacts, onOpenGenerate }: HeaderPro
           isPending={status.isPending}
           onClose={() => status.close({ id: m.id, title: m.title })}
           onReopen={() => status.reopen(m.id)}
-          onGenerate={onOpenGenerate}
         />
       </div>
       {/* Takvarningen för både rättshjälp och rättsskydd, oavsett öppen panel (#1520, #1732). */}
