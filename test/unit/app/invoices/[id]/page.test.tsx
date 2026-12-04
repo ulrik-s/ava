@@ -84,6 +84,12 @@ function renderWithTrpc(ui: ReactElement): FakeTrpcRender {
     "invoice.getById": () => invoiceReply(),
     ...Object.fromEntries(MUTATIONS.map((key) => [`invoice.${key}`, mutationReply(key)])),
     "invoiceDispatch.list": () => [],
+    // Slutregleringens par (#2360): båda utkasten makuleras.
+    "billingRun.settlementRedoOption": () => ({
+      kind: "settlement",
+      parts: [{ invoiceId: "i1", invoiceNumber: "F-2026-0009", way: "void" }, { invoiceId: "i2", invoiceNumber: "F-2026-0010", way: "void" }],
+    }),
+    "billingRun.redoSettlement": () => ({ voided: [], credits: [] }),
     // Utskicksmodalen (#392): köningen lyckas direkt.
     "invoiceDispatch.queue": () => ({}),
     "invoiceDispatch.recordManual": () => ({}),
@@ -312,6 +318,19 @@ describe("InvoiceDetailPage", () => {
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/matters/__shell__/?id=m1&fakturera=FINAL"));
     expect(inputsTo("creditAndRedo")).toEqual([{ invoiceId: "i1", notes: "Felaktig fakturering" }]);
     expect(invalidated()).toEqual(REFETCH_ALL);
+  });
+
+  it("Gör om slutregleringen: parets väg från servern, omgörningen och Fakturering (#2360)", async () => {
+    invoiceData = {
+      ...baseInvoice, status: "DRAFT", invoiceType: "FINAL", invoiceNumber: "F-2026-0009", matterId: "m1",
+      billingRuns: [{ type: "FINAL", status: "SENT", krBillingRunId: "kr-1" }],
+    };
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Fel på fakturan\?/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Gör om slutregleringen" }));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/matters/__shell__/?id=m1&fakturera=1"));
+    expect(view ? callsTo(view.fake, "billingRun.redoSettlement").map(asRecord) : []).toEqual([{ invoiceId: "i1" }]);
+    expect(view ? callsTo(view.fake, "billingRun.settlementRedoOption").map(asRecord) : []).toEqual([{ invoiceId: "i1" }]);
   });
 
   it("Makulera ett utkast: dialogen förklarar och makulerar, utan navigering (#2260)", async () => {

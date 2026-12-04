@@ -16,6 +16,7 @@ import { EntityLink } from "@/lib/client/demo/entity-link";
 import { useRouteId } from "@/lib/client/demo/use-route-id";
 import { useTRPC } from "@/lib/client/trpc";
 import { creditNoteOf, invoiceLedger } from "@/lib/shared/billing/invoice-detail-ledger";
+import { settlementKrIdOf } from "@/lib/shared/billing/invoice-redo";
 import { invoiceBreakdown } from "@/lib/shared/billing/settlement-view";
 import { roundingOf } from "@/lib/shared/billing/whole-kronor";
 import { ledgerRefOf } from "@/lib/shared/ledger-ref";
@@ -70,12 +71,14 @@ function useInvoiceDetail(id: InvoiceId) {
   // "Fel på fakturan?" (#2260): makulera stänger dialogen; kreditera och gör om navigerar vidare.
   const voidDraft = useMutation(t.invoice.voidDraft.mutationOptions(closing(() => setShowRedo(false))));
   const creditAndRedo = useMutation(t.invoice.creditAndRedo.mutationOptions(closing(() => {})));
+  // Gör om slutregleringen (#2360): navigerar vidare som krediteringen.
+  const redoSettlement = useMutation(t.billingRun.redoSettlement.mutationOptions(closing(() => {})));
 
   return {
     onDispatchRecorded, error, setError,
     show: { payment: showPayment, plan: showPlan, redo: showRedo, writeOff: showWriteOff, send: showSend },
     setShowPayment, setShowPlan, setShowRedo, setShowWriteOff, setShowSend,
-    recordPayment, createPlan, cancelPlan, setStatus, writeOff, voidDraft, creditAndRedo,
+    recordPayment, createPlan, cancelPlan, setStatus, writeOff, voidDraft, creditAndRedo, redoSettlement,
   };
 }
 type InvoiceDetailState = ReturnType<typeof useInvoiceDetail>;
@@ -148,6 +151,25 @@ function InvoiceSummaryCard({ inv, ledger, s }: { inv: Inv; ledger: LedgerView; 
 }
 
 
+/**
+ * "Fel på fakturan?" (#2260). För slutregleringens fakturor (#2360) hämtas
+ * parets väg från servern, så att dialogen visar samma svar som omgörningen.
+ */
+function RedoModal({ inv, ledger, s }: { inv: Inv; ledger: LedgerView; s: InvoiceDetailState }) {
+  const t = useTRPC();
+  const pair = useQuery(t.billingRun.settlementRedoOption.queryOptions({ invoiceId: inv.id }, { enabled: settlementKrIdOf(inv) !== null }));
+  const notesOf = (notes: string | undefined) => ({ invoiceId: inv.id, ...(notes ? { notes } : {}) });
+  return (
+    <RedoInvoiceDialog inv={inv} paidOre={ledger.paidSum} writtenOffOre={ledger.writtenOffSum} hasActivePlan={inv.paymentPlan?.status === "ACTIVE"}
+      settlementOption={pair.data}
+      isPending={s.voidDraft.isPending || s.creditAndRedo.isPending || s.redoSettlement.isPending} error={s.error}
+      onVoid={() => s.voidDraft.mutateAsync({ invoiceId: inv.id })}
+      onCredit={(notes) => s.creditAndRedo.mutateAsync(notesOf(notes))}
+      onRedoSettlement={(notes) => s.redoSettlement.mutateAsync(notesOf(notes))}
+      onClose={() => { s.setShowRedo(false); s.setError(null); }} />
+  );
+}
+
 /** Alla åtgärds-modals (betalning, kredit, plan, avskrivning, skicka). */
 function InvoiceModals({ inv, ledger, s }: { inv: Inv; ledger: LedgerView; s: InvoiceDetailState }) {
   return (
@@ -156,13 +178,7 @@ function InvoiceModals({ inv, ledger, s }: { inv: Inv; ledger: LedgerView; s: In
         <PaymentModal invoiceId={inv.id} isPending={s.recordPayment.isPending} error={s.error}
           onSubmit={(data) => s.recordPayment.mutate(data)} onClose={() => s.setShowPayment(false)} />
       )}
-      {s.show.redo && (
-        <RedoInvoiceDialog inv={inv} paidOre={ledger.paidSum} writtenOffOre={ledger.writtenOffSum} hasActivePlan={inv.paymentPlan?.status === "ACTIVE"}
-          isPending={s.voidDraft.isPending || s.creditAndRedo.isPending} error={s.error}
-          onVoid={() => s.voidDraft.mutateAsync({ invoiceId: inv.id })}
-          onCredit={(notes) => s.creditAndRedo.mutateAsync({ invoiceId: inv.id, ...(notes ? { notes } : {}) })}
-          onClose={() => { s.setShowRedo(false); s.setError(null); }} />
-      )}
+      {s.show.redo && <RedoModal inv={inv} ledger={ledger} s={s} />}
       {s.show.plan && (
         <PlanModal invoiceId={inv.id} isPending={s.createPlan.isPending} error={s.error}
           onSubmit={(data) => s.createPlan.mutate(data)} onClose={() => s.setShowPlan(false)} />

@@ -21,6 +21,7 @@
  *   • invoices        — acontofaktura och slutfaktura
  *   • kostnadsrakning — kostnadsräkningen till domstol och beslutet
  *   • settlement      — avräkningen mot rättsskyddet (bokningen i settlement-invoices)
+ *   • settlement-redo — gör om slutregleringens fakturor ur en kostnadsräkning (#2360)
  *   • pruning         — försäkringsbolagets prutning efter slutregleringen
  *   • shared          — hjälpare som flera moduler delar
  */
@@ -30,11 +31,13 @@ import { kostnadsrakningProcedures } from "./billingRun/kostnadsrakning";
 import { pruningProcedures } from "./billingRun/pruning";
 import { readProcedures } from "./billingRun/read";
 import { settlementProcedures } from "./billingRun/settlement";
+import { settlementRedoProcedures } from "./billingRun/settlement-redo";
 
 export const billingRunRouter = router({
   ...readProcedures,
   ...invoiceProcedures,
   ...kostnadsrakningProcedures,
   ...settlementProcedures,
+  ...settlementRedoProcedures,
   ...pruningProcedures,
 });

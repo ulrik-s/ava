@@ -18,7 +18,8 @@
  * av scenariodispatchern (#882), inte av den här filen.
  */
 
-import { DEMO_BASE_URL, fetchDemoSeed, matterWithKrStatus, seedDemoLogin, test, expect, showPanel } from "./_demo-test";
+import type { Page } from "@playwright/test";
+import { DEMO_BASE_URL, fetchDemoSeed, matterWithKrStatus, seedDemoLogin, test, expect, showPanel, type DemoSeed } from "./_demo-test";
 
 /** Belopp domstolen dömer ut respektive prutar, i kronor. */
 const AWARDED_KR = 12_000;
@@ -187,3 +188,71 @@ test("faktura ur en kostnadsräkning: makulera, tillbaka till Beslutad, och rät
   await expect(dialog).toBeHidden({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: /^Rätta beslut$/ })).toBeVisible();
 });
+
+/**
+ * Rättshjälp: slutregleringens fakturor ur en kostnadsräkning görs om
+ * tillsammans och slutregleras igen (#2360).
+ *
+ *   Betalarens faktura → "Fel på fakturan?" → Gör om slutregleringen (båda
+ *   fakturorna nämns) → ärendets Fakturering: kostnadsräkningen är Beslutad
+ *   igen → Skapa faktura (Slutreglera ärende) → nya fakturor.
+ *
+ * Slutregleringen slås upp ur seeden: en kopplad slutreglering (`krBillingRunId`)
+ * där båda fakturorna är slutfakturor utan inbetalningar. Seeden ändras inte.
+ */
+interface SettledSeed extends DemoSeed {
+  invoices: Array<DemoSeed["invoices"][number] & { invoiceType?: string }>;
+  billingRuns: Array<DemoSeed["billingRuns"][number] & { invoiceId?: string | null; krBillingRunId?: string | null; recipient?: string }>;
+  payments?: Array<{ invoiceId: string }>;
+  writeOffs?: Array<{ invoiceId: string }>;
+}
+
+/** Betalarens faktura i en slutreglering som kan göras om, och dess ärende. */
+function redoableSettlement(seed: SettledSeed): { matterId: string; payerInvoiceId: string } {
+  const touched = new Set([...(seed.payments ?? []), ...(seed.writeOffs ?? [])].map((p) => p.invoiceId));
+  const finals = new Set(seed.invoices.filter((i) => i.invoiceType === "FINAL" && !touched.has(i.id)).map((i) => i.id));
+  const runs = seed.billingRuns.filter((r) => r.type === "FINAL" && r.krBillingRunId && r.invoiceId);
+  for (const payer of runs.filter((r) => r.recipient !== "KLIENT")) {
+    const pair = runs.filter((r) => r.krBillingRunId === payer.krBillingRunId && r.matterId === payer.matterId);
+    if (pair.length === 2 && pair.every((r) => finals.has(r.invoiceId ?? ""))) {
+      return { matterId: payer.matterId, payerInvoiceId: payer.invoiceId ?? "" };
+    }
+  }
+  throw new Error("seeden saknar en slutreglering ur en kostnadsräkning med två obetalda slutfakturor");
+}
+
+test("rättshjälp: gör om slutregleringen och slutreglera igen", async ({ page, baseURL }) => {
+  const base = (baseURL ?? DEMO_BASE_URL).replace(/\/+$/, "");
+  await seedDemoLogin(page, base);
+  const { matterId, payerInvoiceId } = redoableSettlement(await fetchDemoSeed(page, base));
+
+  // Fel på fakturan? → Gör om slutregleringen: båda fakturorna nämns.
+  await page.goto(`${base}/invoices/${payerInvoiceId}/`, { waitUntil: "load" });
+  await page.getByRole("button", { name: "Fel på fakturan?" }).click({ timeout: 30_000 });
+  const redo = page.getByRole("dialog");
+  await expect(redo.getByText(/skapades tillsammans när kostnadsräkningen slutreglerades/)).toBeVisible({ timeout: 15_000 });
+  await expect(redo.getByText(/krediteras\. En kreditfaktura/)).toHaveCount(2);
+  await expect(redo.getByText(/dras av igen/)).toBeVisible();
+  await redo.getByRole("button", { name: "Gör om slutregleringen" }).click();
+
+  // Ärendets fakturering: kostnadsräkningen är Beslutad igen och slutregleras på nytt.
+  await expect(page).toHaveURL(new RegExp(`id=${matterId}`), { timeout: 20_000 });
+  await page.goto(`${base}/matters/${matterId}/`, { waitUntil: "load" });
+  await showPanel(page, "Fakturering");
+  await expect(page.getByRole("cell", { name: "Beslutad", exact: true }).first()).toBeVisible({ timeout: 30_000 });
+  const invoiceLinks = page.locator('main a[href*="/invoices/"]');
+  const before = await invoiceLinks.count();
+  await settleFromKrCard(page);
+  await expect(async () => {
+    expect(await invoiceLinks.count()).toBeGreaterThan(before);
+  }).toPass({ timeout: 20_000 });
+});
+
+/** "Skapa faktura" på kostnadsräkningens kort öppnar slutregleringen; fakturorna skapas. */
+async function settleFromKrCard(page: Page): Promise<void> {
+  await page.getByRole("button", { name: /^Skapa faktura$/ }).click({ timeout: 30_000 });
+  const dialog = page.getByRole("dialog").filter({ hasText: "Slutreglera ärende" });
+  await expect(dialog).toBeVisible({ timeout: 15_000 });
+  await dialog.getByRole("button", { name: "Skapa fakturor" }).click();
+  await expect(dialog).toBeHidden({ timeout: 30_000 });
+}
