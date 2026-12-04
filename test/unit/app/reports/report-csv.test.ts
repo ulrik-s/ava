@@ -5,7 +5,7 @@
 
 import { describe, expect, it, vi } from "vitest-compat";
 import {
-  COLUMN_LABELS, exportReportCsv, matterLabel, type Report, reportCsvRows, SECTION_TITLES, sumOf, weekLabel,
+  COLUMN_LABELS, exportReportCsv, type Report, reportCsvRows, SECTION_TITLES, sumOf, weekLabel,
 } from "@/app/reports/_report-csv";
 import { toCsv } from "@/lib/shared/csv";
 import { asId } from "@/lib/shared/schemas/ids";
@@ -97,8 +97,7 @@ describe("hjälparna som tabellerna delar", () => {
     expect(sumOf([], () => 1)).toBe(0);
   });
 
-  it("matterLabel och weekLabel", () => {
-    expect(matterLabel({ matterNumber: "2026-0001", title: "Bodelning" })).toBe("2026-0001 — Bodelning");
+  it("weekLabel", () => {
     expect(weekLabel({ isoYear: 2026, week: 3 })).toBe("2026-v03");
   });
 });
