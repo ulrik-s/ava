@@ -301,6 +301,27 @@ test("Startsidan: Stapeldiagram visar dagens stapel vald, tas bort med × och ko
   await expect(chartTab).toBeVisible();
 });
 
+// #2386: staplarna sprids jämnt över rutans bredd i stället för att samlas till vänster.
+test("Startsidan: Stapeldiagrammet sprider veckans staplar jämnt över rutans bredd", async ({ page }) => {
+  await page.setViewportSize({ width: 1470, height: 956 });
+  await seedDemoLogin(page, BASE);
+  await page.goto(`${BASE}/`);
+  await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "Vecka" }).click();
+  const bars = page.getByRole("button", { name: /^\p{L}+ \d{1,2} \p{L}+: [\d,]+ h$/u });
+  await expect(bars).toHaveCount(7, { timeout: 30_000 });
+  // Stapelns förälder är raden, och radens förälder är rutan som skrollar i sidled.
+  const box = await bars.first().locator("xpath=../..").boundingBox();
+  const first = await bars.first().boundingBox();
+  const last = await bars.last().boundingBox();
+  if (!box || !first || !last) throw new Error("diagrammet syns inte");
+  const left = first.x - box.x;
+  const right = box.x + box.width - (last.x + last.width);
+  expect(Math.abs(left - right)).toBeLessThanOrEqual(8);
+  expect(left).toBeGreaterThan(8);
+  expect(right).toBeLessThan(box.width / 8);
+  for (const b of await bars.all()) expect((await b.boundingBox())?.width).toBe(40);
+});
+
 test("tidssidan visar registrerad tid i decimaltimmar", async ({ page }) => {
   await page.goto(`${BASE}/time/`);
   // Sidan öppnas på idag (#2096); en tidig Från visar alla demons poster.
