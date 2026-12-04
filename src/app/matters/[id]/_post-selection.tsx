@@ -11,6 +11,8 @@
  */
 
 import { useMemo, useState } from "react";
+import { selectAllState, type SelectAllState } from "@/components/ui/data-table-logic";
+import { SelectAllCheckbox } from "@/components/ui/data-table-selection";
 import { postsInDateRange } from "@/lib/shared/billing/billing-post-selection";
 import { formatKr } from "@/lib/shared/kr-format";
 import { stockholmDay } from "@/lib/shared/stockholm-time";
@@ -35,6 +37,10 @@ export interface PostSelection {
   setFrom: (v: string) => void;
   setTo: (v: string) => void;
   toggle: (key: string, checked: boolean) => void;
+  /** Läget för "Markera alla" (#2368). */
+  allState: SelectAllState;
+  /** "Markera alla": tömmer intervallet; alla valda → inget valt, annars orört (allt). */
+  toggleAll: () => void;
   /** Det som skickas till servern. */
   ids: SelectedPostIds;
 }
@@ -55,10 +61,16 @@ export function usePostSelection(proposal: ProposalPosts | undefined): PostSelec
   };
   const toggle = (key: string, checked: boolean): void =>
     setPosts((prev) => { const base = prev ?? allKeys; return checked ? [...base, key] : base.filter((k) => k !== key); });
+  const selected = posts ?? allKeys;
+  const allState = selectAllState(new Set(selected), allKeys);
+  const toggleAll = (): void => {
+    setRange({ from: "", to: "" });
+    setPosts(allState === "all" ? [] : null);
+  };
   return {
-    rows, selected: posts ?? allKeys, from: range.from, to: range.to,
+    rows, selected, from: range.from, to: range.to,
     setFrom: (v) => applyRange(v, range.to), setTo: (v) => applyRange(range.from, v),
-    toggle, ids: splitSelectedPosts(posts),
+    toggle, allState, toggleAll, ids: splitSelectedPosts(posts),
   };
 }
 
@@ -73,6 +85,10 @@ export function UnbilledPosts({ selection, loading }: { selection: PostSelection
       <div className="block text-xs text-gray-500 mb-1">{`Poster att fakturera (${selected.length}/${rows.length} valda)`}</div>
       <DateRange selection={selection} />
       <div className="space-y-1 max-h-40 overflow-y-auto rounded border border-gray-200 bg-gray-50 px-2 py-1.5">
+        <label className="flex items-center gap-2 border-b border-gray-300 pb-1 text-xs font-semibold cursor-pointer">
+          <SelectAllCheckbox state={selection.allState} onToggle={selection.toggleAll} />
+          <span>Markera alla</span>
+        </label>
         {rows.map((p) => (
           <label key={p.id} className="flex items-center justify-between gap-2 text-xs cursor-pointer">
             <span className="flex items-center gap-2 min-w-0">
@@ -141,5 +157,13 @@ function unbilledRows(proposal: ProposalPosts | undefined): PostRow[] {
   const exp = proposal.expenses
     .filter((e) => e.billable)
     .map((e) => ({ id: `ex-${e.id}`, label: e.description || "Utlägg", valueOre: e.amount, date: e.date }));
-  return [...time, ...exp];
+  return [...time, ...exp].sort(byShownDay);
+}
+
+/**
+ * Gemensam datumordning (#2368): dagen som visas i raden, äldst först.
+ * Stabil sortering: samma dag behåller tidsposter före utlägg och serverns ordning.
+ */
+function byShownDay(a: PostRow, b: PostRow): number {
+  return stockholmDay(new Date(a.date)).localeCompare(stockholmDay(new Date(b.date)));
 }

@@ -148,6 +148,13 @@ test("faktura med datumintervall: bara posterna inom intervallet faktureras (#18
   const inRange = days.filter((d) => d <= OLD_DAY).length;
   expect(inRange).toBeGreaterThan(0);
   expect(inRange, "intervallet ska dela listan").toBeLessThan(total);
+  // Gemensam datumordning och Markera alla (#2368).
+  expect(days, "datumen stiger").toEqual([...days].sort());
+  const allBox = dialog.getByRole("checkbox", { name: "Markera alla" });
+  await allBox.click();
+  await expect(dialog.getByText(`Poster att fakturera (0/${total} valda)`)).toBeVisible();
+  await allBox.click();
+  await expect(dialog.getByText(`Poster att fakturera (${total}/${total} valda)`)).toBeVisible();
 
   await dialog.getByLabel("Till och med").fill(OLD_DAY);
   await expect(dialog.getByText(`Poster att fakturera (${inRange}/${total} valda)`)).toBeVisible();

@@ -291,16 +291,14 @@ describe("BillingDialog — FINAL", () => {
 
   it("avmarkera ett aconto → utesluts ur avdragen", async () => {
     await renderDialog(<BillingDialog matterId={asId<"MatterId">("m1")} type="FINAL" existingAccontos={accontos} meta={meta} onClose={() => {}} />);
-    const boxes = screen.getAllByRole("checkbox"); // [post te-1, post ex-1, aconto br-1, aconto br-2]
-    fireEvent.click(boxes[2]!); // avmarkera br-1 (första aconto efter de 2 posterna)
+    fireEvent.click(screen.getByRole("checkbox", { name: /^1.000,00.kr \(KLIENT\)/ })); // avmarkera br-1
     fireEvent.click(screen.getByRole("button", { name: "Skapa faktura" }));
     await expectCalled("billingRun.createFinal", expect.objectContaining({ deductedBillingRunIds: ["br-2"] }));
   });
 
   it("per-post-val: avmarkera en post → bara valda id:n i payloaden (#734)", async () => {
     await renderDialog(<BillingDialog matterId={asId<"MatterId">("m1")} type="FINAL" existingAccontos={[]} meta={meta} onClose={() => {}} />);
-    const boxes = screen.getAllByRole("checkbox"); // [post te-1, post ex-1]
-    fireEvent.click(boxes[1]!); // avmarkera utlägget ex-1
+    fireEvent.click(screen.getByRole("checkbox", { name: /Ansökningsavgift/ })); // avmarkera utlägget ex-1
     fireEvent.click(screen.getByRole("button", { name: "Skapa faktura" }));
     await expectCalled("billingRun.createFinal", expect.objectContaining({ timeEntryIds: ["te-1"], expenseIds: [] }));
   });

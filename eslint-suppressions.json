@@ -1289,7 +1289,7 @@
   },
   "test/unit/app/matters/billing-dialog.test.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 7
+      "count": 5
     }
   },
   "test/unit/app/matters/billing-panel.test.tsx": {

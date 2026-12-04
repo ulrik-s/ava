@@ -4,11 +4,11 @@
  * kolumnmenyn. Utan `selection` finns inga kryssrutor alls.
  */
 
-import { act, fireEvent, renderHook, screen, within, type RenderResult } from "@testing-library/react";
+import { act, fireEvent, render as plainRender, renderHook, screen, within, type RenderResult } from "@testing-library/react";
 import { useState, type ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest-compat";
 import { DataTable, type Column } from "@/components/ui/data-table";
-import { useRowSelection } from "@/components/ui/data-table-selection";
+import { SelectAllCheckbox, useRowSelection } from "@/components/ui/data-table-selection";
 import { rowWith } from "../../helpers/data-table";
 import { renderWithSeededTrpc, seedDataTable } from "../../helpers/trpc-seeded";
 
@@ -163,5 +163,27 @@ describe("useRowSelection", () => {
     const first = result.current.clear;
     rerender();
     expect(result.current.clear).toBe(first);
+  });
+});
+
+describe("SelectAllCheckbox (#2368)", () => {
+  it("speglar läget: ikryssad vid all, delvis vid some, tom vid none", () => {
+    const { rerender } = plainRender(<SelectAllCheckbox state="all" onToggle={() => {}} />);
+    expect(allBox().checked).toBe(true);
+    expect(allBox().indeterminate).toBe(false);
+    expect(allBox().disabled).toBe(false);
+    rerender(<SelectAllCheckbox state="some" onToggle={() => {}} />);
+    expect(allBox().checked).toBe(false);
+    expect(allBox().indeterminate).toBe(true);
+    rerender(<SelectAllCheckbox state="none" onToggle={() => {}} disabled />);
+    expect(allBox().indeterminate).toBe(false);
+    expect(allBox().disabled).toBe(true);
+  });
+
+  it("ett tryck anropar onToggle", () => {
+    const onToggle = vi.fn();
+    plainRender(<SelectAllCheckbox state="none" onToggle={onToggle} />);
+    fireEvent.click(allBox());
+    expect(onToggle).toHaveBeenCalledOnce();
   });
 });
