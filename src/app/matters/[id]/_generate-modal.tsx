@@ -132,7 +132,7 @@ export function GenerateModal({ matterId, contacts, onClose }: Props) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30">
       <div className="bg-white rounded-xl shadow-xl p-6 max-w-md w-full mx-4">
-        <h3 className="font-semibold text-gray-900 mb-4">Generera dokument</h3>
+        <h3 className="font-semibold text-gray-900 mb-4">Skapa nytt dokument</h3>
 
         <div className="space-y-4">
           <TemplateSelector
@@ -172,7 +172,7 @@ export function GenerateModal({ matterId, contacts, onClose }: Props) {
             className="flex items-center gap-1.5 px-4 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <FileDown size={14} />
-            {generating ? "Genererar…" : "Generera"}
+            {generating ? "Skapar…" : "Skapa"}
           </button>
         </div>
       </div>

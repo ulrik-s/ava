@@ -19,6 +19,8 @@ import { fakeTrpcLink, invalidatedPaths, testQueryClient, TrpcTestProvider, type
 interface Tpl { id: string; name: string; category: string | null; content: string | null }
 let templatesData: Tpl[] | undefined;
 let templatesLoading = false;
+/** Svaret på `document.register`; ett löfte som aldrig löses håller skapandet igång. */
+let registerAnswer: () => unknown = () => ({});
 let matterData: unknown;
 let orgData: unknown;
 let officesData: unknown;
@@ -51,7 +53,7 @@ async function renderModal(props: Partial<ComponentProps<typeof GenerateModal>> 
     "organization.getSettings": () => orgData,
     "organization.listOffices": () => officesData,
     "user.current": () => userData,
-    "document.register": () => ({}),
+    "document.register": () => registerAnswer(),
   });
   const queryClient = testQueryClient();
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
@@ -72,6 +74,7 @@ function registered(fake: FakeTrpcLink): unknown[] {
 beforeEach(() => {
   vi.clearAllMocks();
   templatesLoading = false;
+  registerAnswer = () => ({});
   templatesData = [
     { id: "t1", name: "Fullmakt", category: "Avtal", content: "<body>{{matter.matterNumber}}</body>" },
     { id: "t-empty", name: "Tom mall", category: null, content: null },
@@ -98,7 +101,7 @@ beforeEach(() => {
 describe("GenerateModal — vyer", () => {
   it("renderar rubrik + väljare", async () => {
     await renderModal();
-    expect(screen.getByText("Generera dokument")).toBeInTheDocument();
+    expect(screen.getByText("Skapa nytt dokument")).toBeInTheDocument();
     expect(screen.getByText("Mall")).toBeInTheDocument();
     expect(screen.getByText(/Mottagare \(0\)/)).toBeInTheDocument();
     expect(screen.getByText("Format")).toBeInTheDocument();
@@ -128,7 +131,7 @@ describe("GenerateModal — generering", () => {
     const onClose = vi.fn();
     const { fake, invalidate } = await renderModal({ onClose });
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "t1" } });
-    fireEvent.click(screen.getByRole("button", { name: /Generera/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Skapa" }));
     await waitFor(() => expect(registered(fake)).toHaveLength(1));
     expect(window.open).toHaveBeenCalled();
     expect(registered(fake)).toEqual([expect.objectContaining({ matterId: "m1", mimeType: "text/html; charset=utf-8" })]);
@@ -143,7 +146,7 @@ describe("GenerateModal — generering", () => {
     fireEvent.click(boxes[0]!);
     fireEvent.click(boxes[1]!);
     expect(screen.getByText(/Mottagare \(2\)/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Generera/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Skapa" }));
     await waitFor(() => expect(registered(fake)).toHaveLength(2));
   });
 
@@ -160,7 +163,7 @@ describe("GenerateModal — generering", () => {
     const onClose = vi.fn();
     const { fake } = await renderModal({ onClose });
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "t-empty" } });
-    fireEvent.click(screen.getByRole("button", { name: /Generera/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Skapa" }));
     await waitFor(() => expect(screen.getByText("Mallen saknar innehåll.")).toBeInTheDocument());
     expect(registered(fake)).toEqual([]);
     expect(onClose).not.toHaveBeenCalled();
@@ -175,10 +178,19 @@ describe("GenerateModal — generering", () => {
     const { fake } = await renderModal();
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "t1" } });
     fireEvent.click(screen.getByRole("checkbox", { name: /Bob Motpart/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Generera/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Skapa" }));
     await waitFor(() => expect(registered(fake)).toHaveLength(1));
     expect(await blobs[0]?.text()).toContain("08-555 00|anna@klient.se|Motpartsvägen 9");
     expect(registered(fake)).toEqual([expect.objectContaining({ fileName: expect.stringContaining("Brev Bob Motpart") })]);
+  });
+
+  it("knappen heter Skapar… och är avstängd medan dokumentet skapas (#2385)", async () => {
+    registerAnswer = () => new Promise(() => {});
+    await renderModal();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "t1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Skapa" }));
+    const pending = await screen.findByRole("button", { name: "Skapar…" });
+    expect(pending).toBeDisabled();
   });
 
   it("format docx går att välja", async () => {
