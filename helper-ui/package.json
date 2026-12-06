@@ -25,16 +25,17 @@
     "@trpc/client": "^11.25.0",
     "superjson": "^2.2.6"
   },
-  "//overrides": "CVE-tvingade versioner på TRANSITIVA beroenden (#966) — allihop under electron/electron-builder, som är byggverktyg. Ta bort en rad så fort uppströms hunnit ikapp.",
+  "//overrides": "CVE-tvingade versioner på TRANSITIVA beroenden (#966) — allihop under electron/electron-builder, som är byggverktyg. Ta bort en rad så fort uppströms hunnit ikapp. Två rader tvingar en ny major (#2391): tar ^8 — app-builder-lib begär tar ^7.5.7 och node-gyp (via @electron/rebuild) ^7.5.4, men advisoryerna är fixade bara i 8.x; ta bort raden när båda begär ^8. glob ^14 — glob 7 dras in av @electron/asar 3 (bara i crawl, via @electron/universal och electron-winstaller) och rimraf 2 (via temp ← electron-winstaller), som använder glob 7:s callback-API; de nås bara av universal-bygget för mac och Squirrel för Windows, som vi inte använder (win.target är nsis, release-bygget kör --mac dir --arm64 --x64). Ta bort raden när app-builder-lib drar in @electron/asar ≥ 4.",
   "overrides": {
     "@xmldom/xmldom": "^0.8.15",
     "brace-expansion": "^5.0.11",
     "fast-uri": "^3.1.9",
-    "minimatch": "^11.0.1",
+    "minimatch": "^11.0.8",
     "js-yaml": "^4.3.2",
-    "tar": "^7.5.22",
+    "tar": "^8.0.2",
     "undici": "^7.30.1",
-    "cross-spawn": "^7.1.2"
+    "cross-spawn": "^7.1.2",
+    "glob": "^14.0.6"
   },
   "build": {
     "appId": "se.ava.helper",
