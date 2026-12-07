@@ -76,4 +76,11 @@ describe("BarChart", () => {
     const { container } = render(<BarChart bars={BARS} selectedKey={null} onSelect={vi.fn()} />);
     expect(container.firstElementChild).toHaveClass("overflow-x-auto");
   });
+
+  it("sprider staplarna jämnt över hela rutans bredd med fast stapelbredd (#2386)", () => {
+    const { container } = render(<BarChart bars={BARS} selectedKey={null} onSelect={vi.fn()} />);
+    const row = container.firstElementChild?.firstElementChild;
+    expect(row).toHaveClass("w-full", "min-w-max", "justify-evenly", "gap-1");
+    for (const bar of screen.getAllByRole("button")) expect(bar).toHaveClass("w-10");
+  });
 });

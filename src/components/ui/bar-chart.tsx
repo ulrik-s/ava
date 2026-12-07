@@ -5,7 +5,8 @@
  * och utan domänkunskap. Varje stapel är en knapp: ett klick, eller Enter och
  * mellanslag på en fokuserad stapel, väljer den. Höjden är proportionell mot
  * det största värdet, och en stapel med 0 syns som en tunn linje som ändå går
- * att välja. Ryms inte staplarna skrollar diagrammet i sidled inom sin ruta.
+ * att välja. Staplarna sprids jämnt över rutans bredd (#2386); ryms de inte
+ * skrollar diagrammet i sidled inom sin ruta.
  */
 
 import type { KeyboardEvent } from "react";
@@ -51,7 +52,8 @@ export function BarChart({ bars, selectedKey, onSelect }: BarChartProps) {
   const max = bars.reduce((m, b) => Math.max(m, b.value), 0);
   return (
     <div className="overflow-x-auto">
-      <div className="flex min-w-max items-end gap-1">
+      {/* Fyller rutan men blir aldrig smalare än staplarna; gap-1 är minsta mellanrummet (#2386). */}
+      <div className="flex w-full min-w-max items-end justify-evenly gap-1">
         {bars.map((b) => {
           const selected = b.key === selectedKey;
           return (
