@@ -29,7 +29,7 @@ async function expectShown(view: FakeTrpcRender, fields: Record<string, unknown>
 /** Tre poster där varje kolumn ger en egen ordning. */
 const sortableEntries = (): Array<Record<string, unknown>> => [
   { id: "a", date: "2026-03-01", minutes: 30, description: "Bbb", billable: true,
-    matter: { id: "m1", matterNumber: "2026-0002", title: "X" }, user: { name: "Cecilia" } },
+    matter: { id: "m1", matterNumber: "2026-0002", title: "X", matterType: "LVU" }, user: { name: "Cecilia" } },
   { id: "b", date: "2026-01-01", minutes: 90, description: "Ccc", billable: false,
     matter: { id: "m2", matterNumber: "2026-0003", title: "Y" }, user: null },
   { id: "c", date: "2026-02-01", minutes: 60, description: "Aaa", billable: true,
@@ -60,6 +60,12 @@ describe("TimePage — kolumnerna sorterar på det som visas (#1904)", () => {
     expect(rowOrder(descriptions)).toEqual(["Ccc", "Bbb", "Aaa"]);
     sortColumn("Deb.", "asc");
     expect(rowOrder(descriptions)[0]).toBe("Ccc");
+  });
+
+  it("Ärende visar typen sist när ärendet har en, och raden utan typ annars (#2383)", async () => {
+    await renderTimePage();
+    expect(screen.getByRole("link", { name: "2026-0002 — X — LVU" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "2026-0003 — Y" })).toBeInTheDocument();
   });
 
   it("summaraden räknar ihop tiden på raderna", async () => {

@@ -262,3 +262,40 @@ describe("Dashboard — Stapeldiagram med egna tider från i dag (#2112)", () =>
     expect([...periods]).toEqual(["2026-11-23..2026-11-29"]);
   });
 });
+
+describe("Dashboard — Tidrapportering visar ärendetypen sist på raden (#2383)", () => {
+  /** Rutan Tidrapportering. */
+  function timePanel(): HTMLElement {
+    const panel = document.querySelector<HTMLElement>('[data-panel="time"]');
+    if (!panel) throw new Error("rutan Tidrapportering saknas");
+    return panel;
+  }
+  const timePanelText = (): string => timePanel().textContent;
+
+  it("med ärendetyp: nummer — titel — typ, och kortas som förut", async () => {
+    timeData = {
+      entries: [{ id: "te1", minutes: 60, description: "Möte", billable: true,
+        matter: { id: "m1", matterNumber: "2026-0012", title: "Klient A", matterType: "LVU" }, date: new Date() }],
+      totalMinutes: 60,
+    };
+    await renderDashboard();
+    expect(within(timePanel()).getByText("2026-0012 — Klient A — LVU")).toHaveClass("truncate");
+  });
+
+  it("utan ärendetyp (null eller tom): nummer — titel som förut", async () => {
+    timeData = {
+      entries: [
+        { id: "te1", minutes: 60, description: "Möte", billable: true,
+          matter: { id: "m1", matterNumber: "2026-0012", title: "Klient A", matterType: null }, date: new Date() },
+        { id: "te2", minutes: 30, description: "Brev", billable: true,
+          matter: { id: "m2", matterNumber: "2026-0013", title: "Klient B", matterType: "" }, date: new Date() },
+      ],
+      totalMinutes: 90,
+    };
+    await renderDashboard();
+    expect(timePanelText()).toContain("2026-0012 — Klient A");
+    expect(timePanelText()).not.toContain("2026-0012 — Klient A —");
+    expect(timePanelText()).toContain("2026-0013 — Klient B");
+    expect(timePanelText()).not.toContain("2026-0013 — Klient B —");
+  });
+});
