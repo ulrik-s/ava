@@ -38,6 +38,7 @@ import {
 import { defaultStart, effectiveHearing, toDatetimeLocalValue } from "./_hearing-time";
 import { HelperStatusNote, ModalFooter, StatusMessages, type KrDone } from "./_kostnadsrakning-modal-footer";
 import { maybeComposeMail, recordDocument } from "./_kostnadsrakning-record";
+import { KrDateField, useKrDate, type KrDateInput } from "./_kr-date-field";
 import { KrRecipientFields, useKrRecipient, type KrCourtChoice } from "./_kr-recipient-fields";
 import { UnbilledPosts, type SelectedPostIds } from "./_post-selection";
 import { useMatterKrPosts } from "./_use-kr-posts";
@@ -72,8 +73,9 @@ interface Props extends KrDocumentFields {
    *  Escape/X skapade förut en inskickad KR, #1121). Id:t länkar dokumentet till
    *  körningen så att "Ångra kostnadsräkning" kan ta bort det (#1230). Dialogens
    *  huvudförhandling, nivå och taxeval följer med: servern yrkar samma taxa som
-   *  dokumentet (#1024). Urvalet ur postlistan (#1889) och domstolen (#1891) följer också med. */
-  createRun: (claim: KrRunClaim, posts: SelectedPostIds, court: KrCourtChoice) => Promise<BillingRunId>;
+   *  dokumentet (#1024). Urvalet ur postlistan (#1889), domstolen (#1891) och en
+   *  kommande dag som kostnadsräkningens datum (#2374) följer också med. */
+  createRun: (claim: KrRunClaim, posts: SelectedPostIds, court: KrCourtChoice, date: KrDateInput) => Promise<BillingRunId>;
 }
 
 /** Ärendet, försvararen, byrån och den valda domstolen (#1891) till räkningens underlag. */
@@ -102,8 +104,9 @@ function useKostnadsrakningModal(props: Props) {
   // Yrkandedatumet (#980): när räkningen framställs — det är det som avgör vilket
   // års normer arbetet värderas på, inte när förhandlingen slutade. Låst när
   // modalen öppnas så att beloppen inte kryper medan man skriver, och skilt från
-  // `hufEnd` som är ett riktigt klockslag i rättssalen.
-  const [yrkandeDate] = useState<Date>(() => new Date());
+  // `hufEnd` som är ett riktigt klockslag i rättssalen. En kommande dag kan väljas (#2374).
+  const date = useKrDate();
+  const { yrkandeDate } = date;
   const [level, setLevel] = useState<TaxaLevel>(props.initialLevel ?? 1);
   // F-skatt antas alltid — alla advokater har F-skatt. Tidigare radio borttagen.
   const hasFTax = true;
@@ -174,7 +177,7 @@ function useKostnadsrakningModal(props: Props) {
       const agency = await utils.documentTemplate.forEngineKey.fetch({ key: "KOSTNADSRAKNING" });
       const { bytes, fallback } = await renderAgencyKostnadsrakningPdf({ result: ctx }, yrkandeDate, agency);
       const storagePath = `documents/content/${docId}.pdf`;
-      const billingRunId = await props.createRun(runClaim, posts.selection.ids, recipient.court);
+      const billingRunId = await props.createRun(runClaim, posts.selection.ids, recipient.court, date.input);
       // Innehåll: in-memory blob-cache (öppna nu) + FSA (self-hosted) + demo-slab
       // (överlever reload). Metadata-raden skapas separat av recordDocument.
       await persistGeneratedDoc({ id: docId, storagePath, fileName, mimeType: "application/pdf", bytes });
@@ -205,7 +208,9 @@ function useKostnadsrakningModal(props: Props) {
     hufStart, setHufStart, hufEnd, setHufEnd, level, setLevel,
     generating, error, done, helper, ctx, stoppaNu, generate,
     hearing, showHuf, entriesLoading: posts.loading, selection: posts.selection,
-    ...choice, entries: posts.entries, ready: runClaim !== null, recipient,
+    ...choice, entries: posts.entries, recipient, date,
+    // Utan förhandling är 0 min rätt — bara med förhandling krävs en tid. Datumet måste vara giltigt (#2374).
+    blocked: posts.loading || runClaim === null || !date.valid || (showHuf && ctx.huvudforhandlingMinutes <= 0),
   };
 }
 
@@ -228,6 +233,7 @@ export function KostnadsrakningModal(props: Props) {
 
         <div className="p-4 sm:p-6 space-y-5 overflow-y-auto flex-1">
           <KrRecipientFields recipient={k.recipient} />
+          <KrDateField date={k.date} />
           <BasisSections k={k} />
           <UnbilledPosts selection={k.selection} loading={k.entriesLoading} />
           <TimeSpecSection ctx={ctx} isTaxe={k.ersattning !== "lopande"} />
@@ -239,8 +245,7 @@ export function KostnadsrakningModal(props: Props) {
         <ModalFooter
           done={k.done !== null}
           generating={k.generating}
-          // Utan förhandling är 0 min rätt — bara med förhandling krävs en tid.
-          blocked={k.entriesLoading || !k.ready || (k.showHuf && ctx.huvudforhandlingMinutes <= 0)}
+          blocked={k.blocked}
           helperVersion={k.helper.version}
           onClose={props.onClose}
           onGenerate={() => void k.generate()}
