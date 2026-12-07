@@ -62,7 +62,36 @@ piloten (t.ex. Ulrik, Cecilia, Maria) och utöka till hela byrån när den
 fungerar. Tillägget dyker upp i Outlook inom några timmar (upp till ett dygn).
 
 Kodändringar når användarna med nästa deploy, eftersom panelen laddas från
-AVA. Manifestet behöver bara laddas upp igen om det själv ändras.
+AVA.
+
+### När manifestet ändras
+
+Admin center hämtar **aldrig** manifestet igen av sig själv. När en release
+ändrar manifestet måste admin ladda upp det på nytt
+([Microsoft: manage deployment of add-ins](https://learn.microsoft.com/en-us/microsoft-365/admin/manage/manage-deployment-of-add-ins)):
+
+1. *Microsoft 365 admin center → Inställningar → Integrerade appar → AVA →
+   Uppdatera tillägget*, med länken `https://ava-crm.io/addin/manifest.xml`.
+2. Kontrollera att admin center visar den nya manifestversionen: releasens
+   version med huvudversionen ett steg upp (release `v1.4.2` ger `2.4.2`, se
+   `manifestVersion` i `office-addin/manifest.ts`).
+3. Räkna med 24–72 timmar innan användarna får den nya versionen.
+
+Rulla ut via **länken**, inte via fil. Ett tillägg som rullats ut med en fil
+har i drift bara gått att uppdatera med en fil (sågs 2026-11-30; Microsoft
+skriver inget om det).
+
+Uppdateras tillägget inte i Outlook för Mac: töm **hela** Wef-mappen, inte
+enskilda filer i den
+([Microsoft: clear the Office cache](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/clear-cache)).
+
+**Påminnelsen:** när en release ändrar
+`office-addin/manifests/outlook-manifest.xml` eller `office-addin/manifest.ts`
+lägger klockan en ruta överst på statussidan i intaget, under "Väntar på dig":
+*Uppdatera Outlook-tillägget i admin center (release, manifestversion)*, med
+de tre stegen under den (uppdatera via länken, kontrollera manifestversionen,
+Wef-mappen för Mac), och skickar en push. Gör stegen och bocka i rutan; då är
+påminnelsen kvitterad och raden försvinner vid nästa körning.
 
 ## Om något inte fungerar
 
