@@ -3,6 +3,7 @@
  * genererade filerna är aktuella, flödesvakten släpper bara tillåtna
  * övergångar och klockan verkställer timeouterna.
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest-compat";
 import { feedbackState, INTAKE_LABELS } from "@/lib/shared/feedback";
 import { AGENT_PR_PER_DAY } from "../../tooling/scripts/agent-guard";
@@ -68,6 +69,7 @@ nudge: { after: 2h }
 health: { stuck_after: 6h }
 inbox: { grace: 2h }
 release: { every: 6h, types: [feat] }
+addin: { manifest_url: https://example.test/m.xml, paths: [a.xml] }
 routines: {}
 machines:
   m:
@@ -112,6 +114,18 @@ machines:
     const label = state.label;
     state.description = "x".repeat(101);
     expect(flowErrors(broken).join("\n")).toContain(`etiketten ${label} har en beskrivning på 101 tecken`);
+  });
+
+  it("påminnelsen om Outlook-tillägget har sin inställning i flödet (addin)", () => {
+    expect(flow.addin.manifest_url).toBe("https://ava-crm.io/addin/manifest.xml");
+    expect(flow.addin.paths).toContain("office-addin/manifests/outlook-manifest.xml");
+  });
+
+  it("ett flöde utan addin underkänns", () => {
+    const text = readFileSync("tooling/agents/flow.yaml", "utf8");
+    const withoutAddin = text.replace(/^addin:\n(?: {2}.*\n)+/m, "");
+    expect(withoutAddin).not.toMatch(/^addin:/m);
+    expect(() => parseFlow(withoutAddin)).toThrow();
   });
 
   it("inkorgens graceperiod står i flödet (inbox.grace)", () => {

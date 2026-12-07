@@ -109,6 +109,11 @@ export const flowSchema = z.object({
   health: z.object({ stuck_after: durationSchema }),
   /** Automatisk tagg: högst en per `every`, bara med ändringar av de här typerna. */
   release: z.object({ every: durationSchema, types: z.array(z.string()) }),
+  /**
+   * Outlook-tillägget: ändrar en release någon av filerna i `paths` påminner
+   * statussidan om att uppdatera tillägget i admin center med `manifest_url`.
+   */
+  addin: z.object({ manifest_url: z.url(), paths: z.array(z.string()).min(1) }),
 });
 
 /** Hela flödet, validerat. */
@@ -119,6 +124,8 @@ export type Machine = Flow["machines"][string];
 export type Routine = Flow["routines"][string];
 /** Ett tillstånd i en maskin. */
 export type State = Machine["states"][string];
+/** Inställningen för påminnelsen om Outlook-tillägget (se flowSchema). */
+export type AddinSettings = Flow["addin"];
 /** Knuffen (se flowSchema). */
 export type Nudge = Flow["nudge"];
 /** En timeout på ett tillstånd eller en flagga. */
