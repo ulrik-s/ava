@@ -17,6 +17,7 @@ import { useTRPC } from "@/lib/client/trpc";
 import { useTimeViewer } from "@/lib/client/use-time-viewer";
 import { dayLabel } from "@/lib/shared/iso-date";
 import { formatDecimalHours, formatDecimalHoursWithUnit } from "@/lib/shared/kr-format";
+import { matterLabel } from "@/lib/shared/matter-label";
 import { asId, type MatterId } from "@/lib/shared/schemas/ids";
 import { stockholmDay } from "@/lib/shared/stockholm-time";
 import type { LockableEntry } from "@/lib/shared/time-entry-lock";
@@ -31,7 +32,8 @@ interface TimeRow extends LockableEntry {
   minutes: number;
   description: string;
   billable: boolean;
-  matter: { id: string; matterNumber: string; title: string };
+  /** Ärendet; typen står sist på raden i kolumnen Ärende (#2383). */
+  matter: { id: string; matterNumber: string; title: string; matterType?: string | null };
   user?: { name?: string | null } | null;
 }
 
@@ -41,7 +43,7 @@ const timeColumns: Column<TimeRow>[] = [
   { key: "matter", label: "Ärende", sortable: true, sortValue: (e) => e.matter.matterNumber,
     render: (e) => (
       <EntityLink route="matters" id={e.matter.id} className="text-sm text-blue-600 hover:underline">
-        {e.matter.matterNumber} — {e.matter.title}
+        {matterLabel(e.matter)}
       </EntityLink>
     ),
   },

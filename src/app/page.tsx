@@ -33,6 +33,7 @@ import { EntityLink } from "@/lib/client/demo/entity-link";
 import { useTRPC } from "@/lib/client/trpc";
 import { dayLabel } from "@/lib/shared/iso-date";
 import { formatDecimalHoursWithUnit } from "@/lib/shared/kr-format";
+import { matterLabel } from "@/lib/shared/matter-label";
 import { asId } from "@/lib/shared/schemas/ids";
 import { stockholmDay } from "@/lib/shared/stockholm-time";
 import { DASHBOARD_CLOSABLE, dashboardLayout } from "./_dashboard-layout";
@@ -141,7 +142,7 @@ function ChartCard() {
   return <TimeChartPanel userId={asId<"UserId">(me.data.id)} anchorDay={stockholmDay(new Date())} />;
 }
 
-interface TimeEntryRow { id: string; minutes: number; description: string; billable: boolean; matter: { id: string; matterNumber: string; title: string } }
+interface TimeEntryRow { id: string; minutes: number; description: string; billable: boolean; matter: { id: string; matterNumber: string; title: string; matterType?: string | null } }
 interface TimeQueryLike { data?: { entries: TimeEntryRow[]; totalMinutes: number } | undefined; isLoading: boolean }
 
 function TimeCard({ ymd }: { ymd: string }) {
@@ -185,7 +186,7 @@ function TimeList({ entries, ymd }: { entries: TimeQueryLike; ymd: string }) {
           <span className="text-sm font-mono text-gray-700 w-16 text-right">{formatDecimalHoursWithUnit(e.minutes)}</span>
           <div className="flex-1 min-w-0">
             <p className="text-sm text-gray-900 truncate">{e.description}</p>
-            <p className="text-xs text-gray-500 truncate">{e.matter.matterNumber} — {e.matter.title}</p>
+            <p className="text-xs text-gray-500 truncate">{matterLabel(e.matter)}</p>
           </div>
           {!e.billable && <span className="text-[10px] text-gray-400 uppercase">Ej deb.</span>}
         </EntityLink>
