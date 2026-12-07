@@ -36,7 +36,7 @@ export function manifestChanged(changed: ChangedFiles, paths: readonly string[])
 }
 
 /** Steg 1: en ibockad ruta blir kvittens; annars gäller markören och raden som väntar. */
-function current(memory: AddinMemory): { acked: string | null; pending: string | null } {
+export function current(memory: AddinMemory): { acked: string | null; pending: string | null } {
   if (memory.row?.ticked === true) return { acked: memory.row.tag, pending: null };
   return { acked: memory.acked, pending: memory.row?.tag ?? null };
 }
