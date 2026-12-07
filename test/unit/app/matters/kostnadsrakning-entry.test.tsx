@@ -8,7 +8,9 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest-compat";
 import { KostnadsrakningEntry, type MatterContext } from "@/app/matters/[id]/_kostnadsrakning-entry";
+import { toIsoDate } from "@/lib/shared/iso-date";
 import { asId } from "@/lib/shared/schemas/ids";
+import { addDays } from "@/lib/shared/stockholm-time";
 import { renderWithFakeTrpc } from "../../../helpers/trpc-both-fake";
 import { fakeTrpcLink, TrpcTestProvider, type FakeTrpcLink, type TrpcHandlers } from "../../../helpers/trpc-fake";
 
@@ -17,7 +19,7 @@ const T2 = { id: "t2", date: "2026-10-01", description: "Möte", minutes: 30, bi
 const E1 = { id: "e1", date: "2026-09-02", description: "Resa", amount: 40_000, billable: true };
 const FROZEN = { id: "e-old", date: "2026-08-02", description: "Fryst", amount: 9_900, billable: true };
 
-const generateKrDoc = vi.fn((_opts: { meta: Record<string, unknown> }): Promise<string> => Promise.resolve("generated"));
+const generateKrDoc = vi.fn((_opts: { meta: Record<string, unknown>; yrkandeDate?: Date }): Promise<string> => Promise.resolve("generated"));
 let createKr: (input: unknown) => unknown = () => ({ run: { id: "run-1" } });
 
 const handlers: TrpcHandlers = {
@@ -211,5 +213,45 @@ describe("KostnadsrakningTrigger — kostnadsräkningens datum (#2374)", () => {
     fireEvent.click(await screen.findByRole("button", { name: button }));
     await waitFor(() => expect(onRecorded).toHaveBeenCalled());
     expect(createCalls()).toEqual([expected]);
+  });
+});
+
+describe("RattshjalpKrDialog — kostnadsräkningens datum (#2375)", () => {
+  const TODAY = toIsoDate(new Date());
+  const field = (): HTMLElement => screen.getByLabelText("Kostnadsräkningens datum");
+  const createButton = (): HTMLElement => screen.getByRole("button", { name: "Skapa kostnadsräkning" });
+
+  it("står direkt efter mottagaren, förvalt i dag", async () => {
+    await renderDialog();
+    expect(field()).toHaveValue(TODAY);
+    const caseNumber = screen.getByLabelText("Målnummer");
+    expect(caseNumber.compareDocumentPosition(field()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it.each([["tomt fält", ""], ["gårdagen", addDays(TODAY, -1)]])("%s spärrar knappen", async (_, value) => {
+    await renderDialog();
+    fireEvent.change(field(), { target: { value } });
+    expect(createButton()).toBeDisabled();
+  });
+
+  it("en kommande dag går till createKostnadsrakning och till dokumentet, med upplysningen", async () => {
+    const day = addDays(TODAY, 2);
+    await renderDialog();
+    fireEvent.change(field(), { target: { value: day } });
+    expect(screen.getByText(/posterna låses när du skapar den/)).toBeInTheDocument();
+    fireEvent.click(createButton());
+    await waitFor(() => expect(generateKrDoc).toHaveBeenCalled());
+    expect(createCalls()).toEqual([{ matterId: "m1", yrkandeDate: day }]);
+    const sent = generateKrDoc.mock.calls[0]?.[0].yrkandeDate;
+    expect(sent && toIsoDate(sent)).toBe(day);
+  });
+
+  it("i dag (förvalt) skickar inget yrkandeDate till servern; dokumentet dateras i dag", async () => {
+    await renderDialog();
+    fireEvent.click(createButton());
+    await waitFor(() => expect(generateKrDoc).toHaveBeenCalled());
+    expect(createCalls()).toEqual([{ matterId: "m1" }]);
+    const sent = generateKrDoc.mock.calls[0]?.[0].yrkandeDate;
+    expect(sent && toIsoDate(sent)).toBe(TODAY);
   });
 });

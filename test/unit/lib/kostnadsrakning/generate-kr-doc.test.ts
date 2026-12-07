@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest-compat";
 import { generateKrDoc } from "@/lib/client/kostnadsrakning/generate-kr-doc";
 import { asId } from "@/lib/shared/schemas/ids";
+import { stockholmDay } from "@/lib/shared/stockholm-time";
 import { isUuid } from "@/lib/shared/uuid";
 
 const renderAgencyKostnadsrakningPdf = vi.fn((_a: unknown, _date: Date, _agency: unknown) => Promise.resolve({ bytes: new Uint8Array([1, 2, 3, 4]), fallback: false }));
@@ -15,7 +16,9 @@ const persistGeneratedDoc = vi.fn(async () => {});
 vi.mock("@/lib/client/kostnadsrakning/render-pdf", () => ({ renderAgencyKostnadsrakningPdf }));
 vi.mock("@/lib/client/demo/persist-generated-doc", () => ({ persistGeneratedDoc }));
 
-const registerMutateAsync = vi.fn(async () => {});
+const registerMutateAsync = vi.fn(async (_input: unknown) => {});
+/** Indata till den första `document.register`. */
+const registered = (): Record<string, unknown> => (registerMutateAsync.mock.calls[0]?.[0] ?? {}) as Record<string, unknown>;
 const utils = {
   document: {
     tree: { invalidate: vi.fn(async () => {}), refetch: vi.fn(async () => {}) },
@@ -42,10 +45,10 @@ describe("generateKrDoc", () => {
     expect(registerMutateAsync).toHaveBeenCalledWith(expect.objectContaining({
       matterId: "m1", kinds: ["KOSTNADSRAKNING"], mimeType: "application/pdf", sizeBytes: 4,
     }));
-    const arg = registerMutateAsync.mock.calls[0]![0] as { fileName: string; id: string };
+    const arg = registered();
     expect(arg.fileName).toMatch(/^Kostnadsräkning Ä-2026-1/);
     // Servern lagrar bara uuid-nycklade rader — `kostn-…` synkades aldrig (2026-09-23).
-    expect(isUuid(arg.id)).toBe(true);
+    expect(isUuid(String(arg.id))).toBe(true);
     expect(persistGeneratedDoc).toHaveBeenCalled();
   });
 
@@ -64,7 +67,7 @@ describe("generateKrDoc", () => {
         { id: "radg", date: "2026-03-01", description: "Rådgivning", minutes: 60, billable: true, frozenAt: "2026-03-01" },
       ],
     });
-    const arg = renderAgencyKostnadsrakningPdf.mock.calls[0]![0] as { result: { timeLines: Array<{ id: string }> } };
+    const arg = renderAgencyKostnadsrakningPdf.mock.calls[0]?.[0] as { result: { timeLines: Array<{ id: string }> } };
     expect(arg.result.timeLines.map((t: { id: string }) => t.id)).toEqual(["egen"]);
   });
 
@@ -75,7 +78,7 @@ describe("generateKrDoc", () => {
 
   it("utan körning skickas ingen länk", async () => {
     await generateKrDoc(baseArgs);
-    expect(registerMutateAsync.mock.calls[0]![0]).not.toHaveProperty("billingRunId");
+    expect(registered()).not.toHaveProperty("billingRunId");
   });
 
   it("ritas med byråns kostnadsräkningsmall och dateras med yrkandet (#2315)", async () => {
@@ -91,5 +94,25 @@ describe("generateKrDoc", () => {
     renderAgencyKostnadsrakningPdf.mockResolvedValueOnce({ bytes: new Uint8Array([1]), fallback: true });
     expect(await generateKrDoc(baseArgs)).toBe("generated-fallback");
     expect(registerMutateAsync).toHaveBeenCalled();
+  });
+
+  it("yrkandeDate (#2375) styr dokumentets datum, normåret och filnamnet; id:t och HUF förblir nu", async () => {
+    const day = new Date("2027-01-15");
+    const before = Date.now();
+    // HUF-fälten och id:t följer inte yrkandet: de är tiden då dokumentet ritas.
+    await generateKrDoc({ ...baseArgs, yrkandeDate: day });
+    const [arg, date] = renderAgencyKostnadsrakningPdf.mock.calls[0] ?? [];
+    expect(date).toBe(day);
+    const ctx = (arg as { result: { templateContext: { today: string; hufStart: string } } }).result.templateContext;
+    expect(ctx.today).toBe("2027-01-15");
+    expect(ctx.hufStart.slice(0, 10)).toBe(stockholmDay(new Date(before)));
+    const reg = registered();
+    expect(reg.fileName).toBe("Kostnadsräkning Ä-2026-1 2027-01-15.pdf");
+    expect(isUuid(String(reg.id))).toBe(true);
+  });
+
+  it("utan yrkandeDate: dagens datum i filnamnet, som förut", async () => {
+    await generateKrDoc(baseArgs);
+    expect(registered().fileName).toBe(`Kostnadsräkning Ä-2026-1 ${stockholmDay(new Date())}.pdf`);
   });
 });

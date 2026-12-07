@@ -2231,11 +2231,6 @@
       "count": 5
     }
   },
-  "test/unit/lib/kostnadsrakning/generate-kr-doc.test.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    }
-  },
   "test/unit/lib/kostnadsrakning/render-faktura-pdf.test.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
