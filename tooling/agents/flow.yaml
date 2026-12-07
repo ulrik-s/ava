@@ -425,3 +425,12 @@ release:
     - fix
     - refactor
     - perf
+
+# Outlook-tillägget: admin center hämtar aldrig manifestet igen av sig själv.
+# Ändrar en release någon av filerna under paths påminner klockan Ulrik på
+# statussidan om att uppdatera tillägget med manifestet på manifest_url.
+addin:
+  manifest_url: https://ava-crm.io/addin/manifest.xml
+  paths:
+    - office-addin/manifests/outlook-manifest.xml
+    - office-addin/manifest.ts
