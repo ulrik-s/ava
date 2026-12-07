@@ -8,6 +8,7 @@
  */
 import type { Page } from "@playwright/test";
 import { z } from "zod";
+import { matterLabel } from "../../src/lib/shared/matter-label";
 import { DEMO_BASE_URL as BASE, fetchDemoSeed, matterWithKrStatus, seedDemoLogin, showPanel, test, expect, type DemoSeed } from "./_demo-test";
 
 test("KR som väntar på dom: inget självupptäckt fel, och referensen öppnar dokumentet", async ({ page }) => {
@@ -170,7 +171,7 @@ test("markerade dokument flyttas tillsammans till en mapp i ett annat ärende", 
   await expectMovedToKorrespondens(page, docs, to);
 });
 
-interface MoveTarget { id: string; title: string; matterNumber: string }
+interface MoveTarget { id: string; title: string; matterNumber: string; matterType?: string | null }
 interface MovePick { from: string; docs: { title: string }[]; to: MoveTarget }
 
 /**
@@ -209,7 +210,7 @@ function pickMove(seed: DemoSeed, extra: z.output<typeof moveSeedSchema>, count:
       const there = titlesIn(to.id);
       const titles = movable.filter((t) => !there.includes(t) && !clashes(t, there)).slice(0, count);
       if (titles.length === count) {
-        return { from, docs: titles.map((title) => ({ title })), to: { id: to.id, title: to.title, matterNumber: to.matterNumber ?? "" } };
+        return { from, docs: titles.map((title) => ({ title })), to: { id: to.id, title: to.title, matterNumber: to.matterNumber ?? "", matterType: to.matterType ?? null } };
       }
     }
   }
@@ -217,9 +218,9 @@ function pickMove(seed: DemoSeed, extra: z.output<typeof moveSeedSchema>, count:
 }
 
 /** Välj målärendet och mappen Korrespondens i dialogen (överst förvalt) och flytta. */
-async function moveToKorrespondens(page: Page, matterLabel: string, to: MoveTarget): Promise<void> {
+async function moveToKorrespondens(page: Page, fieldLabel: string, to: MoveTarget): Promise<void> {
   const dialog = page.getByRole("dialog", { name: "Flytta till ärende" });
-  await dialog.getByLabel(matterLabel).fill(`${to.matterNumber} — ${to.title}`);
+  await dialog.getByLabel(fieldLabel).fill(matterLabel(to));
   await expect(dialog.getByLabel("Mapp").locator("option:checked")).toHaveText("Överst, utan mapp");
   await dialog.getByLabel("Mapp").selectOption({ label: "Korrespondens" });
   await dialog.getByRole("button", { name: "Flytta" }).click();

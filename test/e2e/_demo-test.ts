@@ -106,7 +106,7 @@ export async function seedDemoLogin(page: Page, baseUrl: string = DEMO_BASE_URL,
  * uppslagning som inte hittar något säger vad som saknas.
  */
 export interface DemoSeed {
-  matters: Array<{ id: string; title: string; createdAt?: string; matterNumber?: string; paymentMethod?: string; status?: string }>;
+  matters: Array<{ id: string; title: string; createdAt?: string; matterNumber?: string; matterType?: string | null; paymentMethod?: string; status?: string }>;
   contacts: Array<{ id: string; name: string }>;
   /** Ärendenas parter, med kontakten förbakad (#1965). */
   matterContacts: Array<{ matterId: string; role: string; createdAt?: string; contact?: { name: string } }>;
