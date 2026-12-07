@@ -72,7 +72,21 @@ const mergedSearchSchema = z.object({
 
 const lastRunSchema = z.object({ workflow_runs: z.array(z.object({ created_at: z.string(), conclusion: z.string().nullable(), head_sha: z.string() })) });
 const releaseSchema = z.object({ tag_name: z.string(), created_at: z.string() });
-const compareSchema = z.object({ commits: z.array(z.object({ commit: z.object({ message: z.string() }) })) });
+const compareSchema = z.object({
+  commits: z.array(z.object({ commit: z.object({ message: z.string() }) })),
+  files: z.array(z.object({ filename: z.string(), previous_filename: z.string().optional() })).default([]),
+});
+
+/** GitHubs tak för filerna i en jämförelse ("up to 300 changed files for the entire comparison"). */
+const COMPARE_FILE_LIMIT = 300;
+
+/** Filerna som skiljer två refs. `complete` är `false` när GitHub kan ha kortat listan (taket nått). */
+export interface ChangedFiles { files: string[]; complete: boolean }
+
+/** Jämförelsen `from...to` ur GitHubs compare-API, läst med det enda compare-schemat. */
+function readCompare(repo: string, run: GhRunner, from: string, to: string): z.infer<typeof compareSchema> {
+  return parseJsonWith(compareSchema, run(["api", `repos/${repo}/compare/${from}...${to}`]));
+}
 
 const runsSchema = z.object({
   workflow_runs: z.array(z.object({ id: z.number(), status: z.string(), run_started_at: z.string() })),
@@ -270,7 +284,15 @@ export function gitHub(repo: string, run: GhRunner = runGh) {
     },
     /** Commit-rubrikerna mellan `from` och main. */
     subjectsSince(from: string): string[] {
-      return parseJsonWith(compareSchema, run(["api", `repos/${repo}/compare/${from}...main`])).commits.map((c) => c.commit.message.split("\n")[0] ?? "");
+      return readCompare(repo, run, from, "main").commits.map((c) => c.commit.message.split("\n")[0] ?? "");
+    },
+    /** Filerna som skiljer `from` och `to`; ett namnbyte ger både det nya och det gamla namnet. */
+    filesBetween(from: string, to: string): ChangedFiles {
+      const files = readCompare(repo, run, from, to).files;
+      return {
+        files: files.flatMap((f) => (f.previous_filename === undefined ? [f.filename] : [f.filename, f.previous_filename])),
+        complete: files.length < COMPARE_FILE_LIMIT,
+      };
     },
     createTag(tag: string, sha: string): void { run(["api", `repos/${repo}/git/refs`, "-f", `ref=refs/tags/${tag}`, "-f", `sha=${sha}`]); },
     dispatch(workflow: string, ref: string): void { run(["api", "-X", "POST", `repos/${repo}/actions/workflows/${workflow}/dispatches`, "-f", `ref=${ref}`]); },
