@@ -7,6 +7,7 @@
  *      onChange med det matter-id:t.
  *   3. När input töms, anropas onChange med "".
  *   4. När value-prop bytts utifrån, reflekteras matchande display i input.
+ *   5. Ärendetypen står sist på raden när ärendet har en (#2382).
  */
 
 import { render, screen, fireEvent } from "@testing-library/react";
@@ -66,5 +67,40 @@ describe("MatterCombobox", () => {
     const options = container.querySelectorAll("datalist option");
     expect(options.length).toBe(3);
     expect(options[0]!.getAttribute("value")).toBe("2026-0001 — Vårdnadstvist Andersson");
+  });
+
+  describe("ärendetypen sist på raden (#2382)", () => {
+    const TYPED: MatterOption[] = [
+      { id: asId<"MatterId">("m-012"), matterNumber: "2026-0012", title: "Klient A", matterType: "LVU" },
+      { id: asId<"MatterId">("m-013"), matterNumber: "2026-0013", title: "Klient A", matterType: null },
+      { id: asId<"MatterId">("m-014"), matterNumber: "2026-0014", title: "Klient A", matterType: "" },
+    ];
+
+    it("listan visar typen sist, och raden utan typ när den saknas eller är tom", () => {
+      const { container } = render(<MatterCombobox matters={TYPED} value={asId<"MatterId">("")} onChange={vi.fn()} label="Ärende" />);
+      const values = [...container.querySelectorAll("datalist option")].map((o) => o.getAttribute("value"));
+      expect(values).toEqual(["2026-0012 — Klient A — LVU", "2026-0013 — Klient A", "2026-0014 — Klient A"]);
+    });
+
+    it("fältet visar raden med typ när value sätts utifrån", () => {
+      const { rerender } = render(<MatterCombobox matters={TYPED} value={asId<"MatterId">("")} onChange={vi.fn()} label="Ärende" />);
+      rerender(<MatterCombobox matters={TYPED} value={asId<"MatterId">("m-012")} onChange={vi.fn()} label="Ärende" />);
+      expect(screen.getByLabelText<HTMLInputElement>("Ärende").value).toBe("2026-0012 — Klient A — LVU");
+    });
+
+    it("en exakt träff på raden med typ väljer ärendet", () => {
+      const onChange = vi.fn();
+      render(<MatterCombobox matters={TYPED} value={asId<"MatterId">("")} onChange={onChange} label="Ärende" />);
+      fireEvent.change(screen.getByLabelText("Ärende"), { target: { value: "2026-0012 — Klient A — LVU" } });
+      expect(onChange).toHaveBeenCalledWith("m-012");
+    });
+
+    it("den gamla raden utan typ väljer inte ett ärende som har typ", () => {
+      const onChange = vi.fn();
+      const typedOnly = TYPED.slice(0, 1);
+      render(<MatterCombobox matters={typedOnly} value={asId<"MatterId">("")} onChange={onChange} label="Ärende" />);
+      fireEvent.change(screen.getByLabelText("Ärende"), { target: { value: "2026-0012 — Klient A" } });
+      expect(onChange).not.toHaveBeenCalled();
+    });
   });
 });

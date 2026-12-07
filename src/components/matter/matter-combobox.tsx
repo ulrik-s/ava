@@ -16,15 +16,24 @@
  *   2. När typen matchar en option exakt → onChange(matterId).
  *   3. När input töms → onChange("").
  *   4. När value-prop sätts utifrån → display:n hoppar till matter-namnet.
+ *   5. Raden är `matterLabel`: `nummer — titel[ — ärendetyp]` (#2382).
  */
 
 import { useEffect, useId, useMemo, useState } from "react";
+import { matterLabel } from "@/lib/shared/matter-label";
 import { asId, type MatterId } from "@/lib/shared/schemas/ids";
+
+/** Ärendets rad i väljaren: den gemensamma `matterLabel` (#2382). */
+function labelFor(o: MatterOption): string {
+  return matterLabel({ matterNumber: o.matterNumber, title: o.title, matterType: o.matterType ?? null });
+}
 
 export interface MatterOption {
   id: MatterId;
   matterNumber: string;
   title: string;
+  /** Ärendetypen; visas sist på raden när den finns (#2382). */
+  matterType?: string | null | undefined;
 }
 
 interface Props {
@@ -44,10 +53,6 @@ export function MatterCombobox({ matters, value, onChange, required, placeholder
     () => [...matters].sort((a, b) => a.matterNumber.localeCompare(b.matterNumber, "sv")),
     [matters],
   );
-
-  function labelFor(o: MatterOption): string {
-    return `${o.matterNumber} — ${o.title}`;
-  }
 
   const [text, setText] = useState<string>(() => {
     const m = options.find((o) => o.id === value);

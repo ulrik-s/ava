@@ -8,6 +8,7 @@
  */
 
 import type { Locator, Page } from "@playwright/test";
+import { matterLabel } from "../../src/lib/shared/matter-label";
 
 import {
   DEMO_BASE_URL, expect, fetchDemoSeed, matterIdWith, seedDemoConfig, seedDemoLogin, showPanel, test, type DemoSeed,
@@ -129,7 +130,7 @@ test("tidssidan: tid i timmar — 1,33 ger fel, 1,5 sparas och visas som 1,5", a
 
   await page.goto(`${base}/time/`, { waitUntil: "load" });
   await page.getByRole("button", { name: /\+ Registrera tid/ }).click();
-  await page.getByLabel("Ärende *").fill(`${matter?.matterNumber ?? ""} — ${matter?.title ?? ""}`);
+  await page.getByLabel("Ärende *").fill(matterLabel({ matterNumber: matter?.matterNumber ?? "", title: matter?.title ?? "", matterType: matter?.matterType ?? null }));
   const description = "E2E: tid i timmar (#1545)";
   await page.getByLabel("Beskrivning *").fill(description);
 
@@ -199,7 +200,7 @@ test("en post flyttas till ett annat ärende i Ändra tidregistrering", async ({
   const [from, to] = seed.matters.filter((m) => m.status === "ACTIVE" && m.matterNumber)
     .sort((a, b) => a.id.localeCompare(b.id));
   if (!from || !to) throw new Error("demon saknar två aktiva ärenden");
-  const label = (m: typeof from) => `${m.matterNumber ?? ""} — ${m.title}`;
+  const label = (m: typeof from) => matterLabel({ ...m, matterNumber: m.matterNumber ?? "" });
 
   await page.goto(`${base}/time/`, { waitUntil: "load" });
   await page.getByRole("button", { name: /\+ Registrera tid/ }).click();
@@ -245,7 +246,7 @@ test("två markerade tidsposter flyttas till ett annat ärende", async ({ page, 
   const [from, to] = seed.matters.filter((m) => m.status === "ACTIVE" && m.matterNumber)
     .sort((a, b) => a.id.localeCompare(b.id));
   if (!from || !to) throw new Error("demon saknar två aktiva ärenden");
-  const label = (m: typeof from) => `${m.matterNumber ?? ""} — ${m.title}`;
+  const label = (m: typeof from) => matterLabel({ ...m, matterNumber: m.matterNumber ?? "" });
   const first = "E2E: första posten i fel ärende (#2043)";
   const second = "E2E: andra posten i fel ärende (#2043)";
 
@@ -286,7 +287,7 @@ test("tidslistan visar en dag i taget och bläddrar med pilarna", async ({ page,
 
   await page.goto(`${base}/time/`, { waitUntil: "load" });
   await expect(dayName("Idag")).toBeVisible({ timeout: 30_000 });
-  await register(page, `${matter.matterNumber ?? ""} — ${matter.title}`, description);
+  await register(page, matterLabel({ ...matter, matterNumber: matter.matterNumber ?? "" }), description);
 
   await page.getByRole("button", { name: "Föregående dag" }).click();
   await expect(dayName("Igår")).toBeVisible();
@@ -332,7 +333,7 @@ test("pilarna vid Datum * registrerar tid på igår, och formuläret börjar åt
   await expect(date).toHaveValue(today);
 
   await form.getByRole("button", { name: "Föregående dag" }).click();
-  await form.getByLabel("Ärende *").fill(`${matter.matterNumber ?? ""} — ${matter.title}`);
+  await form.getByLabel("Ärende *").fill(matterLabel({ ...matter, matterNumber: matter.matterNumber ?? "" }));
   await form.getByLabel("Beskrivning *").fill(description);
   await form.getByRole("button", { name: "Spara", exact: true }).click();
   // Medan sparandet pågår heter knappen "Sparar..." och `form` matchar inget:
