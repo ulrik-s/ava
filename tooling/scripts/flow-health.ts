@@ -7,10 +7,11 @@
  *
  *   bun tooling/scripts/flow-health.ts
  */
-import { type GitHub, gitHub, intakeRefOf, type OpenItem } from "./flow/github";
-import { type Alarm, healthReport, type HealthItem, type HealthReport, newAlarms, renderStatus } from "./flow/health";
+import { type AddinMemory, type AddinState, addinLines, addinMarker, nextAddin, readAddinMemory } from "./flow/addin";
+import { type ChangedFiles, type GitHub, gitHub, intakeRefOf, type OpenItem } from "./flow/github";
+import { healthReport, type HealthItem, type HealthReport, newAlarms, renderStatus, type StatusExtra } from "./flow/health";
 import { loadFlow, stateLabels } from "./flow/load";
-import type { Flow } from "./flow/schema";
+import type { AddinSettings, Flow } from "./flow/schema";
 import type { Log } from "./flow-guard";
 
 const STATUS_LABEL = "agentstatus";
@@ -60,21 +61,64 @@ export function lastClockRun(gh: GitHub): string | null {
   return times.sort().at(-1) ?? null;
 }
 
-const pushText =(alarms: readonly Alarm[], ulrik: string): string =>
-  [`@${ulrik} Nytt i agentkedjan:`, "", ...alarms.map((a) => `- ${a.text}`)].join("\n");
+const pushText = (lines: readonly string[], ulrik: string): string =>
+  [`@${ulrik} Nytt i agentkedjan:`, "", ...lines.map((l) => `- ${l}`)].join("\n");
 
-/** Skriver statussidan och nämner Ulrik vid nya larm. Ger antalet nya larm. */
-export function publishStatus(gh: GitHub, report: HealthReport, now: number, ulrik: string, log: Log): number {
-  const body = renderStatus(report, now);
+/** Påminnelsen om Outlook-tillägget: kodrepots adapter och inställningen `flow.addin`. */
+export interface AddinSource { code: GitHub; settings: AddinSettings }
+
+const addinError = (from: string | null, latest: string, e: unknown): string =>
+  `FEL tillägget: kunde inte jämföra ${from ?? "(ingen markör)"}...${latest}: ${String(e)}`;
+
+/**
+ * Påminnelsens nästa läge mot kodrepots senaste release. Felar GitHub står
+ * förra markören och raden kvar, och felet loggas med taggarna det gäller.
+ */
+export function addinState(src: AddinSource, memory: AddinMemory, log: Log): AddinState {
+  const tags = { from: memory.row?.tag ?? memory.acked, latest: "senaste releasen" };
+  try {
+    const latest = src.code.latestRelease().tag;
+    tags.latest = latest;
+    const changedSince = (from: string): ChangedFiles => {
+      tags.from = from;
+      return src.code.filesBetween(from, latest);
+    };
+    return nextAddin(memory, latest, changedSince, src.settings.paths);
+  } catch (e) {
+    log(addinError(tags.from, tags.latest, e));
+    return { acked: memory.acked, pending: memory.row?.tag ?? null, isNew: false };
+  }
+}
+
+/** Raderna och markören för statussidan, och pushraden när påminnelsen är ny. */
+export function addinExtra(state: AddinState, settings: AddinSettings): { extra: StatusExtra; push: string[] } {
+  const waitingFirst = state.pending === null ? [] : addinLines(state.pending, settings);
+  const push = state.isNew && state.pending !== null
+    ? [`Uppdatera Outlook-tillägget i admin center (${state.pending}). Stegen står på statussidan.`]
+    : [];
+  return { extra: { markers: state.acked === null ? [] : [addinMarker(state.acked)], waitingFirst }, push };
+}
+
+const NO_ADDIN = { extra: undefined, push: [] };
+
+/** Mottagaren av pushen, loggen och (valfritt) påminnelsen om Outlook-tillägget. */
+export interface PublishOptions { ulrik: string; log: Log; addin?: AddinSource }
+
+/** Skriver statussidan och nämner Ulrik vid nya larm och en ny tilläggspåminnelse. Ger antalet nya larm. */
+export function publishStatus(gh: GitHub, report: HealthReport, now: number, { ulrik, log, addin }: PublishOptions): number {
   const existing = gh.openItems().find((i) => !i.isPr && i.labels.includes(STATUS_LABEL));
+  const previous = existing?.body ?? "";
+  const { extra, push } = addin ? addinExtra(addinState(addin, readAddinMemory(previous), log), addin.settings) : NO_ADDIN;
+  const body = renderStatus(report, now, extra);
   if (!existing) {
     gh.createIssue("Agentkedjans status", body, STATUS_LABEL);
     log("skapade statussidan");
   } else {
     gh.setBody(existing.number, body);
   }
-  const fresh = newAlarms(report, existing?.body ?? "");
-  if (existing && fresh.length > 0) gh.comment(existing.number, pushText(fresh, ulrik));
+  const fresh = newAlarms(report, previous);
+  const lines = [...fresh.map((a) => a.text), ...push];
+  if (existing && lines.length > 0) gh.comment(existing.number, pushText(lines, ulrik));
   log(`larm: ${report.alarms.length} (nya: ${fresh.length}), väntar på Ulrik: ${report.waitingForUlrik.length}`);
   return fresh.length;
 }
@@ -88,5 +132,5 @@ if (import.meta.main) {
   const items = collectItems(flow, ghFor);
   console.log(`saker: ${items.length} (varav PR: ${items.filter((i) => i.isPr).length})`);
   const report = healthReport(flow, { now, items, lastClockRun: lastClockRun(ghFor(ava)) });
-  publishStatus(ghFor(intake), report, now, flow.ulrik, console.log);
+  publishStatus(ghFor(intake), report, now, { ulrik: flow.ulrik, log: console.log, addin: { code: ghFor(ava), settings: flow.addin } });
 }

@@ -4,10 +4,10 @@
  */
 import { describe, expect, it } from "vitest-compat";
 import { gitHub, type GhRunner } from "../../tooling/scripts/flow/github";
-import { healthLabels, healthReport, type HealthItem, newAlarms, previousAlarmKeys, prioOrder, renderStatus } from "../../tooling/scripts/flow/health";
+import { healthLabels, healthReport, type HealthItem, type HealthReport, newAlarms, previousAlarmKeys, prioOrder, renderStatus } from "../../tooling/scripts/flow/health";
 import { loadFlow } from "../../tooling/scripts/flow/load";
 import { commitType, nextVersion, releaseDecision } from "../../tooling/scripts/flow/release";
-import { collectItems, lastClockRun, openIntakeRefs, publishStatus } from "../../tooling/scripts/flow-health";
+import { addinExtra, collectItems, lastClockRun, openIntakeRefs, publishStatus } from "../../tooling/scripts/flow-health";
 import { runRelease } from "../../tooling/scripts/flow-release";
 
 const flow = loadFlow();
@@ -207,12 +207,12 @@ describe("hälsokontrollen mot GitHub", () => {
   it("skapar statussidan första gången, uppdaterar den sedan och nämner Ulrik vid nya larm", () => {
     const report = { alarms: [{ key: "x", text: "X har fastnat" }], waitingForUlrik: [], moving: [] };
     const first = fakeGh([["issues?state=open", [[]]]]);
-    expect(publishStatus(gitHub("ulrik-s/ava-feedback", first.run), report, now, "ulrik-s", () => {})).toBe(1);
+    expect(publishStatus(gitHub("ulrik-s/ava-feedback", first.run), report, now, { ulrik: "ulrik-s", log: () => {} })).toBe(1);
     expect(first.calls.some((c) => c.includes("title=Agentkedjans status"))).toBe(true);
 
     const later = fakeGh([["issues?state=open", [[{ number: 50, title: "Agentkedjans status", body: "<!-- larm:  -->", labels: [{ name: "agentstatus" }] }]]]]);
     const lines: string[] = [];
-    expect(publishStatus(gitHub("ulrik-s/ava-feedback", later.run), report, now, "ulrik-s", (l) => lines.push(l))).toBe(1);
+    expect(publishStatus(gitHub("ulrik-s/ava-feedback", later.run), report, now, { ulrik: "ulrik-s", log: (l) => lines.push(l) })).toBe(1);
     expect(later.calls.some((c) => c.includes("-X PATCH repos/ulrik-s/ava-feedback/issues/50"))).toBe(true);
     expect(later.calls.some((c) => c.includes("issues/50/comments") && c.includes("@ulrik-s"))).toBe(true);
     expect(lines.at(-1)).toContain("nya: 1");
@@ -279,5 +279,124 @@ describe("healthLabels läser etiketterna ur flow.yaml (#1996)", () => {
   it("kastar när flödet saknar intaget", () => {
     const { intake: _dropped, ...machines } = flow.machines;
     expect(() => healthLabels({ ...flow, machines })).toThrow("intake");
+  });
+});
+
+describe("påminnelsen om Outlook-tillägget på statussidan (#2379)", () => {
+  const empty = { alarms: [], waitingForUlrik: [], moving: [] };
+  const OUTLOOK = "office-addin/manifests/outlook-manifest.xml";
+  const page = (body: string): [string, unknown] =>
+    ["ava-feedback/issues?state=open", [[{ number: 50, title: "Agentkedjans status", body, labels: [{ name: "agentstatus" }] }]]];
+  const release = (tag: string): [string, unknown] => ["releases/latest", { tag_name: tag, created_at: ago(1) }];
+  const compare = (range: string, files: string[]): [string, unknown] =>
+    [`compare/${range}`, { commits: [], files: files.map((filename) => ({ filename })) }];
+
+  /** Låtsas-`gh` som kastar för anrop som innehåller `fail`. */
+  function failing(answers: Array<[string, unknown]>, fail: string): ReturnType<typeof fakeGh> {
+    const inner = fakeGh(answers);
+    return { calls: inner.calls, run: (args) => {
+      if (args.join(" ").includes(fail)) throw new Error(`gh: ${fail} 404`);
+      return inner.run(args);
+    } };
+  }
+
+  function publish(gh: ReturnType<typeof fakeGh>, report: HealthReport = empty): { body: string; comments: string[]; lines: string[] } {
+    const lines: string[] = [];
+    const run = (repo: string) => gitHub(repo, gh.run);
+    publishStatus(run("ulrik-s/ava-feedback"), report, now, { ulrik: "ulrik-s", log: (l) => lines.push(l), addin: { code: run("ulrik-s/ava"), settings: flow.addin } });
+    const patch = gh.calls.find((c) => c.includes("-X PATCH repos/ulrik-s/ava-feedback/issues/50")) ?? gh.calls.find((c) => c.includes("title=Agentkedjans status")) ?? "";
+    return { body: patch.slice(patch.indexOf("body=") + 5), comments: gh.calls.filter((c) => c.includes("issues/50/comments")), lines };
+  }
+
+  const pendingRow = "- [ ] Uppdatera Outlook-tillägget i admin center (v1.0.1, manifestversion 2.0.1)";
+
+  it("första körningen: markören blir senaste releasen, ingen rad och ingen push", () => {
+    const r = publish(fakeGh([page("<!-- larm:  -->"), release("v1.0.0")]));
+    expect(r.body.split("\n")[1]).toBe("<!-- tillägg-kvitterat: v1.0.0 -->");
+    expect(r.body).not.toContain("Uppdatera Outlook-tillägget");
+    expect(r.comments).toEqual([]);
+  });
+
+  it("ny statussida: markören står med från början", () => {
+    const gh = fakeGh([["ava-feedback/issues?state=open", [[]]], release("v1.0.0")]);
+    expect(publish(gh).body).toContain("<!-- tillägg-kvitterat: v1.0.0 -->");
+  });
+
+  for (const file of [OUTLOOK, "office-addin/manifest.ts"]) {
+    it(`ändrad ${file} ger raden överst under "Väntar på dig" och en push med @ulrik-s`, () => {
+      const report = { ...empty, waitingForUlrik: ["En förfrågan"] };
+      const r = publish(fakeGh([page("<!-- larm:  -->\n<!-- tillägg-kvitterat: v1.0.0 -->"), release("v1.0.1"), compare("v1.0.0...v1.0.1", [file])]), report);
+      const waiting = r.body.slice(r.body.indexOf("## Väntar på dig"));
+      expect(waiting.split("\n")[1]).toBe(pendingRow);
+      expect(waiting).toContain("- En förfrågan");
+      expect(waiting).not.toContain("_Inget._");
+      expect(r.body).toContain("<!-- tillägg-kvitterat: v1.0.0 -->");
+      expect(r.comments).toHaveLength(1);
+      expect(r.comments[0]).toContain("@ulrik-s");
+      expect(r.comments[0]).toContain("Uppdatera Outlook-tillägget i admin center (v1.0.1). Stegen står på statussidan.");
+    });
+  }
+
+  it("bara word-manifest.xml ändrad: ingen rad och ingen push, markören flyttas", () => {
+    const r = publish(fakeGh([page("<!-- tillägg-kvitterat: v1.0.0 -->"), release("v1.0.1"), compare("v1.0.0...v1.0.1", ["office-addin/manifests/word-manifest.xml"])]));
+    expect(r.body).not.toContain("Uppdatera Outlook-tillägget");
+    expect(r.body).toContain("<!-- tillägg-kvitterat: v1.0.1 -->");
+    expect(r.comments).toEqual([]);
+  });
+
+  it("ny release med en rad som väntar: raden flyttas, ingen ny push", () => {
+    const r = publish(fakeGh([page(`<!-- tillägg-kvitterat: v1.0.0 -->\n${pendingRow}`), release("v1.0.2"), compare("v1.0.1...v1.0.2", [OUTLOOK])]));
+    expect(r.body).toContain("(v1.0.2, manifestversion 2.0.2)");
+    expect(r.comments).toEqual([]);
+  });
+
+  it("ett nytt larm och en ny rad i samma körning ger en kommentar", () => {
+    const report = { ...empty, alarms: [{ key: "x", text: "X har fastnat" }] };
+    const r = publish(fakeGh([page("<!-- larm:  -->\n<!-- tillägg-kvitterat: v1.0.0 -->"), release("v1.0.1"), compare("v1.0.0...v1.0.1", [OUTLOOK])]), report);
+    expect(r.comments).toHaveLength(1);
+    expect(r.comments[0]).toContain("X har fastnat");
+    expect(r.comments[0]).toContain("Uppdatera Outlook-tillägget");
+  });
+
+  it("en ibockad ruta flyttar markören och tar bort raden", () => {
+    const ticked = pendingRow.replace("- [ ]", "- [x]");
+    const r = publish(fakeGh([page(`<!-- tillägg-kvitterat: v1.0.0 -->\n${ticked}`), release("v1.0.1")]));
+    expect(r.body).toContain("<!-- tillägg-kvitterat: v1.0.1 -->");
+    expect(r.body).not.toContain("Uppdatera Outlook-tillägget");
+    expect(r.body).toContain("_Inget._");
+  });
+
+  it("felande compare: förra markören och raden står kvar, felet loggas med taggarna", () => {
+    const gh = failing([page(`<!-- tillägg-kvitterat: v1.0.0 -->\n${pendingRow}`), release("v1.0.2")], "compare/");
+    const r = publish(gh);
+    expect(r.body).toContain("<!-- tillägg-kvitterat: v1.0.0 -->");
+    expect(r.body).toContain(pendingRow);
+    expect(r.lines.some((l) => l.startsWith("FEL") && l.includes("v1.0.1...v1.0.2") && l.includes("404"))).toBe(true);
+    expect(r.comments).toEqual([]);
+  });
+
+  it("felande releases/latest: sidan skrivs ändå med förra markören, felet loggas med markören", () => {
+    const r = publish(failing([page("<!-- tillägg-kvitterat: v1.0.0 -->")], "releases/latest"));
+    expect(r.body).toContain("<!-- tillägg-kvitterat: v1.0.0 -->");
+    expect(r.lines.some((l) => l.startsWith("FEL") && l.includes("v1.0.0...senaste releasen"))).toBe(true);
+  });
+
+  it("felande releases/latest utan markör: ingen markör, felet säger det", () => {
+    const r = publish(failing([page("<!-- larm:  -->")], "releases/latest"));
+    expect(r.body).not.toContain("tillägg-kvitterat");
+    expect(r.lines.some((l) => l.includes("(ingen markör)"))).toBe(true);
+  });
+
+  it("addinExtra: push bara för en ny rad", () => {
+    expect(addinExtra({ acked: "v1", pending: "v2", isNew: false }, flow.addin).push).toEqual([]);
+    expect(addinExtra({ acked: null, pending: null, isNew: true }, flow.addin)).toEqual({ extra: { markers: [], waitingFirst: [] }, push: [] });
+  });
+
+  it("bara raden under \"Väntar på dig\": inget \"_Inget._\"; utan argument som förut", () => {
+    const withRow = renderStatus(empty, now, { markers: ["<!-- m -->"], waitingFirst: ["- [ ] rad"] });
+    expect(withRow).toContain("## Väntar på dig\n- [ ] rad\n");
+    expect(withRow.split("\n")[1]).toBe("<!-- m -->");
+    expect(renderStatus(empty, now, { markers: [], waitingFirst: [] })).toBe(renderStatus(empty, now));
+    expect(renderStatus(empty, now)).toContain("## Väntar på dig\n_Inget._\n");
   });
 });

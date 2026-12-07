@@ -213,10 +213,17 @@ export function newAlarms(report: HealthReport, previousBody: string): Alarm[] {
 
 const list = (rows: readonly string[], empty: string): string => (rows.length === 0 ? `_${empty}_` : rows.map((r) => `- ${r}`).join("\n"));
 
-/** Statussidans text. */
-export function renderStatus(report: HealthReport, now: number): string {
+/** Extra innehåll från en annan bevakning: markörrader efter larmmarkören och färdiga rader överst under "Väntar på dig". */
+export interface StatusExtra { markers: readonly string[]; waitingFirst: readonly string[] }
+
+const waitingSection = (rows: readonly string[], first: readonly string[]): string =>
+  first.length === 0 ? list(rows, "Inget.") : [...first, ...rows.map((r) => `- ${r}`)].join("\n");
+
+/** Statussidans text. Utan `extra` blir sidan som förut. */
+export function renderStatus(report: HealthReport, now: number, extra?: StatusExtra): string {
   return [
     `<!-- larm: ${report.alarms.map((a) => a.key).join(",")} -->`,
+    ...(extra?.markers ?? []),
     `# Agentkedjans status`,
     "",
     `Uppdaterad ${new Date(now).toISOString().slice(0, 16).replace("T", " ")} UTC av flödesvaktens klocka (varje timme).`,
@@ -225,7 +232,7 @@ export function renderStatus(report: HealthReport, now: number): string {
     list(report.alarms.map((a) => a.text), "Allt rör sig som det ska."),
     "",
     "## Väntar på dig",
-    list(report.waitingForUlrik, "Inget."),
+    waitingSection(report.waitingForUlrik, extra?.waitingFirst ?? []),
     "",
     "## Rör sig",
     list(report.moving, "Inget pågår."),
