@@ -13,6 +13,7 @@
 import { useMemo, useState } from "react";
 import { selectAllState, type SelectAllState } from "@/components/ui/data-table-logic";
 import { SelectAllCheckbox } from "@/components/ui/data-table-selection";
+import { DateField } from "@/components/ui/date-field";
 import { postsInDateRange } from "@/lib/shared/billing/billing-post-selection";
 import { formatKr } from "@/lib/shared/kr-format";
 import { stockholmDay } from "@/lib/shared/stockholm-time";
@@ -111,19 +112,9 @@ export function UnbilledPosts({ selection, loading }: { selection: PostSelection
 function DateRange({ selection }: { selection: PostSelection }) {
   return (
     <div className="mb-1.5 grid grid-cols-2 gap-2">
-      <DateField label="Från och med" value={selection.from} onChange={selection.setFrom} />
-      <DateField label="Till och med" value={selection.to} onChange={selection.setTo} />
+      <DateField dense label="Från och med" value={selection.from} onChange={selection.setFrom} />
+      <DateField dense label="Till och med" value={selection.to} onChange={selection.setTo} />
     </div>
-  );
-}
-
-function DateField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  return (
-    <label className="block text-[11px] text-gray-500">
-      {label}
-      <input type="date" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}
-        className="mt-0.5 w-full rounded border border-gray-300 px-2 py-1 text-xs" />
-    </label>
   );
 }
 
