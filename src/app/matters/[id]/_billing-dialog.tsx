@@ -13,6 +13,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { VatBreakdown } from "@/components/billing/vat-breakdown";
+import { DateField } from "@/components/ui/date-field";
 import { DecimalInput } from "@/components/ui/decimal-input";
 import { Modal } from "@/components/ui/modal";
 import { useBillingQueryUtils } from "@/lib/client/billing/use-billing-query-utils";
@@ -171,7 +172,7 @@ function AccontoForm({ matterId, meta, onDone }: { matterId: MatterId; meta: Bil
         <RoundedNote fromOre={roundedFromOre} toOre={effectiveOre} />
         <VatBreakdown inclOre={effectiveOre} />
       </Field>
-      <InvoiceDateField value={invoiceDate} onChange={setInvoiceDate} />
+      <DateField label="Fakturadatum" required value={invoiceDate} onChange={setInvoiceDate} />
       {mut.error && <p className="text-sm text-red-700">{mut.error.message}</p>}
       <SubmitRow onDone={onDone} pending={mut.isPending} label="Skapa aconto-faktura" />
     </form>
@@ -223,7 +224,7 @@ function FinalForm({ matterId, meta, accontos, onDone }: { matterId: MatterId; m
         poster som ska med — ikryssade fryses och tas med på fakturan.
       </p>
       <UnbilledPosts selection={posts} loading={proposal.isLoading} />
-      <InvoiceDateField value={invoiceDate} onChange={setInvoiceDate} />
+      <DateField label="Fakturadatum" required value={invoiceDate} onChange={setInvoiceDate} />
       <Field label="Mottagare">
         <select value={recipient} onChange={(e) => setRecipient(e.target.value as typeof recipient)}
           className="w-full rounded border border-gray-300 px-3 py-1.5 text-sm">
@@ -249,16 +250,6 @@ function FinalForm({ matterId, meta, accontos, onDone }: { matterId: MatterId; m
       {mut.error && <p className="text-sm text-red-700">{mut.error.message}</p>}
       <SubmitRow onDone={onDone} pending={mut.isPending} label="Skapa faktura" />
     </form>
-  );
-}
-
-/** Fakturadatum (default i dag) — förfallodag och bokföringsdatum följer det. */
-function InvoiceDateField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <Field label="Fakturadatum">
-      <input type="date" aria-label="Fakturadatum" required value={value} onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded border border-gray-300 px-3 py-1.5 text-sm" />
-    </Field>
   );
 }
 
