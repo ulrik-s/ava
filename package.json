@@ -177,7 +177,7 @@
     "brace-expansion": "^5.0.11",
     "browserslist": "^4.28.9",
     "fast-uri": "^3.1.9",
-    "minimatch": "^11.0.1",
+    "minimatch": "^11.0.8",
     "zod": "^4.6.6",
     "hono": "^4.13.1",
     "js-yaml": "^4.3.2",
@@ -188,7 +188,8 @@
     "shell-quote": "^1.11.0",
     "smol-toml": "^1.9.0",
     "source-map-js": "^1.2.2",
-    "cross-spawn": "^7.1.2"
+    "cross-spawn": "^7.1.2",
+    "ws": "^8.23.0"
   },
   "patchedDependencies": {
     "lint-staged@17.6.2": "patches/lint-staged@17.6.2.patch"
