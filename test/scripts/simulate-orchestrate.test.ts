@@ -18,6 +18,13 @@ import { runDemoSeed } from "./_demo-seed";
 type Any = any;
 
 /**
+ * Alla ärenden på en sida. `matter.list` sidar med 20 som standard, och seeden
+ * har fler ärenden än så: det äldsta (2026-0020, skapat före årsskiftet) föll
+ * utanför första sidan och testet blev rött beroende på dagens datum.
+ */
+const ALL_MATTERS = { pageSize: 500 } as const;
+
+/**
  * Kör hela seedningen mot ett in-memory git-target — samma steg som
  * `generateInto`: populate(kärnentiteter) + runSimulation. Ett anrop i st.f.
  * sex identiska rader per test, så påståendena syns i stället för riggen.
@@ -42,7 +49,7 @@ describe("runSimulation (#880 integration)", () => {
     expect(simRes.credits).toBeGreaterThanOrEqual(1); // rättshjälp varierande → överfakturerad → kredit
 
     // Något dokument är INKOMMANDE (inkommande dok skapas per scenario).
-    const mres = await c.matter.list({});
+    const mres = await c.matter.list(ALL_MATTERS);
     const matters = mres.matters ?? mres.items ?? mres;
     const rh = matters.find((m: Any) => m.paymentMethod === "RATTSHJALP" && m.matterNumber === "2026-0020");
     expect(rh, "varierande-rättshjälp-ärendet finns").toBeTruthy();
@@ -125,7 +132,7 @@ describe("runSimulation (#880 integration)", () => {
     // ser mapphanteringen ut som en platt lista. Ärendet letas fram i stället för
     // att pekas ut: vilka handlingar ett enskilt ärende får beror på var i sin
     // livscykel det vilar (#828 steg 6), och det hör hemma i scenariot.
-    const matters = (await c.matter.list({})).matters as Any[];
+    const matters = (await c.matter.list(ALL_MATTERS)).matters as Any[];
     const trees = await Promise.all(matters.map(async (m: Any) => ({
       matterId: String(m.id), tree: await c.document.tree({ matterId: m.id }),
     })));
@@ -159,7 +166,7 @@ describe("runSimulation (#880 integration)", () => {
 
     // Panelerna läser per ÄRENDE — hittar de inget där spelar det ingen roll
     // hur många rader som skapats.
-    const matters = (await c.matter.list({})).matters as Any[];
+    const matters = (await c.matter.list(ALL_MATTERS)).matters as Any[];
     const groups = await Promise.all(matters.map((m: Any) => c.document.pendingSuggestionsGrouped({ matterId: m.id })));
     expect(groups.some((g: Any) => (g.groups ?? g).length > 0), "något ärende har kontaktförslag").toBe(true);
 
@@ -174,7 +181,7 @@ describe("runSimulation (#880 integration)", () => {
    */
   it("VARJE ärende har händelser och kontaktförslag", async () => {
     const { c } = await simulateDemo();
-    const matters = (await c.matter.list({})).matters as Any[];
+    const matters = (await c.matter.list(ALL_MATTERS)).matters as Any[];
     for (const m of matters) {
       const events = await c.document.events({ matterId: m.id });
       expect((events.events ?? events).length, `${m.matterNumber}: händelser`).toBeGreaterThan(0);
@@ -195,7 +202,7 @@ describe("runSimulation (#880 integration)", () => {
 
   it("brottmålen (offentligt uppdrag) har domstolsbetalningar — både väntande och avprickade", async () => {
     const { c } = await simulateDemo();
-    const matters = ((await c.matter.list({})).matters as Any[]).filter((m: Any) => m.paymentMethod === "OFFENTLIGT_UPPDRAG");
+    const matters = ((await c.matter.list(ALL_MATTERS)).matters as Any[]).filter((m: Any) => m.paymentMethod === "OFFENTLIGT_UPPDRAG");
     expect(matters.length).toBeGreaterThan(0);
     const all: Any[] = [];
     for (const m of matters) {
@@ -239,7 +246,7 @@ describe("runSimulation (#880 integration)", () => {
    */
   it("öppna privatärenden har upparbetat ofakturerat arbete, avslutade har inte", async () => {
     const { c } = await simulateDemo();
-    const matters = (await c.matter.list({})).matters as Any[];
+    const matters = (await c.matter.list(ALL_MATTERS)).matters as Any[];
     const privat = matters.filter((m: Any) => m.paymentMethod === "PRIVAT" || m.paymentMethod === "MIX");
 
     const unbilledOre = async (m: Any): Promise<number> => {
@@ -286,7 +293,7 @@ describe("runSimulation (#880 integration)", () => {
    */
   it("brottmålen har beredskapsdygn — både ersatta och förbrukade", async () => {
     const { c } = await simulateDemo();
-    const matters = (await c.matter.list({})).matters as Any[];
+    const matters = (await c.matter.list(ALL_MATTERS)).matters as Any[];
     const brottmal = matters.filter((m: Any) => m.paymentMethod === "OFFENTLIGT_UPPDRAG");
     expect(brottmal.length, "seeden har brottmål").toBeGreaterThan(0);
 
@@ -313,7 +320,7 @@ describe("runSimulation (#880 integration)", () => {
    */
   it("ett brottmål använder alla arvodeskategorier + flera momssatser", async () => {
     const { c } = await simulateDemo();
-    const matters = (await c.matter.list({})).matters as Any[];
+    const matters = (await c.matter.list(ALL_MATTERS)).matters as Any[];
 
     const spreads = await Promise.all(matters.map(async (m: Any) => {
       const te = await c.timeEntry.list({ matterId: m.id, pageSize: 100 });
