@@ -25,6 +25,11 @@ function dateRange(from?: Date, to?: Date): Record<string, unknown> {
   return { date: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } };
 }
 
+/** Storen utelämnar ett ärendes saknade typ; svaret har `null` som Drizzle (#2381, ADR 0020). */
+function withMatterType(row: TimeEntryListRow): TimeEntryListRow {
+  return { ...row, matter: { ...row.matter, matterType: row.matter.matterType ?? null } };
+}
+
 export class InMemoryTimeEntryRepository extends InMemoryRepository<TimeEntry> implements TimeEntryRepository {
   /** Körningarna — urvalet av felaktigt låsta poster (#2356). */
   private readonly runs: TimeEntryRepoSource["billingRuns"];
@@ -49,14 +54,18 @@ export class InMemoryTimeEntryRepository extends InMemoryRepository<TimeEntry> i
         take: opts.pageSize,
         include: {
           user: { select: { id: true, name: true } },
-          matter: { select: { id: true, matterNumber: true, title: true } },
+          matter: { select: { id: true, matterNumber: true, title: true, matterType: true } },
           invoice: { select: { id: true, invoiceNumber: true } },
         },
       }) as Promise<TimeEntryListRow[]>,
       this.delegate.count({ where }),
     ]);
     const agg = await this.delegate.aggregate({ where, _sum: { minutes: true } });
-    return { entries, total, totalMinutes: (agg as { _sum?: { minutes?: number } })._sum?.minutes ?? 0 };
+    return {
+      entries: entries.map(withMatterType),
+      total,
+      totalMinutes: (agg as { _sum?: { minutes?: number } })._sum?.minutes ?? 0,
+    };
   }
 
   async getByIdInOrg(id: TimeEntryId, organizationId: OrganizationId): Promise<TimeEntry | null> {

@@ -10,6 +10,7 @@ import { downloadTextFile } from "@/lib/client/download-text";
 import { labelForPaymentMethod } from "@/lib/client/labels";
 import type { AppRouter } from "@/lib/server/routers/_app";
 import { csvHoursFromMinutes, csvKrFromOre, text, toCsv, type CsvCell, type CsvRow } from "@/lib/shared/csv";
+import { matterLabel } from "@/lib/shared/matter-label";
 
 /** Advokatrapporten som sidan hämtar. */
 export type Report = NonNullable<inferRouterOutputs<AppRouter>["reports"]["perLawyer"]>;
@@ -42,11 +43,6 @@ export const COLUMN_LABELS = {
 /** Summan av ett numeriskt fält (tabellernas summarader och filens). */
 export function sumOf<T>(rows: readonly T[], value: (row: T) => number): number {
   return rows.reduce((s, r) => s + value(r), 0);
-}
-
-/** `<nummer> — <rubrik>`, som tabellens ärendelänk. */
-export function matterLabel(r: { matterNumber: string; title: string }): string {
-  return `${r.matterNumber} — ${r.title}`;
 }
 
 /** `ÅÅÅÅ-vNN`, som tabellens veckokolumn. */

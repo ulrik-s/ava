@@ -16,31 +16,37 @@ import { createTestDb, type TestDbHandle } from "../db/pg-test-db";
 describe("TimeEntryRepository list/report — in-memory", () => {
   it("listForOrg (summa minuter) + getByIdInOrg + listForReport (KLIENT)", async () => {
     const mId = uuidv7();
+    const mTyped = uuidv7();
     const userId = uuidv7();
     const cId = uuidv7();
     const t1 = uuidv7();
     const source = prebakeJoins({
-      matters: [{ id: mId, organizationId: "org-1", matterNumber: "2026-1", title: "T" }],
+      matters: [
+        { id: mId, organizationId: "org-1", matterNumber: "2026-1", title: "T" },
+        { id: mTyped, organizationId: "org-1", matterNumber: "2026-2", title: "T", matterType: "LVU" },
+      ],
       users: [{ id: userId, name: "Anna", hourlyRate: 1000 }],
       contacts: [{ id: cId, organizationId: "org-1", name: "Klient AB" }],
       matterContacts: [{ id: uuidv7(), matterId: mId, contactId: cId, role: "KLIENT" }],
       timeEntries: [
         { id: t1, userId, matterId: mId, minutes: 60, billable: true, date: new Date("2026-06-02") },
         { id: uuidv7(), userId, matterId: mId, minutes: 30, billable: false, date: new Date("2026-06-03") },
+        { id: uuidv7(), userId, matterId: mTyped, minutes: 15, billable: true, date: new Date("2026-05-01") },
       ],
     });
     const repo = new InMemoryTimeEntryRepository(new LocalStore(source, async () => {}));
 
     const list = await repo.listForOrg(asId<"OrganizationId">("org-1"), { page: 1, pageSize: 50 });
-    expect(list.total).toBe(2);
-    expect(list.totalMinutes).toBe(90);
-    expect(list.entries[0]!.matter.matterNumber).toBe("2026-1");
+    expect(list.total).toBe(3);
+    expect(list.totalMinutes).toBe(105);
+    expect(list.entries[0]?.matter).toMatchObject({ id: mId, matterNumber: "2026-1", title: "T", matterType: null });
+    expect(list.entries[2]?.matter).toMatchObject({ id: mTyped, matterNumber: "2026-2", title: "T", matterType: "LVU" });
     expect(await repo.getByIdInOrg(asId<"TimeEntryId">(t1), asId<"OrganizationId">("org-1"))).toMatchObject({ id: t1 });
     expect(await repo.getByIdInOrg(asId<"TimeEntryId">(t1), asId<"OrganizationId">("org-2"))).toBeNull();
 
     const report = await repo.listForReport(asId<"OrganizationId">("org-1"), { from: new Date("2026-06-01"), to: new Date("2026-06-30") });
     expect(report).toHaveLength(2);
-    expect(report[0]!.matter?.contacts[0]?.contact.name).toBe("Klient AB");
+    expect(report[0]?.matter?.contacts[0]?.contact.name).toBe("Klient AB");
   });
 });
 
@@ -56,26 +62,30 @@ describe("TimeEntryRepository list/report — Drizzle (pglite)", () => {
     const userId = uuidv7();
     const cId = uuidv7();
     const t1 = uuidv7();
+    const mTyped = uuidv7();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const v = (o: Record<string, unknown>) => ({ version: 1, ...o }) as any;
     await db.insert(matters).values(v({ id: mId, organizationId: org, matterNumber: "2026-1", title: "T" }));
+    await db.insert(matters).values(v({ id: mTyped, organizationId: org, matterNumber: "2026-2", title: "T", matterType: "LVU" }));
     await db.insert(users).values(v({ id: userId, organizationId: org, email: "a@x", name: "Anna", hourlyRates: { ARBETE: 1000 } }));
     await db.insert(contacts).values(v({ id: cId, organizationId: org, name: "Klient AB", contactType: "COMPANY" }));
     await db.insert(matterContacts).values(v({ id: uuidv7(), matterId: mId, contactId: cId, role: "KLIENT" }));
     await db.insert(timeEntries).values(v({ id: t1, userId, matterId: mId, minutes: 60, description: "a", hourlyRate: 1000, date: new Date("2026-06-02") }));
     await db.insert(timeEntries).values(v({ id: uuidv7(), userId, matterId: mId, minutes: 30, description: "b", hourlyRate: 1000, date: new Date("2026-06-03") }));
+    await db.insert(timeEntries).values(v({ id: uuidv7(), userId, matterId: mTyped, minutes: 15, description: "c", hourlyRate: 1000, date: new Date("2026-05-01") }));
     const repo = new DrizzleTimeEntryRepository(handle.db);
 
     const list = await repo.listForOrg(asId<"OrganizationId">(org), { page: 1, pageSize: 50 });
-    expect(list.total).toBe(2);
-    expect(list.totalMinutes).toBe(90);
-    expect(list.entries[0]!.matter.matterNumber).toBe("2026-1");
+    expect(list.total).toBe(3);
+    expect(list.totalMinutes).toBe(105);
+    expect(list.entries[0]?.matter).toEqual({ id: mId, matterNumber: "2026-1", title: "T", matterType: null });
+    expect(list.entries[2]?.matter).toEqual({ id: mTyped, matterNumber: "2026-2", title: "T", matterType: "LVU" });
     expect(await repo.getByIdInOrg(asId<"TimeEntryId">(t1), asId<"OrganizationId">(org))).toMatchObject({ id: t1 });
     expect(await repo.getByIdInOrg(asId<"TimeEntryId">(t1), asId<"OrganizationId">(uuidv7()))).toBeNull();
 
     const report = await repo.listForReport(asId<"OrganizationId">(org), { from: new Date("2026-06-01"), to: new Date("2026-06-30") });
     expect(report).toHaveLength(2);
-    expect(report[0]!.matter?.contacts[0]?.contact.name).toBe("Klient AB");
+    expect(report[0]?.matter?.contacts[0]?.contact.name).toBe("Klient AB");
   });
 });
 

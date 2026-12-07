@@ -10,8 +10,9 @@ import { timeChartPeriodTitle } from "@/components/time/time-chart-labels";
 import { downloadTextFile } from "@/lib/client/download-text";
 import type { AppRouter } from "@/lib/server/routers/_app";
 import { csvKrFromOre, num, text, toCsv, type CsvRow } from "@/lib/shared/csv";
+import { matterLabel } from "@/lib/shared/matter-label";
 import { kmFromMil, krPerKmFromKrPerMil } from "@/lib/shared/mileage-rate";
-import { matterLabel, sumOf } from "./_report-csv";
+import { sumOf } from "./_report-csv";
 
 /** Reseräkningen som dialogen hämtar. */
 export type TravelClaim = NonNullable<inferRouterOutputs<AppRouter>["reports"]["travelClaim"]>;

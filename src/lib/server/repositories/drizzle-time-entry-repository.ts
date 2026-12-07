@@ -57,7 +57,7 @@ export class DrizzleTimeEntryRepository extends DrizzleRepository<TimeEntry> imp
     const base = this.db.select({
       te: timeEntries,
       uId: users.id, uName: users.name,
-      mId: matters.id, mNum: matters.matterNumber, mTitle: matters.title,
+      mId: matters.id, mNum: matters.matterNumber, mTitle: matters.title, mType: matters.matterType,
     }).from(timeEntries).innerJoin(matters, eq(timeEntries.matterId, matters.id))
       .leftJoin(users, eq(timeEntries.userId, users.id));
     const rows = await base.where(where).orderBy(desc(timeEntries.date))
@@ -69,7 +69,7 @@ export class DrizzleTimeEntryRepository extends DrizzleRepository<TimeEntry> imp
       entries: rows.map((r): TimeEntryListRow => ({
         ...r.te,
         user: r.uId ? { id: asId<"UserId">(r.uId), name: r.uName ?? "" } : null,
-        matter: { id: r.mId, matterNumber: r.mNum, title: r.mTitle },
+        matter: { id: r.mId, matterNumber: r.mNum, title: r.mTitle, matterType: r.mType },
         invoice: null,
       })),
       total: Number(agg?.total ?? 0),

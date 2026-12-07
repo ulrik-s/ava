@@ -11,13 +11,14 @@ import { labelForPaymentMethod, creditRiskFor, CREDIT_RISK_LABELS, type CreditRi
 import { useTRPC } from "@/lib/client/trpc";
 import { useTimeViewer } from "@/lib/client/use-time-viewer";
 import { formatDecimalHours, formatDecimalHoursWithUnit, formatKr } from "@/lib/shared/kr-format";
+import { matterLabel } from "@/lib/shared/matter-label";
 import { omitUndefined } from "@/lib/shared/omit-undefined";
 import { resolveSubject, subjectChoices, subjectValue, type SubjectValue } from "@/lib/shared/report-subject";
 import type { PaymentMethod } from "@/lib/shared/schemas/enums";
 import type { UserId } from "@/lib/shared/schemas/ids";
 import { stockholmDay } from "@/lib/shared/stockholm-time";
 import { ArSummarySection } from "./_ar-summary";
-import { COLUMN_LABELS as L, exportReportCsv, matterLabel, type Report, SECTION_TITLES, sumOf, weekLabel } from "./_report-csv";
+import { COLUMN_LABELS as L, exportReportCsv, type Report, SECTION_TITLES, sumOf, weekLabel } from "./_report-csv";
 import { ReportsFilterBar } from "./_reports-filter-bar";
 import { reportsLayout } from "./_reports-layout";
 

@@ -13,7 +13,13 @@ import type { Repository } from "./types";
 /** Tidspost + relationer för listvyn. matter alltid satt (matterId NOT NULL FK). */
 export interface TimeEntryListRow extends TimeEntry {
   user: { id: UserId; name: string } | null;
-  matter: { id: MatterId; matterNumber: string; title: string };
+  matter: {
+    id: MatterId;
+    matterNumber: string;
+    title: string;
+    /** Ärendetypen (fritext på ärendet, #2381); `null` när ärendet saknar typ. */
+    matterType: string | null;
+  };
   invoice: { id: InvoiceId; invoiceNumber: string | null } | null;
 }
 
