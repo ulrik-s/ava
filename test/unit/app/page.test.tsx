@@ -162,6 +162,25 @@ describe("Dashboard", () => {
     expect(screen.getAllByText(/2026-0001 — Tvist/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/2026-0002 — Annat/).length).toBeGreaterThan(0);
   });
+
+  it("'Senaste ärenden' visar ärendetypen sist på raden, och utan typ som förut (#2384)", async () => {
+    timeData = {
+      entries: [
+        { id: "te1", minutes: 30, description: "X", billable: true,
+          matter: { id: "m1", matterNumber: "2026-0001", title: "Tvist", matterType: "LVU" }, date: new Date("2026-03-02T12:00:00Z") },
+        { id: "te2", minutes: 60, description: "Y", billable: true,
+          matter: { id: "m2", matterNumber: "2026-0002", title: "Annat", matterType: null }, date: new Date("2026-03-01T12:00:00Z") },
+      ],
+      totalMinutes: 90,
+    };
+    await renderDashboard();
+    const panel = document.querySelector<HTMLElement>('[data-panel="recent"]');
+    if (!panel) throw new Error("rutan Senaste ärenden saknas");
+    const typed = within(panel).getByText("2026-0001 — Tvist — LVU");
+    expect(typed).toHaveClass("text-sm", "font-medium", "text-gray-900");
+    expect(typed.nextElementSibling).toHaveTextContent("Senast: 2026-03-02");
+    expect(within(panel).getByText("2026-0002 — Annat").nextElementSibling).toHaveTextContent("Senast: 2026-03-01");
+  });
 });
 
 describe("Dashboard — pilarna stegar en dag i taget (#2095)", () => {
