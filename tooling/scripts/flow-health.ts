@@ -7,7 +7,7 @@
  *
  *   bun tooling/scripts/flow-health.ts
  */
-import { type AddinMemory, type AddinState, addinLines, addinMarker, nextAddin, readAddinMemory } from "./flow/addin";
+import { type AddinMemory, type AddinState, addinLines, addinMarker, current, nextAddin, readAddinMemory } from "./flow/addin";
 import { type ChangedFiles, type GitHub, gitHub, intakeRefOf, type OpenItem } from "./flow/github";
 import { healthReport, type HealthItem, type HealthReport, newAlarms, renderStatus, type StatusExtra } from "./flow/health";
 import { loadFlow, stateLabels } from "./flow/load";
@@ -86,7 +86,7 @@ export function addinState(src: AddinSource, memory: AddinMemory, log: Log): Add
     return nextAddin(memory, latest, changedSince, src.settings.paths);
   } catch (e) {
     log(addinError(tags.from, tags.latest, e));
-    return { acked: memory.acked, pending: memory.row?.tag ?? null, isNew: false };
+    return { ...current(memory), isNew: false };
   }
 }
 

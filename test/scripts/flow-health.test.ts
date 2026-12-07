@@ -381,6 +381,16 @@ describe("påminnelsen om Outlook-tillägget på statussidan (#2379)", () => {
     expect(r.lines.some((l) => l.startsWith("FEL") && l.includes("v1.0.0...senaste releasen"))).toBe(true);
   });
 
+  for (const fail of ["releases/latest", "compare/"]) {
+    it(`ibockad ruta och felande ${fail}: kvittensen gäller ändå, ingen rad och ingen push`, () => {
+      const ticked = pendingRow.replace("- [ ]", "- [x]");
+      const r = publish(failing([page(`<!-- tillägg-kvitterat: v1.0.0 -->\n${ticked}`), release("v1.0.2")], fail));
+      expect(r.body).toContain("<!-- tillägg-kvitterat: v1.0.1 -->");
+      expect(r.body).not.toContain("Uppdatera Outlook-tillägget");
+      expect(r.comments).toEqual([]);
+    });
+  }
+
   it("felande releases/latest utan markör: ingen markör, felet säger det", () => {
     const r = publish(failing([page("<!-- larm:  -->")], "releases/latest"));
     expect(r.body).not.toContain("tillägg-kvitterat");
