@@ -109,7 +109,12 @@ vi.mock("@/components/layout/panel-page", () => ({
 
 // Tunga barnkomponenter — mocka som platshållare
 vi.mock("@/components/documents/document-browser", () => ({
-  DocumentBrowser: () => <div data-testid="doc-browser" />,
+  // Platshållaren ritar valet + Skapa nytt dokument från den lila raden (#2385).
+  DocumentBrowser: ({ onCreateDocument }: { onCreateDocument?: () => void }) => (
+    <div data-testid="doc-browser">
+      <button type="button" onClick={onCreateDocument}>+ Skapa nytt dokument</button>
+    </div>
+  ),
 }));
 vi.mock("@/components/matter/suggestions-panel", () => ({
   SuggestionsPanel: () => <div data-testid="suggestions" />,
@@ -464,10 +469,17 @@ describe("MatterDetailPage", () => {
     }
   });
 
-  it("öppnar Generera dokument-modal", async () => {
+  it("huvudet har inte längre knappen Generera dokument (#2385)", async () => {
+    renderPage();
+    const header = await screen.findByTestId("matter-header");
+    expect(within(header).queryByRole("button", { name: /Generera dokument/i })).not.toBeInTheDocument();
+    expect(within(header).queryByRole("button", { name: /Skapa nytt dokument/i })).not.toBeInTheDocument();
+  });
+
+  it("öppnar rutan Skapa nytt dokument från Dokument-panelen (#2385)", async () => {
     renderPage();
     const button = await waitFor(() =>
-      screen.getByRole("button", { name: /Generera dokument/i }),
+      screen.getByRole("button", { name: /Skapa nytt dokument/i }),
     );
     fireEvent.click(button);
     await settle();
@@ -608,10 +620,10 @@ describe("MatterDetailPage", () => {
     confirmSpy.mockRestore();
   });
 
-  it("byter format till HTML-fil i generera-modal", async () => {
+  it("byter format till HTML-fil i rutan Skapa nytt dokument", async () => {
     renderPage();
     await waitFor(() => screen.getByText("2026-0001"));
-    fireEvent.click(screen.getByRole("button", { name: /Generera dokument/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Skapa nytt dokument/i }));
     await settle();
     // Format-alternativen är nu "PDF (via utskrift)" / "HTML-fil" (värde docx).
     const htmlRadio = screen.getByRole<HTMLInputElement>("radio", { name: /HTML/i });
@@ -622,7 +634,7 @@ describe("MatterDetailPage", () => {
   it("kryssar i mottagare i generera-modal", async () => {
     renderPage();
     await waitFor(() => screen.getByText("2026-0001"));
-    fireEvent.click(screen.getByRole("button", { name: /Generera dokument/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Skapa nytt dokument/i }));
     await settle();
     // Mottagar-checkboxen för Anna
     const allChecks = screen.getAllByRole("checkbox");
@@ -643,7 +655,7 @@ describe("MatterDetailPage", () => {
     ];
     renderPage();
     await waitFor(() => screen.getByText("2026-0001"));
-    fireEvent.click(screen.getByRole("button", { name: /Generera dokument/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Skapa nytt dokument/i }));
     await settle();
     expect(screen.getByText(/Avtal – Stämning/)).toBeInTheDocument();
     expect(screen.getByText(/Fullmakt/)).toBeInTheDocument();
@@ -653,7 +665,7 @@ describe("MatterDetailPage", () => {
     templatesQuery.data = [];
     renderPage();
     await waitFor(() => screen.getByText("2026-0001"));
-    fireEvent.click(screen.getByRole("button", { name: /Generera dokument/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Skapa nytt dokument/i }));
     await settle();
     expect(screen.getByRole("link", { name: /Skapa en mall/i })).toBeInTheDocument();
   });
@@ -661,7 +673,7 @@ describe("MatterDetailPage", () => {
   it("stänger generera-modal med Avbryt", async () => {
     renderPage();
     await waitFor(() => screen.getByText("2026-0001"));
-    fireEvent.click(screen.getByRole("button", { name: /Generera dokument/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Skapa nytt dokument/i }));
     await settle();
     expect(screen.getByText(/Välj mall/i)).toBeInTheDocument();
     const avbrytButtons = screen.getAllByRole("button", { name: /Avbryt/i });
@@ -678,11 +690,11 @@ describe("MatterDetailPage", () => {
     Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), writable: true, configurable: true });
     renderPage();
     await waitFor(() => screen.getByText("2026-0001"));
-    fireEvent.click(screen.getByRole("button", { name: /Generera dokument/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Skapa nytt dokument/i }));
     await settle();
     const select = screen.getByRole<HTMLSelectElement>("combobox");
     fireEvent.change(select, { target: { value: "tpl1" } });
-    fireEvent.click(screen.getByRole("button", { name: /^Generera$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Skapa$/i }));
     await waitFor(() => expect(openMock).toHaveBeenCalledWith("blob:fake", "_blank", "noopener,noreferrer"));
   });
 
@@ -690,11 +702,11 @@ describe("MatterDetailPage", () => {
     templatesQuery.data = [{ id: "tpl1", name: "Stämning", category: null }]; // ingen content
     renderPage();
     await waitFor(() => screen.getByText("2026-0001"));
-    fireEvent.click(screen.getByRole("button", { name: /Generera dokument/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Skapa nytt dokument/i }));
     await settle();
     const select = screen.getByRole<HTMLSelectElement>("combobox");
     fireEvent.change(select, { target: { value: "tpl1" } });
-    fireEvent.click(screen.getByRole("button", { name: /^Generera$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Skapa$/i }));
     await waitFor(() => expect(screen.getByText(/Mallen saknar innehåll/)).toBeInTheDocument());
   });
 });

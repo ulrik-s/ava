@@ -3,8 +3,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useState, useRef, useCallback, useMemo } from "react";
 import type { RowSelection } from "@/components/ui/data-table";
-import { SECTION_FILL_CLASS, sectionHeaderClass } from "@/components/ui/section-tone";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { SECTION_FILL_CLASS } from "@/components/ui/section-tone";
 import { useDocSyncStatus } from "@/lib/client/helper/use-helper";
 import { enqueueTextExtraction } from "@/lib/client/jobs/enqueue-text-extraction";
 import { useTRPC } from "@/lib/client/trpc";
@@ -12,6 +11,7 @@ import { kindLabel } from "@/lib/shared/document-kind";
 import { documentKinds } from "@/lib/shared/document-kinds";
 import { DOCUMENT_DIRECTION_LABELS, DOCUMENT_RECIPIENT_LABELS, type DocumentDirection } from "@/lib/shared/schemas/enums";
 import { asId, type DocumentFolderId, type DocumentId, type MatterId } from "@/lib/shared/schemas/ids";
+import { BrowserHeader, useViewMode } from "./_browser-header";
 import { BrowserTable } from "./_browser-table";
 import { useDocumentsWithParts } from "./_document-parts";
 import { DocumentRow, type DocumentRecord } from "./_document-row";
@@ -24,19 +24,14 @@ import { UploadNameDialog, useUploadNameQueue } from "./_upload-name-dialog";
 import { useDragHandlers } from "./_use-drag-handlers";
 import { useFileUpload, withPendingUploads, type RegisterInput } from "./_use-file-upload";
 
-type ViewMode = "tree" | "list";
-
-/** Vyvalet; värdet "tree" sparas som förut, bara texten heter Mapp-vy (#1804). */
-const VIEW_MODE_OPTIONS = [
-  { value: "list", label: "Lista" },
-  { value: "tree", label: "Mapp-vy" },
-] as const satisfies readonly { value: ViewMode; label: string }[];
-const VIEW_MODE_KEY = "ava.documents.viewMode";
 /** Beskedet när något utan filer släpps i vyn (#1615). */
 export const UNREADABLE_DROP = "Det gick inte att läsa in det du släppte. Spara filen på datorn och använd + Ladda upp.";
 
 interface DocumentBrowserProps {
   matterId: MatterId;
+  /** Öppnar rutan Skapa nytt dokument; utan den visas inget val för det
+   *  i den lila raden (#2385). */
+  onCreateDocument?: (() => void) | undefined;
 }
 
 type DragApi = ReturnType<typeof useDragHandlers>;
@@ -47,16 +42,8 @@ interface RenameApi {
   setRenamingFolderId: (v: DocumentFolderId | null) => void;
 }
 
-export function DocumentBrowser({ matterId }: DocumentBrowserProps) {
-  const [viewMode, setViewMode] = useState<ViewMode>(() => {
-    if (typeof window === "undefined") return "list";
-    const stored = window.localStorage.getItem(VIEW_MODE_KEY);
-    return stored === "tree" || stored === "list" ? stored : "list";
-  });
-  function changeViewMode(m: ViewMode): void {
-    setViewMode(m);
-    if (typeof window !== "undefined") window.localStorage.setItem(VIEW_MODE_KEY, m);
-  }
+export function DocumentBrowser({ matterId, onCreateDocument }: DocumentBrowserProps) {
+  const [viewMode, changeViewMode] = useViewMode();
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(new Set());
   const [showNewFolder, setShowNewFolder] = useState(false);
   const [renamingFolderId, setRenamingFolderId] = useState<DocumentFolderId | null>(null);
@@ -118,6 +105,7 @@ export function DocumentBrowser({ matterId }: DocumentBrowserProps) {
         viewMode={viewMode}
         onChangeViewMode={(m) => { marking.clear(); changeViewMode(m); }}
         moveButton={<MoveDocumentsButton selected={marking.selection.selected} matterId={matterId} onMoved={marking.clear} />}
+        onCreateDocument={onCreateDocument}
       />
 
       <DocumentFilterBar filter={filter} totalCount={documents.length} />
@@ -327,51 +315,6 @@ function UploadErrorBanner({ message, onDismiss }: { message: string; onDismiss:
       >
         ✕
       </button>
-    </div>
-  );
-}
-
-function BrowserHeader({
-  showNewFolder,
-  uploading,
-  fileInputRef,
-  onUpload,
-  viewMode,
-  onChangeViewMode,
-  moveButton,
-}: {
-  showNewFolder: () => void;
-  uploading: boolean;
-  fileInputRef: React.RefObject<HTMLInputElement | null>;
-  onUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  viewMode: ViewMode;
-  onChangeViewMode: (m: ViewMode) => void;
-  /** **Flytta till ärende… (N)** för de markerade dokumenten (#2046). */
-  moveButton: React.ReactNode;
-}) {
-  return (
-    <div className={sectionHeaderClass("purple", "flex flex-wrap items-center justify-between gap-2")}>
-      <h2 className="font-semibold text-gray-900">Dokument</h2>
-      <div className="flex items-center gap-3">
-        <SegmentedControl options={VIEW_MODE_OPTIONS} value={viewMode} onChange={onChangeViewMode} ariaLabel="Dokumentvy" />
-        {moveButton}
-        {viewMode === "tree" && (
-          <button onClick={showNewFolder} className="text-sm text-blue-700 hover:underline">
-            + Ny mapp
-          </button>
-        )}
-        <label className="text-sm text-blue-700 hover:underline cursor-pointer">
-          {uploading ? "Laddar upp..." : "+ Ladda upp"}
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            className="hidden"
-            onChange={onUpload}
-            disabled={uploading}
-          />
-        </label>
-      </div>
     </div>
   );
 }
