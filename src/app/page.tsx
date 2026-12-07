@@ -205,11 +205,11 @@ function RecentMattersCard() {
   ));
   const recent = useMemo(() => {
     const seen = new Set<string>();
-    const out: Array<{ id: string; matterNumber: string; title: string; lastDate: Date }> = [];
+    const out: Array<{ id: string; matterNumber: string; title: string; matterType: string | null; lastDate: Date }> = [];
     for (const e of entries.data?.entries ?? []) {
       if (seen.has(e.matter.id)) continue;
       seen.add(e.matter.id);
-      out.push({ id: e.matter.id, matterNumber: e.matter.matterNumber, title: e.matter.title, lastDate: new Date(e.date) });
+      out.push({ ...e.matter, lastDate: new Date(e.date) });
       if (out.length >= 5) break;
     }
     return out;
@@ -229,7 +229,7 @@ function RecentMattersCard() {
         {recent.map((m) => (
           <EntityLink key={m.id} route="matters" id={m.id} className="block px-2 py-3 hover:bg-gray-50 flex items-center justify-between gap-3">
             <div>
-              <p className="text-sm font-medium text-gray-900">{m.matterNumber} — {m.title}</p>
+              <p className="text-sm font-medium text-gray-900">{matterLabel(m)}</p>
               <p className="text-xs text-gray-500">Senast: {m.lastDate.toLocaleDateString("sv-SE")}</p>
             </div>
           </EntityLink>
