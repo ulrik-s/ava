@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { selectableKeys, selectAllState, toggleAll, toggleRow, type RowSelection } from "./data-table-logic";
+import { selectableKeys, selectAllState, toggleAll, toggleRow, type RowSelection, type SelectAllState } from "./data-table-logic";
 
 const CELL_CLASS = "px-2 py-2 w-8 align-top";
 
@@ -17,17 +17,29 @@ const SELECTION_COL_WIDTH = 32;
 
 /** "Markera alla" för de synliga rader som går att markera; delvis markerad när bara några är det. */
 export function SelectAllHeaderCell<T>({ selection, keys }: { selection: RowSelection<T>; keys: readonly string[] }) {
+  return (
+    <th className={CELL_CLASS}>
+      <SelectAllCheckbox state={selectAllState(selection.selected, keys)} disabled={keys.length === 0}
+        onToggle={() => selection.onChange(toggleAll(selection.selected, keys))} />
+    </th>
+  );
+}
+
+/**
+ * Kryssrutan "Markera alla" (#2368): ikryssad vid `"all"`, delvis markerad
+ * (`indeterminate`) vid `"some"`. Används i tabellens rubrik och i fakturans
+ * postlista, som inte är en tabell.
+ */
+export function SelectAllCheckbox({ state, disabled = false, onToggle }: {
+  state: SelectAllState; disabled?: boolean; onToggle: () => void;
+}) {
   const ref = useRef<HTMLInputElement>(null);
-  const state = selectAllState(selection.selected, keys);
   useEffect(() => {
     if (ref.current) ref.current.indeterminate = state === "some";
   }, [state]);
   return (
-    <th className={CELL_CLASS}>
-      <input ref={ref} type="checkbox" aria-label="Markera alla" checked={state === "all"}
-        disabled={keys.length === 0}
-        onChange={() => selection.onChange(toggleAll(selection.selected, keys))} />
-    </th>
+    <input ref={ref} type="checkbox" aria-label="Markera alla" checked={state === "all"}
+      disabled={disabled} onChange={onToggle} />
   );
 }
 

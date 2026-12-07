@@ -74,6 +74,9 @@ export const QUEUED_PROCEDURES: Readonly<Record<string, QueuedProcedureSpec>> = 
   "billingRun.setVerdict": Object.freeze({ entity: "invoice" }),
   "billingRun.settleCoverage": Object.freeze({ entity: "invoice" }),
   "billingRun.recordInsurerPruning": Object.freeze({ entity: "invoice" }),
+  // Gör om slutregleringen (#2360): som `invoice.creditAndRedo`; kreditnotornas
+  // id härleds ur anropet (`newRowId`), tiden är anropets (`callTime`).
+  "billingRun.redoSettlement": Object.freeze({ entity: "invoice" }),
   // De sista anropen som skriver procedurägda entiteter (#1242): utskick,
   // avbetalningspåminnelser och Fortnox-markeringen. Därefter tar servern inte
   // emot färdiga rader för dem (`procedure-owned.ts`).

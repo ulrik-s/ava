@@ -28,6 +28,11 @@ describe("isQueuedProcedure", () => {
     expect(queuedProcedureEntity("document.analyze")).toBe("document");
   });
 
+  it("Gör om slutregleringen köas som anrop, som Kreditera och gör om (#2360)", () => {
+    expect(isQueuedProcedure("billingRun.redoSettlement")).toBe(true);
+    expect(queuedProcedureEntity("billingRun.redoSettlement")).toBe("invoice");
+  });
+
   it("allt annat går via radkön (ännu inte flyttat)", () => {
     expect(isQueuedProcedure("contacts.create")).toBe(false);
     expect(isQueuedProcedure("timeEntry.list")).toBe(false);

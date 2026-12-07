@@ -113,9 +113,9 @@ function handlers(): TrpcHandlers {
 }
 
 /** Renderar browsern med ärendets träd, delar och inställningar redan i cachen. */
-function renderBrowser(id = "m1"): SeededTrpcRender {
+function renderBrowser(id = "m1", onCreateDocument?: () => void): SeededTrpcRender {
   const matterId = asId<"MatterId">(id);
-  return renderWithSeededTrpc(<DocumentBrowser matterId={matterId} />, handlers(), (t, qc) => {
+  return renderWithSeededTrpc(<DocumentBrowser matterId={matterId} onCreateDocument={onCreateDocument} />, handlers(), (t, qc) => {
     seedQuery(qc, t.document.tree.queryKey({ matterId }), treeQuery.data);
     seedQuery(qc, t.document.partsByMatter.queryKey({ matterId }), partsQuery.data);
     seedQuery(qc, t.organization.getSettings.queryKey(), SETTINGS);
@@ -654,6 +654,38 @@ describe("DocumentBrowser", () => {
     expect(screen.queryByText(/5 KB/)).not.toBeInTheDocument();
     expect(screen.queryByText(/4\.8 MB/)).not.toBeInTheDocument();
     expect(screen.queryByText(/500 B/)).not.toBeInTheDocument();
+  });
+});
+
+describe("DocumentBrowser — + Skapa nytt dokument i den lila raden (#2385)", () => {
+  /** Valen i den lila raden efter vyväljaren, i den ordning de står. */
+  function headerActions(): string[] {
+    const group = screen.getByRole("group", { name: "Dokumentvy" });
+    const row = group.parentElement;
+    if (!row) throw new Error("den lila raden saknas");
+    return Array.from(row.children).filter((el) => el !== group).map((el) => el.textContent);
+  }
+
+  it.each(["list", "tree"])("står först bland valen i vyn %s och klick öppnar rutan", (mode) => {
+    window.localStorage.setItem("ava.documents.viewMode", mode);
+    const onCreate = vi.fn();
+    renderBrowser("m1", onCreate);
+    expect(headerActions()[0]).toBe("+ Skapa nytt dokument");
+    expect(headerActions().at(-1)).toBe("+ Ladda upp");
+    const button = screen.getByRole("button", { name: "+ Skapa nytt dokument" });
+    expect(button).toHaveClass("text-sm", "text-blue-700", "hover:underline");
+    fireEvent.click(button);
+    expect(onCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("står före + Ny mapp i mappvyn", () => {
+    renderBrowser("m1", vi.fn());
+    expect(headerActions()).toEqual(["+ Skapa nytt dokument", "+ Ny mapp", "+ Ladda upp"]);
+  });
+
+  it("utan callback visas inget val för det", () => {
+    renderBrowser();
+    expect(screen.queryByRole("button", { name: /Skapa nytt dokument/ })).not.toBeInTheDocument();
   });
 });
 

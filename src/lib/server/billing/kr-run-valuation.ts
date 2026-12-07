@@ -18,6 +18,8 @@ import { forhorFromTimeEntries } from "@/lib/shared/billing/forordnandetaxa";
 import { type ExpenseInput, kostnadsrakningClaimInclVat, type TimeEntryInput } from "@/lib/shared/billing/kostnadsrakning";
 import { isTaxeMatter } from "@/lib/shared/public-assignment";
 import type { ForordnandeAvslut, PaymentMethod } from "@/lib/shared/schemas/enums";
+import { stockholmDay } from "@/lib/shared/stockholm-time";
+import { callTime, dateOrCallTime, type QueuedCallScope } from "../queued-call";
 
 /** Det dialogen skickar med inskicket (allt valfritt: skript/demo saknar dialog). */
 export interface KrRunTaxaInput {
@@ -76,6 +78,19 @@ export type KrRunValuation =
   | { kind: "norm"; matterPatch: KrRunMatterPatch };
 
 const precondition = (message: string): TRPCError => new TRPCError({ code: "PRECONDITION_FAILED", message });
+
+/**
+ * Kostnadsräkningens datum (#2372): det valda datumet, annars anropstiden
+ * (`dateOrCallTime`, som fakturadatumet i `createFinal`). Det styr värderingen
+ * (normåret), referensens år och anteckningens datum. I dag eller framåt: ett
+ * datum vars svenska dag ligger före anropets svenska dag vägras, också för
+ * köade anrop (anropstiden är när anropet köades).
+ */
+export function krYrkandeDate(scope: QueuedCallScope, value: string | undefined): Date {
+  const date = dateOrCallTime(scope, value);
+  if (stockholmDay(date) < stockholmDay(callTime(scope))) throw precondition("Kostnadsräkningens datum kan inte vara före i dag.");
+  return date;
+}
 
 /** Taxeärende (`isTaxeMatter`, #1973), med dialogens val före ärendets. */
 function isTaxeClaim(matter: KrRunMatter, input: KrRunTaxaInput): boolean {

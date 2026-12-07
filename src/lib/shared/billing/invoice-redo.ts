@@ -15,6 +15,7 @@
  */
 
 import type { BillingRunType, InvoicePurpose, InvoiceStatus, InvoiceType } from "../schemas/enums";
+import type { InvoiceId } from "../schemas/ids";
 
 /**
  * Varifrån fakturan kom (#2357): från ett flöde som regeln måste känna till,
@@ -25,8 +26,11 @@ import type { BillingRunType, InvoicePurpose, InvoiceStatus, InvoiceType } from 
  *     (domstolens beslut om en kostnadsräkning). Den görs om som andra
  *     fakturor (#2359), men kostnadsräkningen går tillbaka till Beslutad
  *     och dialogen säger det.
+ *   - `settlement`: slutregleringens körning pekar på en kostnadsräkning
+ *     (`krBillingRunId`, #2358). Betalarens och klientens faktura görs om
+ *     tillsammans (#2360, `settlementRedoOption`).
  */
-export type InvoiceOrigin = { kind: "none" } | { kind: "kostnadsrakning" };
+export type InvoiceOrigin = { kind: "none" } | { kind: "kostnadsrakning" } | { kind: "settlement" };
 
 /** Fakturans läge, så som regeln behöver det. */
 export interface RedoFacts {
@@ -49,10 +53,21 @@ export interface RedoFacts {
   liveDeductingFinals: readonly string[];
 }
 
-/** Vägen för en felaktig faktura: makulera, kreditera och gör om, eller ingen (med skäl). */
+/** En faktura i slutregleringens par och dess egen väg (#2360). */
+export interface SettlementRedoPart {
+  invoiceId: InvoiceId;
+  invoiceNumber: string;
+  way: "void" | "credit";
+}
+
+/**
+ * Vägen för en felaktig faktura: makulera, kreditera och gör om, gör om
+ * slutregleringens båda fakturor tillsammans (#2360), eller ingen (med skäl).
+ */
 export type RedoOption =
   | { kind: "void" }
   | { kind: "credit" }
+  | { kind: "settlement"; parts: SettlementRedoPart[] }
   | { kind: "blocked"; reason: string };
 
 /** Varför en utställd faktura inte kan annulleras rakt av (`invoice.setStatus`). */
@@ -77,13 +92,19 @@ function closedBlocker(f: RedoFacts): string | null {
   return null;
 }
 
-/** Fakturor som skapats av ett flöde som inte görs om här. */
-function flowBlocker(f: RedoFacts): string | null {
+/** Skälet när en slutreglering inte kan göras om som ett par. */
+export const SETTLEMENT_REDO_REASON = "Slutregleringens fakturor (betalare och klient) hör ihop och görs inte om här.";
+
+/**
+ * Fakturor som skapats av ett flöde som inte görs om här. `inPair`: fakturan
+ * prövas som en del av slutregleringens par (#2360), där paret är vägen.
+ */
+function flowBlocker(f: RedoFacts, inPair: boolean): string | null {
   if (f.purpose === "RADGIVNING") {
     return "Rådgivningstimmens faktura hör ihop med mötets låsta tidspost och görs inte om här.";
   }
-  if (f.invoiceType === "FINAL" && f.hasSettlementBreakdown) {
-    return "Slutregleringens fakturor (betalare och klient) hör ihop och görs inte om här.";
+  if (!inPair && f.invoiceType === "FINAL" && f.hasSettlementBreakdown) {
+    return SETTLEMENT_REDO_REASON;
   }
   const final = f.liveDeductingFinals[0];
   return final === undefined ? null : `Acontot är avräknat på slutfaktura ${final}. Gör om slutfakturan först.`;
@@ -102,9 +123,48 @@ function ledgerBlocker(f: RedoFacts): string | null {
  * Ursprunget ändrar inte vägen (#2359), bara vad som släpps med fakturan.
  */
 export function redoOption(f: RedoFacts): RedoOption {
-  const reason = closedBlocker(f) ?? flowBlocker(f) ?? ledgerBlocker(f);
+  return wayOf(f, false);
+}
+
+/** Fakturans egen väg, ensam eller som en del av slutregleringens par. */
+function wayOf(f: RedoFacts, inPair: boolean): Exclude<RedoOption, { kind: "settlement" }> {
+  const reason = closedBlocker(f) ?? flowBlocker(f, inPair) ?? ledgerBlocker(f);
   if (reason !== null) return { kind: "blocked", reason };
   return f.status === "DRAFT" && f.ledgerRef === null ? { kind: "void" } : { kind: "credit" };
+}
+
+/** Parets svar: båda fakturorna görs om, eller ingen av dem (med skäl). */
+export type SettlementRedoOption = Extract<RedoOption, { kind: "settlement" | "blocked" }>;
+
+/** En faktura i slutregleringens par: dess id, nummer och regelns fakta. */
+export interface SettlementPartFacts {
+  invoiceId: InvoiceId;
+  invoiceNumber: string;
+  facts: RedoFacts;
+}
+
+/** Skälet för en blockerad del; gäller den den andra fakturan nämns dess nummer. */
+function partReason(part: SettlementPartFacts, reason: string, openedId: InvoiceId): string {
+  return part.invoiceId === openedId ? reason : `Faktura ${part.invoiceNumber} i samma slutreglering: ${reason}`;
+}
+
+/**
+ * Slutregleringens par (#2360): betalarens och klientens faktura ur samma
+ * kostnadsräkning görs om tillsammans. Varje del följer sin egen regel (ett
+ * obokfört utkast makuleras, en utställd faktura krediteras). Blockeras en
+ * del blockeras hela paret, och skälet nämner den andra fakturans nummer när
+ * det gäller den. `openedId` är fakturan som dialogen (eller anropet) gäller.
+ * Ett par som inte är två fakturor görs inte om här.
+ */
+export function settlementRedoOption(parts: readonly SettlementPartFacts[], openedId: InvoiceId): SettlementRedoOption {
+  if (parts.length !== 2) return { kind: "blocked", reason: SETTLEMENT_REDO_REASON };
+  const out: SettlementRedoPart[] = [];
+  for (const part of parts) {
+    const way = wayOf(part.facts, true);
+    if (way.kind === "blocked") return { kind: "blocked", reason: partReason(part, way.reason, openedId) };
+    out.push({ invoiceId: part.invoiceId, invoiceNumber: part.invoiceNumber, way: way.kind });
+  }
+  return { kind: "settlement", parts: out };
 }
 
 /** Det en faktura behöver bära för att regeln ska kunna avgöras (servern och sidan). */
@@ -114,21 +174,59 @@ export interface RedoInvoice {
   purpose?: InvoicePurpose | null | undefined;
   settlementBreakdown?: unknown;
   creditNote?: unknown;
-  deductedOnFinals?: ReadonlyArray<{ finalInvoice: { status: InvoiceStatus; invoiceNumber?: string | null | undefined } | null }> | undefined;
+  deductedOnFinals?: ReadonlyArray<DeductionRow & {
+    finalInvoice: { status: InvoiceStatus; invoiceNumber?: string | null | undefined; deletedAt?: unknown } | null;
+  }> | undefined;
   /** Körningarna som pekar på fakturan (`InvoiceFull.billingRuns`). */
-  billingRuns?: ReadonlyArray<{ type: BillingRunType }> | undefined;
+  billingRuns?: ReadonlyArray<RedoRun> | undefined;
+}
+
+/** En körning som pekar på fakturan, så som regeln läser den. */
+export interface RedoRun {
+  type: BillingRunType;
+  status?: string | null | undefined;
+  /** Slutregleringens koppling till kostnadsräkningen (#2358). */
+  krBillingRunId?: string | null | undefined;
+}
+
+/**
+ * Slutregleringens kostnadsräkning (#2360): den som en levande körning på
+ * fakturan pekar på, annars `null` (ingen slutreglering, eller en som inte
+ * gick att koppla).
+ */
+export function settlementKrIdOf(inv: Pick<RedoInvoice, "billingRuns">): string | null {
+  const run = (inv.billingRuns ?? []).find((r) => r.status !== "VOIDED" && r.krBillingRunId);
+  return run?.krBillingRunId ?? null;
 }
 
 /** Fakturans ursprung ur körningarna som pekar på den. */
 function originOf(inv: RedoInvoice): InvoiceOrigin {
+  if (settlementKrIdOf(inv) !== null) return { kind: "settlement" };
   const fromKostnadsrakning = (inv.billingRuns ?? []).some((r) => r.type === "KOSTNADSRAKNING");
   return fromKostnadsrakning ? { kind: "kostnadsrakning" } : { kind: "none" };
+}
+
+/** En avdragsrad, så som frågan om den gäller läser den. */
+export interface DeductionRow {
+  deletedAt?: unknown;
+  finalInvoice: { status: InvoiceStatus; deletedAt?: unknown } | null;
+}
+
+/**
+ * Gäller avdraget (#2360)? Avdragsraden är inte raderad, och slutfakturan den
+ * pekar på är varken annullerad eller raderad. Samma regel i dialogen
+ * (`liveFinals`) och i acontofrågan (`listDeductibleAccontos`, minnesrepot;
+ * Postgres-repot har samma villkor i SQL).
+ */
+export function isLiveDeduction(d: DeductionRow): boolean {
+  const f = d.finalInvoice;
+  return d.deletedAt == null && f !== null && f.status !== "CANCELLED" && f.deletedAt == null;
 }
 
 /** Numren på de levande slutfakturor som drar av fakturan. */
 function liveFinals(inv: RedoInvoice): string[] {
   return (inv.deductedOnFinals ?? [])
-    .flatMap((d) => (d.finalInvoice && d.finalInvoice.status !== "CANCELLED" ? [d.finalInvoice.invoiceNumber ?? "(utan nummer)"] : []));
+    .flatMap((d) => (isLiveDeduction(d) ? [d.finalInvoice?.invoiceNumber ?? "(utan nummer)"] : []));
 }
 
 /** Regelns fakta ur fakturan, dess körningar, dess verifikat och dess avräkning. */

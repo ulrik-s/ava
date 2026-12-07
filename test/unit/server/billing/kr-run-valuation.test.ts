@@ -4,7 +4,7 @@
  * grenar som avgör VÄGEN.
  */
 import { describe, expect, it } from "vitest-compat";
-import { krRunForordnandeAvslut, krRunGrossOre, krRunValuedMatter, valueKrRun, type KrRunMatter } from "@/lib/server/billing/kr-run-valuation";
+import { krRunForordnandeAvslut, krRunGrossOre, krRunValuedMatter, krYrkandeDate, valueKrRun, type KrRunMatter } from "@/lib/server/billing/kr-run-valuation";
 import { forhorFromTimeEntries } from "@/lib/shared/billing/forordnandetaxa";
 import { kostnadsrakningClaimInclVat } from "@/lib/shared/billing/kostnadsrakning";
 
@@ -194,5 +194,38 @@ describe("krRunGrossOre", () => {
     expect(krRunGrossOre({ kind: "lopande", grossOre: 2, matterPatch: {} }, norm)).toBe(2);
     expect(krRunGrossOre({ kind: "forordnande", grossOre: 3, matterPatch: {} }, norm)).toBe(3);
     expect(krRunGrossOre({ kind: "norm", matterPatch: {} }, norm)).toBe(42);
+  });
+});
+
+describe("krYrkandeDate (#2372)", () => {
+  const queuedAt = (iso: string) => ({ queued: { mutationId: "m", at: new Date(iso).getTime() } });
+  const REJECTED = { code: "PRECONDITION_FAILED", message: "Kostnadsräkningens datum kan inte vara före i dag." };
+
+  it("utan värde → anropstiden", () => {
+    expect(krYrkandeDate(queuedAt("2026-09-29T12:00:00.000Z"), undefined)).toEqual(NOW);
+  });
+
+  it("dagens datum godtas", () => {
+    expect(krYrkandeDate(queuedAt("2026-09-29T12:00:00.000Z"), "2026-09-29")).toEqual(new Date("2026-09-29"));
+  });
+
+  it("ett kommande datum ger den dagen", () => {
+    expect(krYrkandeDate(queuedAt("2026-09-29T12:00:00.000Z"), "2027-01-15")).toEqual(new Date("2027-01-15"));
+  });
+
+  it("gårdagens datum vägras", () => {
+    expect(() => krYrkandeDate(queuedAt("2026-09-29T12:00:00.000Z"), "2026-09-28")).toThrow(expect.objectContaining(REJECTED));
+  });
+
+  // 29/9 22:30 UTC är 30/9 00:30 svensk tid: jämförelsen sker på svensk dag, inte UTC-dag.
+  it("sent på kvällen: den svenska dagen avgör, inte UTC-dagen", () => {
+    const scope = queuedAt("2026-09-29T22:30:00.000Z");
+    expect(() => krYrkandeDate(scope, "2026-09-29")).toThrow(expect.objectContaining(REJECTED));
+    expect(krYrkandeDate(scope, "2026-09-30")).toEqual(new Date("2026-09-30"));
+  });
+
+  it("utanför ett köat anrop: i dag godtas", () => {
+    const today = new Date().toISOString();
+    expect(krYrkandeDate({}, today)).toEqual(new Date(today));
   });
 });
