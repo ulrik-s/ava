@@ -19,6 +19,7 @@ import type { MatterRole, PaymentMethod } from "@/lib/shared/schemas/enums";
 import type { BillingRunId, MatterId } from "@/lib/shared/schemas/ids";
 import type { KrRunClaim } from "./_ersattning-section";
 import { KostnadsrakningModal } from "./_kostnadsrakning-modal";
+import type { KrDateInput } from "./_kr-date-field";
 import { KrRecipientFields, useKrRecipient, type KrCourtChoice } from "./_kr-recipient-fields";
 import { selectedTotals, UnbilledPosts, type SelectedPostIds } from "./_post-selection";
 import { useMatterKrPosts } from "./_use-kr-posts";
@@ -138,8 +139,8 @@ function KostnadsrakningTrigger({ matterId, matter, open, onClose, onRecorded }:
   // Skapa (och frys) först när PDF:en faktiskt genererats — att stänga modalen
   // (Avbryt/Escape/X) skapade förut en inskickad KR av misstag (#1121). Körningens
   // id länkar sedan dokumentet (#1230).
-  const createRun = async (claim: KrRunClaim, posts: SelectedPostIds, court: KrCourtChoice): Promise<BillingRunId> => {
-    const { run } = await createKr.mutateAsync({ matterId, ...claim, ...posts, ...court });
+  const createRun = async (claim: KrRunClaim, posts: SelectedPostIds, court: KrCourtChoice, date: KrDateInput): Promise<BillingRunId> => {
+    const { run } = await createKr.mutateAsync({ matterId, ...claim, ...posts, ...court, ...date });
     onRecorded();
     return run.id;
   };

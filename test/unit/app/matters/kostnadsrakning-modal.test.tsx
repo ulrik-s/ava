@@ -15,7 +15,9 @@ import { describe, it, expect, beforeEach, vi } from "vitest-compat";
 import { effectiveHearing } from "@/app/matters/[id]/_hearing-time";
 import { KostnadsrakningModal } from "@/app/matters/[id]/_kostnadsrakning-modal";
 import { renderAgencyKostnadsrakningPdf } from "@/lib/client/kostnadsrakning/render-pdf";
+import { toIsoDate } from "@/lib/shared/iso-date";
 import { asId } from "@/lib/shared/schemas/ids";
+import { addDays } from "@/lib/shared/stockholm-time";
 import { renderWithFakeTrpc } from "../../../helpers/trpc-both-fake";
 import { fakeTrpcLink, type FakeTrpcLink, type TrpcHandlers } from "../../../helpers/trpc-fake";
 
@@ -171,7 +173,7 @@ describe("KostnadsrakningModal — förordnandemål (#1858)", () => {
     fireEvent.click(screen.getByLabelText(/Förordnandetaxa/));
     fireEvent.click(screen.getByLabelText("Strafföreläggande godkändes"));
     fireEvent.click(screen.getByRole("button", { name: /Generera/ }));
-    await waitFor(() => expect(createRun).toHaveBeenCalledWith({ forordnande: { avslut: "STRAFFORELAGGANDE" }, hasFTax: true }, {}, {}));
+    await waitFor(() => expect(createRun).toHaveBeenCalledWith({ forordnande: { avslut: "STRAFFORELAGGANDE" }, hasFTax: true }, {}, {}, {}));
     await waitFor(() => expect(recorded()).toEqual([expect.objectContaining({ huvudforhandlingMinutes: 0 })]));
   });
 
@@ -375,5 +377,50 @@ describe("KostnadsrakningModal — domstol och målnummer (#1891)", () => {
     await waitFor(() => expect(createRun).toHaveBeenCalledOnce());
     expect(createRun.mock.calls[0]?.[2]).toEqual({ courtContactId: "c-hov" });
     expect(renderedPdf()).toEqual({ title: "KOSTNADSRÄKNING", courtName: "Svea hovrätt" });
+  });
+});
+
+describe("KostnadsrakningModal — kostnadsräkningens datum (#2374)", () => {
+  const TODAY = toIsoDate(new Date());
+  const field = (): HTMLElement => screen.getByLabelText("Kostnadsräkningens datum");
+  const generateButton = (): HTMLElement => screen.getByRole("button", { name: /Generera/ });
+  const total = (): string => screen.getByText("Total").nextElementSibling?.textContent ?? "";
+
+  it("står direkt efter mottagaren, förvalt i dag", async () => {
+    await renderModal(<KostnadsrakningModal {...baseProps} />);
+    expect(field()).toHaveValue(TODAY);
+    const caseNumber = screen.getByLabelText("Målnummer");
+    expect(caseNumber.compareDocumentPosition(field()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it.each([["tomt fält", ""], ["gårdagen", addDays(TODAY, -1)]])("%s spärrar knappen, och förhandsvisningen räknar med i dag", async (_, value) => {
+    await renderModal(<KostnadsrakningModal {...baseProps} />);
+    const before = total();
+    expect(generateButton()).toBeEnabled();
+    fireEvent.change(field(), { target: { value } });
+    expect(generateButton()).toBeDisabled();
+    expect(total()).toBe(before);
+  });
+
+  it("en kommande dag: dokumentets datum, filnamnet och yrkandeDate till createRun, och upplysningen visas", async () => {
+    const day = addDays(TODAY, 2);
+    const createRun = vi.fn().mockResolvedValue(asId<"BillingRunId">("run-1"));
+    await renderModal(<KostnadsrakningModal {...baseProps} createRun={createRun} />);
+    fireEvent.change(field(), { target: { value: day } });
+    expect(screen.getByText(/posterna låses när du skapar den/)).toBeInTheDocument();
+    fireEvent.click(generateButton());
+    await waitFor(() => expect(recorded()).toHaveLength(1));
+    expect(createRun.mock.calls[0]?.[3]).toEqual({ yrkandeDate: day });
+    const date = vi.mocked(renderAgencyKostnadsrakningPdf).mock.calls[0]?.[1];
+    expect(date && toIsoDate(date)).toBe(day);
+    expect(recorded()[0]).toMatchObject({ fileName: `Kostnadsräkning 2026-0017 ${day}.pdf` });
+  });
+
+  it("i dag (förvalt) skickar inget yrkandeDate", async () => {
+    const createRun = vi.fn().mockResolvedValue(asId<"BillingRunId">("run-1"));
+    await renderModal(<KostnadsrakningModal {...baseProps} createRun={createRun} />);
+    fireEvent.click(generateButton());
+    await waitFor(() => expect(createRun).toHaveBeenCalledOnce());
+    expect(createRun.mock.calls[0]?.[3]).toEqual({});
   });
 });

@@ -31,6 +31,15 @@ const handlers: TrpcHandlers = {
   "contacts.search": () => ({ contacts: [{ id: "c-hov", name: "Svea hovrätt", contactType: "COURT" }] }),
 };
 vi.mock("@/lib/client/kostnadsrakning/generate-kr-doc", () => ({ generateKrDoc }));
+/** Brottmålsdialogen ersatt av två knappar som anropar `createRun` (#2374): utan och med datum. */
+vi.mock("@/app/matters/[id]/_kostnadsrakning-modal", () => ({
+  KostnadsrakningModal: ({ createRun }: { createRun: (claim: object, posts: object, court: object, date: object) => Promise<string> }) => (
+    <>
+      <button type="button" onClick={() => void createRun({ hasFTax: true }, {}, {}, {})}>utan datum</button>
+      <button type="button" onClick={() => void createRun({ hasFTax: true }, {}, {}, { yrkandeDate: "2027-01-15" })}>med datum</button>
+    </>
+  ),
+}));
 
 const MATTER: MatterContext = { matterNumber: "2026-0001", title: "Tvist", paymentMethod: "RATTSHJALP" };
 const onClose = vi.fn();
@@ -185,5 +194,22 @@ describe("RattshjalpKrDialog — domstol och målnummer (#1891)", () => {
     const meta = generateKrDoc.mock.calls[0]?.[0].meta;
     expect(meta.courtName).toBe("Svea hovrätt");
     expect(meta).not.toHaveProperty("courtCaseNumber");
+  });
+});
+
+describe("KostnadsrakningTrigger — kostnadsräkningens datum (#2374)", () => {
+  const OFFENTLIGT: MatterContext = { ...MATTER, paymentMethod: "OFFENTLIGT_UPPDRAG" };
+
+  it.each([
+    ["utan datum", { matterId: "m1", hasFTax: true }],
+    ["med datum", { matterId: "m1", hasFTax: true, yrkandeDate: "2027-01-15" }],
+  ])("createRun spreadar datumet in i createKostnadsrakning: %s", async (button, expected) => {
+    fake = renderWithFakeTrpc(
+      <KostnadsrakningEntry matterId={asId<"MatterId">("m1")} matter={OFFENTLIGT} open onClose={onClose} onRecorded={onRecorded} />,
+      handlers,
+    ).fake;
+    fireEvent.click(await screen.findByRole("button", { name: button }));
+    await waitFor(() => expect(onRecorded).toHaveBeenCalled());
+    expect(createCalls()).toEqual([expected]);
   });
 });
