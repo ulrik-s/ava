@@ -19,7 +19,7 @@ import type { MatterRole, PaymentMethod } from "@/lib/shared/schemas/enums";
 import type { BillingRunId, MatterId } from "@/lib/shared/schemas/ids";
 import type { KrRunClaim } from "./_ersattning-section";
 import { KostnadsrakningModal } from "./_kostnadsrakning-modal";
-import type { KrDateInput } from "./_kr-date-field";
+import { KrDateField, useKrDate, type KrDateInput } from "./_kr-date-field";
 import { KrRecipientFields, useKrRecipient, type KrCourtChoice } from "./_kr-recipient-fields";
 import { selectedTotals, UnbilledPosts, type SelectedPostIds } from "./_post-selection";
 import { useMatterKrPosts } from "./_use-kr-posts";
@@ -177,6 +177,7 @@ function useRattshjalpKr(matterId: MatterId, matter: MatterContext, onClose: () 
   const trpc = useTRPC();
   const posts = useMatterKrPosts(matterId, krData.expenses);
   const recipient = useKrRecipient(courtOf(matter), strOrUndef(matter.courtCaseNumber));
+  const date = useKrDate();
   const register = useMutation(trpc.document.register.mutationOptions());
   const utils = useBillingQueryUtils();
   const create = useMutation(trpc.billingRun.createKostnadsrakning.mutationOptions());
@@ -184,7 +185,7 @@ function useRattshjalpKr(matterId: MatterId, matter: MatterContext, onClose: () 
     // Dokumentet byggs på exakt de poster som skickas (#1255, #1889) — fångade
     // före anropet, så att ett förslag som läses om efter frysningen inte ändrar dem.
     const { entries, expenses } = posts;
-    const { run } = await create.mutateAsync({ matterId, ...posts.selection.ids, ...recipient.court });
+    const { run } = await create.mutateAsync({ matterId, ...posts.selection.ids, ...recipient.court, ...date.input });
     // KR-dokumentet är en presentation av det inskickade — misslyckas det
     // ska billing-run:en ändå stå kvar (best-effort), så fånga felet.
     try {
@@ -205,17 +206,18 @@ function useRattshjalpKr(matterId: MatterId, matter: MatterContext, onClose: () 
         // byggaren; de som just DENNA kostnadsräkning frös är dess underlag (#1205).
         timeEntries: entries,
         ownBillingRunId: run.id,
+        yrkandeDate: date.yrkandeDate,
       });
       // Reserven (#2315): dialogen stängs direkt, så den loggas som i fakturans uppskjutna väg.
       if (outcome === "generated-fallback") console.warn("[rättshjälp-kr] byråns kostnadsräkningsmall kunde inte ritas — standardmallen användes");
     } catch (e) { console.warn("[rättshjälp-kr] dokument misslyckades:", e); }
     onRecorded(); onClose();
   };
-  return { posts, create, submit, recipient };
+  return { posts, create, submit, recipient, date };
 }
 
 function RattshjalpKrDialog({ matterId, matter, onClose, onRecorded }: { matterId: MatterId; matter: MatterContext; onClose: () => void; onRecorded: () => void }) {
-  const { posts, create, submit, recipient } = useRattshjalpKr(matterId, matter, onClose, onRecorded);
+  const { posts, create, submit, recipient, date } = useRattshjalpKr(matterId, matter, onClose, onRecorded);
   const { timeOre, expenseOre } = selectedTotals(posts.selection);
   return (
     <Modal open title="Kostnadsräkning till domstol" onClose={onClose} widthClass="max-w-md">
@@ -226,6 +228,7 @@ function RattshjalpKrDialog({ matterId, matter, onClose, onRecorded }: { matterI
           vid domen slutreglerar du (klientens självrisk, statens del och ev. byrå-förlust).
         </p>
         <KrRecipientFields recipient={recipient} />
+        <KrDateField date={date} />
         <UnbilledPosts selection={posts.selection} loading={posts.loading} />
         <div className="rounded border border-gray-200 bg-gray-50 px-3 py-2 space-y-1 text-sm">
           <div className="flex justify-between text-gray-700"><span>Arvode (exkl moms)</span><span className="font-mono">{formatKr(timeOre)}</span></div>
@@ -234,7 +237,7 @@ function RattshjalpKrDialog({ matterId, matter, onClose, onRecorded }: { matterI
         {create.error && <p className="text-sm text-red-700">{create.error.message}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" onClick={onClose} className="px-3 py-1.5 text-sm border border-gray-300 rounded hover:bg-gray-50">Avbryt</button>
-          <button type="button" disabled={create.isPending || posts.loading} onClick={() => void submit().catch(() => { /* felet visas via create.error */ })}
+          <button type="button" disabled={create.isPending || posts.loading || !date.valid} onClick={() => void submit().catch(() => { /* felet visas via create.error */ })}
             className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50">
             {create.isPending ? "Skapar…" : "Skapa kostnadsräkning"}
           </button>
