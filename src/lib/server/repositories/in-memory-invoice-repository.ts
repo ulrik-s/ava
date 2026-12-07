@@ -4,6 +4,7 @@
  * engine) och lägger relations-läsningarna via store:ns payment/writeOff-delegater.
  */
 
+import { isLiveDeduction, type DeductionRow } from "@/lib/shared/billing/invoice-redo";
 import type { Invoice } from "@/lib/shared/schemas/billing";
 import type { InvoiceId, MatterId, OrganizationId } from "@/lib/shared/schemas/ids";
 import { stockholmYear } from "@/lib/shared/stockholm-time";
@@ -133,9 +134,14 @@ export class InMemoryInvoiceRepository extends InMemoryRepository<Invoice> imple
 
   async listDeductibleAccontos(matterId: MatterId, ids: InvoiceId[]): Promise<Invoice[]> {
     if (!ids.length) return [];
-    return (await this.store.invoices.findMany({
-      where: { id: { in: ids }, matterId, invoiceType: "ACCONTO", deductedOnFinals: { none: {} } },
-    }));
+    // Bara avdrag som gäller hindrar (#2360): samma regel som dialogen (`isLiveDeduction`).
+    const rows = (await this.store.invoices.findMany({
+      where: { id: { in: ids }, matterId, invoiceType: "ACCONTO" },
+      include: { deductedOnFinals: { include: { finalInvoice: true } } },
+    })) as Array<Invoice & { deletedAt?: unknown; deductedOnFinals: DeductionRow[] }>;
+    return rows
+      .filter((r) => !r.deletedAt && !r.deductedOnFinals.some(isLiveDeduction))
+      .map(({ deductedOnFinals: _d, ...inv }) => inv);
   }
 
   async listByMatter(matterId: MatterId): Promise<Invoice[]> {

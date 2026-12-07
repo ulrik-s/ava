@@ -28,6 +28,31 @@ const inv = (o: Record<string, unknown> = {}): any => ({
   invoiceDate: new Date("2026-06-01T00:00:00.000Z"), ...o,
 });
 
+/**
+ * Acontona i frågan om avdrag som gäller (#2360): ett utan avdrag, ett på en
+ * levande slutfaktura (utesluts) och tre vars avdrag inte gäller (annullerad
+ * slutfaktura, raderad slutfaktura, raderad avdragsrad).
+ */
+function deductionFixture(mId: string) {
+  const acc = { free: uuidv7(), live: uuidv7(), cancelled: uuidv7(), deletedFinal: uuidv7(), deletedRow: uuidv7() };
+  const fin = { live: uuidv7(), cancelled: uuidv7(), deleted: uuidv7() };
+  const invoiceRows = [
+    ...Object.values(acc).map((id) => inv({ id, matterId: mId, invoiceType: "ACCONTO" })),
+    inv({ id: fin.live, matterId: mId, invoiceType: "FINAL" }),
+    inv({ id: fin.cancelled, matterId: mId, invoiceType: "FINAL", status: "CANCELLED" }),
+    inv({ id: fin.deleted, matterId: mId, invoiceType: "FINAL", deletedAt: new Date() }),
+  ];
+  const deductionRows = [
+    { id: uuidv7(), finalInvoiceId: fin.live, accontoInvoiceId: acc.live },
+    { id: uuidv7(), finalInvoiceId: fin.cancelled, accontoInvoiceId: acc.cancelled },
+    { id: uuidv7(), finalInvoiceId: fin.deleted, accontoInvoiceId: acc.deletedFinal },
+    { id: uuidv7(), finalInvoiceId: fin.live, accontoInvoiceId: acc.deletedRow, deletedAt: new Date() },
+  ];
+  const ids = Object.values(acc).map((i) => asId<"InvoiceId">(i));
+  const expected = [acc.free, acc.cancelled, acc.deletedFinal, acc.deletedRow].sort();
+  return { invoiceRows, deductionRows, ids, expected };
+}
+
 /** `db.execute`: postgres-js ger raderna som array, pglite som `{ rows }`. */
 const lockCountRow = z.object({ n: z.coerce.number() });
 const lockCountRows = z.union([z.array(lockCountRow), z.object({ rows: z.array(lockCountRow) })]);
@@ -303,6 +328,29 @@ describe("InvoiceRepository — in-memory", () => {
     expect((await repo.listDeductibleAccontos(asId<"MatterId">(mId), [acc1, acc2].map((i) => asId<"InvoiceId">(i)))).map((a) => a.id)).toEqual([acc1]); // acc2 utesluten
     expect(await repo.listDeductibleAccontos(asId<"MatterId">(mId), [])).toEqual([]);
   });
+
+  it("listDeductibleAccontos: bara avdrag som gäller hindrar (#2360)", async () => {
+    const mId = uuidv7();
+    const f = deductionFixture(mId);
+    const store = new LocalStore({
+      matters: [{ id: mId, organizationId: "org-1", matterNumber: "2026-1", title: "T" }],
+      invoices: f.invoiceRows, accontoDeductions: f.deductionRows, payments: [], writeOffs: [],
+    }, async () => {});
+    const found = await new InMemoryInvoiceRepository(store).listDeductibleAccontos(asId<"MatterId">(mId), f.ids);
+    expect(found.map((a) => a.id).sort()).toEqual(f.expected);
+    expect(found.every((a) => !("deductedOnFinals" in a))).toBe(true);
+  });
+
+  it("getByIdFull: körningarna bär krBillingRunId (#2360)", async () => {
+    const store = new LocalStore({
+      matters: [{ id: matterId, organizationId: "org-1", matterNumber: "2026-1", title: "T" }],
+      invoices: [inv({ id: invId, matterId, invoiceType: "FINAL" })],
+      billingRuns: [{ id: "run-f", matterId, type: "FINAL", recipient: "KLIENT", status: "SENT", invoiceId: invId, krBillingRunId: "run-kr" }],
+      payments: [], writeOffs: [],
+    }, async () => {});
+    const full = await new InMemoryInvoiceRepository(store).getByIdFull(asId<"InvoiceId">(invId), asId<"OrganizationId">("org-1"));
+    expect(full?.billingRuns.map((r) => r.krBillingRunId)).toEqual(["run-kr"]);
+  });
 });
 
 describe("InvoiceRepository — Drizzle (pglite)", () => {
@@ -456,6 +504,24 @@ describe("InvoiceRepository — Drizzle (pglite)", () => {
     expect(full?.billingRuns.map((r) => [r.id, r.type, r.status])).toEqual([[runId, "KOSTNADSRAKNING", "SENT"]]);
   });
 
+  it("getByIdFull: körningarna bär krBillingRunId (#2360)", async () => {
+    const db = handle.db;
+    const org = uuidv7();
+    const mId = uuidv7();
+    const invoiceId = uuidv7();
+    const krId = uuidv7();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const v = (o: Record<string, unknown>) => ({ version: 1, ...o }) as any;
+    await db.insert(matters).values(v({ id: mId, organizationId: org, matterNumber: "2026-1", title: "T" }));
+    await db.insert(invoices).values(inv({ id: invoiceId, matterId: mId, invoiceType: "FINAL" }) as never);
+    await db.insert(billingRuns).values(v({
+      id: uuidv7(), matterId: mId, type: "FINAL", recipient: "KLIENT", status: "SENT", krBillingRunId: krId,
+      workValueOreAtRun: 100_000, proposedAmountOre: 100_000, amountOre: 100_000, invoiceId,
+    }));
+    const full = await new DrizzleInvoiceRepository(db).getByIdFull(asId<"InvoiceId">(invoiceId), asId<"OrganizationId">(org));
+    expect(full?.billingRuns.map((r) => r.krBillingRunId)).toEqual([krId]);
+  });
+
   it("listForOrg: org-scope via join + self-ref-berikning per rad", async () => {
     const db = handle.db;
     const org = uuidv7();
@@ -548,6 +614,19 @@ describe("InvoiceRepository — Drizzle (pglite)", () => {
     await db.insert(accontoDeductions).values(v({ id: uuidv7(), finalInvoiceId: finalId, accontoInvoiceId: acc2 }));
     const repo = new DrizzleInvoiceRepository(handle.db);
     expect((await repo.listDeductibleAccontos(asId<"MatterId">(mId), [acc1, acc2].map((i) => asId<"InvoiceId">(i)))).map((a) => a.id)).toEqual([acc1]);
+  });
+
+  it("listDeductibleAccontos: bara avdrag som gäller hindrar (#2360)", async () => {
+    const db = handle.db;
+    const mId = uuidv7();
+    const f = deductionFixture(mId);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const v = (o: Record<string, unknown>) => ({ version: 1, ...o }) as any;
+    await db.insert(matters).values(v({ id: mId, organizationId: uuidv7(), matterNumber: "2026-1", title: "T" }));
+    for (const row of f.invoiceRows) await db.insert(invoices).values(row as never);
+    for (const row of f.deductionRows) await db.insert(accontoDeductions).values(v(row));
+    const found = await new DrizzleInvoiceRepository(db).listDeductibleAccontos(asId<"MatterId">(mId), f.ids);
+    expect(found.map((a) => a.id).sort()).toEqual(f.expected);
   });
 });
 

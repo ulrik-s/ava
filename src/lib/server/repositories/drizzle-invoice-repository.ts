@@ -9,7 +9,8 @@
  * helper när vi fan-out:ar entiteterna; pilotens korrekthet bevisas av pglite-testerna.
  */
 
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, notExists, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Invoice } from "@/lib/shared/schemas/billing";
 import { asId, type InvoiceId, type MatterId, type OrganizationId } from "@/lib/shared/schemas/ids";
 import { stockholmYear } from "@/lib/shared/stockholm-time";
@@ -214,19 +215,29 @@ export class DrizzleInvoiceRepository extends DrizzleRepository<Invoice> impleme
 
   async listDeductibleAccontos(matterId: MatterId, ids: InvoiceId[]): Promise<Invoice[]> {
     if (!ids.length) return [];
-    // ACCONTO i ärendet som ännu inte dragits av: left-join acconto_deductions
-    // på accontoInvoiceId + filtrera bort träffar (deductedOnFinals = none).
+    // ACCONTO i ärendet utan ett avdrag som gäller (#2360, `isLiveDeduction`):
+    // avdragsraden är inte raderad och dess slutfaktura är varken CANCELLED
+    // eller raderad. Ett avdrag på en annullerad slutfaktura hindrar inte.
+    const finals = alias(invoices, "final_invoice");
+    const liveDeduction = this.db
+      .select({ id: accontoDeductions.id }).from(accontoDeductions)
+      .innerJoin(finals, eq(finals.id, accontoDeductions.finalInvoiceId))
+      .where(and(
+        eq(accontoDeductions.accontoInvoiceId, invoices.id),
+        isNull(accontoDeductions.deletedAt),
+        isNull(finals.deletedAt),
+        ne(finals.status, "CANCELLED"),
+      ));
     const rows = await this.db
-      .select({ inv: invoices }).from(invoices)
-      .leftJoin(accontoDeductions, eq(accontoDeductions.accontoInvoiceId, invoices.id))
+      .select().from(invoices)
       .where(and(
         inArray(invoices.id, ids),
         eq(invoices.matterId, matterId),
         eq(invoices.invoiceType, "ACCONTO"),
         isNull(invoices.deletedAt),
-        isNull(accontoDeductions.id),
+        notExists(liveDeduction),
       ));
-    return rows.map((r) => r.inv);
+    return this.asRows(rows);
   }
 
   async getByIdWithLedger(id: InvoiceId): Promise<InvoiceWithLedger | null> {

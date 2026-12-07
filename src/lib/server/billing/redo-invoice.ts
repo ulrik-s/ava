@@ -15,12 +15,13 @@
 
 import { TRPCError } from "@trpc/server";
 import { creditForRedoNote, invoiceVoidedNote } from "@/lib/shared/billing/billing-notes";
-import { redoFactsOf, redoOption, type RedoOption } from "@/lib/shared/billing/invoice-redo";
+import { redoFactsOf, redoOption, type RedoFacts, type RedoOption } from "@/lib/shared/billing/invoice-redo";
 import { assertInvoiceTransition } from "@/lib/shared/billing/invoice-state-machine";
 import { applyKrAction, krStateOf } from "@/lib/shared/billing/kostnadsrakning-flow";
 import { ledgerRefOf } from "@/lib/shared/ledger-ref";
 import type { BillingRun, Invoice } from "@/lib/shared/schemas/billing";
 import type { InvoiceId, OrganizationId } from "@/lib/shared/schemas/ids";
+import type { InvoiceFull } from "../repositories/invoice-repository";
 import type { Repositories } from "../repositories/repositories";
 import { creditInvoice, type CreditInput, type CreditResult } from "./credit-invoice";
 import { gatherInvoiceLedger } from "./invoice-ledger";
@@ -44,7 +45,7 @@ function isKostnadsrakningRun(run: BillingRun): boolean {
  * faktura, väntande på en ny, och med yrkandet som belopp som före fakturan.
  * Beslutet (dömt belopp, prutning, slutgiltigt) står kvar och kan rättas.
  */
-async function returnKostnadsrakning(repos: Repositories, run: BillingRun): Promise<void> {
+export async function returnKostnadsrakning(repos: Repositories, run: BillingRun): Promise<void> {
   const next = applyKrAction(krStateOf(run), "GOR_OM_FAKTURA");
   await repos.billingRuns.update(run.id, {
     kostnadsrakningStatus: next.status, beslutSlutgiltigt: next.slutgiltigt,
@@ -82,15 +83,21 @@ export async function releaseInvoicePosts(repos: Repositories, invoiceId: Invoic
 }
 
 /**
- * Regelns svar för fakturan, med serverns egna avräkning och verifikat.
+ * Regelns fakta för fakturan, med serverns egna avräkning och verifikat.
  * Fakturans ursprung (t.ex. en kostnadsräkning) läses ur `getByIdFull`
  * (`billingRuns`) av `redoFactsOf`, precis som i dialogen (#2357).
  */
-async function redoOptionFor(repos: Repositories, orgId: OrganizationId, invoiceId: InvoiceId): Promise<{ inv: Invoice; option: RedoOption }> {
+export async function redoFactsFor(repos: Repositories, orgId: OrganizationId, invoiceId: InvoiceId): Promise<{ inv: InvoiceFull; facts: RedoFacts }> {
   const inv = await repos.invoices.getByIdFull(invoiceId, orgId);
   if (!inv) throw new TRPCError({ code: "NOT_FOUND" });
   const { paid, writtenOff } = await gatherInvoiceLedger(repos, orgId, inv);
-  return { inv, option: redoOption(redoFactsOf(inv, { ledgerRef: ledgerRefOf(inv), paidOre: paid, writtenOffOre: writtenOff })) };
+  return { inv, facts: redoFactsOf(inv, { ledgerRef: ledgerRefOf(inv), paidOre: paid, writtenOffOre: writtenOff }) };
+}
+
+/** Regelns svar för en faktura som görs om ensam. */
+async function redoOptionFor(repos: Repositories, orgId: OrganizationId, invoiceId: InvoiceId): Promise<{ inv: Invoice; option: RedoOption }> {
+  const { inv, facts } = await redoFactsFor(repos, orgId, invoiceId);
+  return { inv, option: redoOption(facts) };
 }
 
 /** Kasta regelns skäl, eller skälet att fakturan ska gå den andra vägen. */
@@ -111,6 +118,14 @@ function assertOption(option: RedoOption, wanted: "void" | "credit"): void {
 export async function voidDraftInvoice(repos: Repositories, ctx: RedoCtx, invoiceId: InvoiceId): Promise<Invoice> {
   const { inv, option } = await redoOptionFor(repos, ctx.orgId, invoiceId);
   assertOption(option, "void");
+  return voidAndRelease(repos, ctx, inv);
+}
+
+/**
+ * Makulera fakturan och släpp dess poster, med anteckningen. Regeln är redan
+ * prövad av anroparen (en ensam faktura här, slutregleringens par i #2360).
+ */
+export async function voidAndRelease(repos: Repositories, ctx: RedoCtx, inv: Invoice): Promise<Invoice> {
   assertInvoiceTransition(inv.status, "CANCELLED");
   await releaseInvoicePosts(repos, inv.id);
   const updated = await repos.invoices.update(inv.id, { status: "CANCELLED" });
@@ -126,6 +141,14 @@ export async function voidDraftInvoice(repos: Repositories, ctx: RedoCtx, invoic
 export async function creditAndRedoInvoice(repos: Repositories, ctx: RedoCtx, input: CreditInput): Promise<CreditResult> {
   const { option } = await redoOptionFor(repos, ctx.orgId, input.invoiceId);
   assertOption(option, "credit");
+  return creditAndRelease(repos, ctx, input);
+}
+
+/**
+ * Kreditera fakturan och släpp dess poster, med anteckningen. Regeln är redan
+ * prövad av anroparen (en ensam faktura här, slutregleringens par i #2360).
+ */
+export async function creditAndRelease(repos: Repositories, ctx: RedoCtx, input: CreditInput): Promise<CreditResult> {
   const result = await creditInvoice(repos, ctx, input);
   await releaseInvoicePosts(repos, result.original.id);
   await logMatterNote(repos, ctx, result.original.matterId,

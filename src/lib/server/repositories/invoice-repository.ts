@@ -109,7 +109,11 @@ export interface InvoiceRepository extends Repository<Invoice> {
   sumCreditNotesFor(invoiceId: InvoiceId, organizationId: OrganizationId): Promise<number>;
   /** Kreditnotan för en faktura (`creditedInvoiceId = id`) — null om ej krediterad. */
   getCreditNoteFor(invoiceId: InvoiceId): Promise<Invoice | null>;
-  /** Valda ACCONTO-fakturor i ett ärende som ÄNNU INTE dragits av på en FINAL. Tom vid tomma ids. */
+  /**
+   * Valda ACCONTO-fakturor i ett ärende som inte dragits av på en FINAL. Bara
+   * avdrag som gäller räknas (#2360, `isLiveDeduction`): avdragsraden är inte
+   * raderad och slutfakturan är varken annullerad eller raderad. Tom vid tomma ids.
+   */
   listDeductibleAccontos(matterId: MatterId, ids: InvoiceId[]): Promise<Invoice[]>;
   /** Alla (icke-raderade) fakturor i ett ärende, nyaste först. */
   listByMatter(matterId: MatterId): Promise<Invoice[]>;
