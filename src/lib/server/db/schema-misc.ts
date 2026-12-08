@@ -9,7 +9,7 @@ import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } fr
 import type {
   CalendarEventKind, CalendarEventVisibility, TaskPriority, TaskStatus,
 } from "@/lib/shared/schemas/calendar";
-import type { DocumentEngineKey } from "@/lib/shared/schemas/enums";
+import type { DocumentEngineKey, TemplateMarkup } from "@/lib/shared/schemas/enums";
 import type {
   CalendarEventId, ConflictCheckId, DocumentTemplateId, MatterId, OrganizationId, OrgPreferenceId, ServiceNoteId,
   TaskId, UserId, UserPreferenceId,
@@ -96,6 +96,7 @@ export const documentTemplates = pgTable("document_templates", {
   createdById: uuid("created_by_id").notNull().$type<UserId>(),
   engineKey: text("engine_key").$type<DocumentEngineKey>(),
   basedOnVersion: integer("based_on_version"),
+  markup: text("markup").$type<TemplateMarkup>(),
 }, (t) => [
   // En mall per sort och byrå (#2312, migrering 0064).
   uniqueIndex("document_templates_org_engine_key_uq").on(t.organizationId, t.engineKey)

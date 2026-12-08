@@ -9,14 +9,17 @@
 
 import { buildFakturaView, type FakturaView } from "@/lib/client/kostnadsrakning/faktura-template";
 import { renderKostnadsrakningPdf } from "@/lib/client/kostnadsrakning/render-pdf";
+import { buildMatterDocumentView, type MatterDocumentView } from "@/lib/client/templates/matter-document-view";
 import { buildInvoiceSpecification } from "@/lib/shared/billing/invoice-specification";
 import { buildKostnadsrakningContext, type KostnadsrakningResult } from "@/lib/shared/billing/kostnadsrakning";
 import type { DocumentTemplateSource } from "@/lib/shared/documents/template-source";
+import { ARENDEDOKUMENT_PARTIALS } from "@/lib/shared/documents/templates/arendedokument";
 import { templateSourceFor } from "@/lib/shared/documents/templates/standard";
 import { orgImageSchema } from "@/lib/shared/org-image";
 import type { DocumentEngineKey } from "@/lib/shared/schemas/enums";
 import { asId } from "@/lib/shared/schemas/ids";
 import { renderFakturaPdf } from "./faktura-pdf";
+import { renderDocumentPdf } from "./render-document";
 
 /** En 1×1 px PNG som logga och sigill, så att bildfälten syns i exemplet. */
 const EXAMPLE_IMAGE = orgImageSchema.parse(
@@ -78,6 +81,41 @@ export function kostnadsrakningExample(): KostnadsrakningResult {
   });
 }
 
+/** Exemplets klient och mottagare (#2407). */
+const EXAMPLE_CLIENT = asId<"ContactId">("exempel-klient");
+const EXAMPLE_RECIPIENT = asId<"ContactId">("exempel-motpart");
+
+/**
+ * Ärendedokumentet i exemplet (#2407): ett ärende med klient och motpart, där
+ * motparten är mottagaren med postadress, och byrån med logga och sigill.
+ */
+export function arendedokumentExampleView(): MatterDocumentView {
+  return buildMatterDocumentView({
+    matter: {
+      id: asId<"MatterId">("exempel"), matterNumber: "2026-0001", title: "Exempelärendet", matterType: "Tvistemål",
+      description: "Tvist om ett avtal", status: "ACTIVE", createdAt: "2026-06-01",
+      contacts: [
+        { contactId: EXAMPLE_CLIENT, role: "KLIENT", contact: {
+          name: "Exempelklient AB", orgNumber: "556000-0001", address: "Exempelgatan 1\n123 45 Exempelstad",
+          phone: "08-111 111 11", email: "info@exempelklient.se",
+        } },
+        { contactId: EXAMPLE_RECIPIENT, role: "MOTPART", contact: {
+          name: "Motpart Exempel AB", orgNumber: "556000-0002", address: "Motpartsvägen 2, 234 56 Exempelby",
+        } },
+      ],
+    },
+    organization: {
+      name: "Advokatbyrån Exempel AB", orgNumber: "556000-0000", address: "Byrågatan 3, 123 45 Exempelstad",
+      email: "info@exempel.se", phone: "08-000 000 00", bankgiro: "000-0000", website: "https://www.exempel.se/",
+      logo: EXAMPLE_IMAGE, footerSeal: EXAMPLE_IMAGE,
+    },
+    offices: [{ name: "Exempelstad", address: "Byrågatan 3, 123 45 Exempelstad", phone: "08-000 000 00", isMain: true }],
+    user: { name: "Exempel Advokatsson", title: "Advokat" },
+    recipientId: EXAMPLE_RECIPIENT,
+    now: EXAMPLE_DATE,
+  });
+}
+
 /** Hur varje motordokument ritas ur sitt exempel. */
 const EXAMPLE_RENDERERS: Readonly<Record<DocumentEngineKey, (source: DocumentTemplateSource) => Promise<Uint8Array>>> = {
   FAKTURA: (source) => renderFakturaPdf(fakturaExampleView(), source, EXAMPLE_DATE),
@@ -91,4 +129,17 @@ const EXAMPLE_RENDERERS: Readonly<Record<DocumentEngineKey, (source: DocumentTem
  */
 export function renderTemplateExample(key: DocumentEngineKey, content: string): Promise<Uint8Array> {
   return EXAMPLE_RENDERERS[key](templateSourceFor(key, { content }));
+}
+
+/**
+ * Rita huvudmallen `content` för ett ärendedokument ur exemplet (#2407), med
+ * ärendedokumentens delar, i strikt läge: ett felstavat fält kastar
+ * `LayoutError`, liksom ett fel i mallen.
+ */
+export function renderArendedokumentExample(content: string): Promise<Uint8Array> {
+  const view = arendedokumentExampleView();
+  return renderDocumentPdf({
+    source: { template: content, partials: ARENDEDOKUMENT_PARTIALS }, context: view,
+    images: { logo: view.logo, seal: view.footerSeal }, date: EXAMPLE_DATE, textMode: "typographic",
+  });
 }

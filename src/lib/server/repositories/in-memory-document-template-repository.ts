@@ -25,7 +25,7 @@ export class InMemoryDocumentTemplateRepository
       where: { organizationId },
       select: {
         id: true, name: true, description: true, category: true,
-        engineKey: true, basedOnVersion: true,
+        engineKey: true, basedOnVersion: true, markup: true,
         createdAt: true, updatedAt: true, createdBy: { select: { name: true } },
       },
       orderBy: [{ category: "asc" }, { name: "asc" }],
@@ -37,6 +37,7 @@ export class InMemoryDocumentTemplateRepository
       category: r.category ?? null,
       engineKey: r.engineKey ?? null,
       basedOnVersion: r.basedOnVersion ?? null,
+      markup: r.markup ?? null,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt ?? null,
       createdBy: (r.createdBy ?? null) as { name: string } | null,

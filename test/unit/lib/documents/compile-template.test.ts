@@ -33,6 +33,13 @@ describe("compileDocumentMarkup", () => {
     expect(() => compile("{{saknas}}", {})).toThrow(/Mallen kunde inte renderas: "saknas" not defined/);
   });
 
+  it("icke-strikt läge (#2407): en uppgift som saknas blir tom text, också under null", () => {
+    const loose = (template: string, context: object): string => compileDocumentMarkup({ template, partials: {} }, context, { strict: false });
+    expect(loose("<text>[{{saknas}}][{{recipient.name}}][{{matter.matterNumber}}]</text>", { recipient: null, matter: { matterNumber: "2026-0001" } }))
+      .toBe("<text>[][][2026-0001]</text>");
+    expect(() => compileDocumentMarkup({ template: "{{recipient.name}}", partials: {} }, { recipient: null }, { strict: true })).toThrow(LayoutError);
+  });
+
   it("syntaxfel och saknade partials blir LayoutError", () => {
     expect(() => compile("{{#if x}}", { x: true })).toThrow(/Mallen kunde inte renderas/);
     expect(() => compile("{{> finnsinte}}", {})).toThrow(/finnsinte/);

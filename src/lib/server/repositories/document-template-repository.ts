@@ -3,7 +3,7 @@
  * Org-scopas direkt. Bas-CRUD ärvs; list/detalj tar med skaparens namn.
  */
 
-import type { DocumentEngineKey } from "@/lib/shared/schemas/enums";
+import type { DocumentEngineKey, TemplateMarkup } from "@/lib/shared/schemas/enums";
 import type { DocumentTemplateId, OrganizationId } from "@/lib/shared/schemas/ids";
 import type { DocumentTemplate } from "@/lib/shared/schemas/misc";
 import type { Repository } from "./types";
@@ -23,6 +23,8 @@ export interface DocumentTemplateListRow {
   engineKey: DocumentEngineKey | null;
   /** Standardversionen kopian utgick från (#2312). */
   basedOnVersion: number | null;
+  /** Mallens språk, `null` för HTML (#2407). */
+  markup: TemplateMarkup | null;
   createdAt: Date | string;
   updatedAt: Date | string | null;
   createdBy: { name: string } | null;

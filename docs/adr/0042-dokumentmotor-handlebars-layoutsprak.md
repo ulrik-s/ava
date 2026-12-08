@@ -280,3 +280,55 @@ Kostnadsräkningens delar heter `kr-…` (brevhuvud, rubrik, sammanställning,
 noter, underskrift, sidfot, sidnummer, arbetsredogörelse); fakturans delar
 följer fakturans vy och ingår inte.
 
+
+## Tillägg 2026-12-08 — ärendedokumenten i motorn (#2407; intag #171)
+
+Riktningen beslutad av Ulrik i intaget; designen granskad och godkänd.
+Tillägget skrivs i delar av arbetsordrarna i samma förfrågan; det här är
+beslut 2. Kontext: ärendedokument (brev, fullmakt, avtal) ska ha byråns
+brevhuvud och sidfot och gå att redigera i Word efter att AVA fyllt i dem, men
+HTML-mallarna (2026-11-29 §6) har inget brevhuvud och ritas inte av motorn.
+
+### Beslut 2 — ärendedokumenten
+
+- **Mallen:** en mall för Generera dokument har `engineKey` NULL och
+  `markup = LAYOUT` (kolumnen `document_templates.markup`, migration 0067,
+  expand). Byrån har hur många som helst: det unika indexet från 0064 gäller
+  bara rader med `engine_key`. `NULL` i `markup` är HTML, som alla äldre
+  rader; en motormall är alltid layoutspråk. `templateMarkup(t)`
+  (`documents/template-source.ts`) läser språket. En mall går bara till
+  layoutspråket, aldrig tillbaka (`documentTemplate.create`/`update` tar bara
+  emot `markup: "LAYOUT"`).
+- **Kontexten** är `MatterDocumentView` (`buildMatterDocumentView`,
+  `client/templates/matter-document-view.ts`): HTML-mallarnas
+  `TemplateContext` oförändrad, så att befintliga variabler gäller, plus
+  brevfälten som delarna läser: `logo`, `footerSeal`, `organizationName`,
+  `recipientLines` (den valda mottagarens namn och postadress),
+  `organizationPhone`, `organizationWebsite`, `organizationBankgiro` och
+  `organizationVatNumber`. De byggs med fakturans funktioner (`footerFields`,
+  `postalAddressLines`), som delas och inte kopieras. Vy-modellen ändras bara
+  additivt (2026-11-29 §4).
+- **Delarna** följer AVA (2026-11-29 §3): `stilar`, `brevhuvud` och `sidfot`
+  ur `SHARED_PARTIALS` och den nya `dokumentstilar` (`rubrik1`–`rubrik3`).
+  Skelettet `arendedokument(namn, kropp)` (`templates/arendedokument.ts`) har
+  fakturans `<document>`: A4, Times, marginaler 20 mm, flödet under fönstret
+  och mallens namn som titel. AVA:s standardmallar för ärendedokument
+  (Fullmakt, Stämningsansökan, Avtal, Förlikningsavtal, Besvärsskrivelse)
+  ligger i samma fil.
+- **Kompileringen:** när dokumentet skapas kompileras mallen **utan** strikt
+  läge (`compileDocumentMarkup(…, { strict: false })`): en uppgift som saknas
+  (ingen mottagare, ingen klient) blir tom text, som i HTML-mallarna. Strikt
+  läge fäller en uppslagning under `null`, och `recipient`, `klient` och
+  `client` är `null` när uppgiften saknas. Förhandsgranskningen kompilerar
+  strikt mot ett fullt exempel (`renderArendedokumentExample`), så ett
+  felstavat fält fångas när mallen skrivs. Fakturan och kostnadsräkningen
+  kompileras strikt som förut.
+- **Ingen standardreserv** (2026-11-29 §5 gäller motordokumenten): varje
+  ärendedokument är sin egen mall, så ett fel visas där dokumentet skapades och
+  inget sparas.
+
+### Alternativ
+
+(e) En ny `engineKey` för ärendedokument: varje nyckel får bara en mall per
+byrå, så det unika indexet skulle behöva bytas (DROP INDEX, inte additivt), och
+äldre kod kan inte tolka raden (okänt enum-värde).

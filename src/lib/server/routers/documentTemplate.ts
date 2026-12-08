@@ -16,6 +16,9 @@ import { router, adminProcedure, protectedProcedure } from "../trpc";
 const engineFieldsPaired = (i: { engineKey?: unknown; basedOnVersion?: unknown }): boolean =>
   (i.engineKey === undefined) === (i.basedOnVersion === undefined);
 
+/** En mall går bara till layoutspråket, aldrig tillbaka till HTML (#2407). */
+const layoutMarkupSchema = z.literal("LAYOUT").optional();
+
 /** En byrå har högst en mall per sort (#2312): en andra ger `CONFLICT`. */
 async function assertEngineKeyFree(
   repo: DocumentTemplateRepository, organizationId: string, key: DocumentEngineKey | undefined,
@@ -56,6 +59,8 @@ export const documentTemplateRouter = router({
         // Motordokumentets mall (#2312): sorten och standardversionen kopian utgick från.
         engineKey: documentEngineKeySchema.optional(),
         basedOnVersion: z.number().int().positive().optional(),
+        // Mallens språk (#2407): ett ärendedokument i layoutspråket, utan sort.
+        markup: layoutMarkupSchema,
         // Valfria setup-fält (demo-generator/fixtures, ADR 0003).
         id: documentTemplateIdSchema.optional(),
         createdById: userIdSchema.optional(),
@@ -77,6 +82,7 @@ export const documentTemplateRouter = router({
           content: input.content,
           engineKey: input.engineKey,
           basedOnVersion: input.basedOnVersion,
+          markup: input.markup,
           organizationId: asId<"OrganizationId">(ctx.user.organizationId),
           createdById: input.createdById ?? asId<"UserId">(ctx.user.id),
         }),
@@ -92,13 +98,14 @@ export const documentTemplateRouter = router({
         description: z.string().optional(),
         category: z.string().optional(),
         content: z.string().min(1).optional(),
+        markup: layoutMarkupSchema,
       })
     )
     .mutation(async ({ ctx, input }) => {
       const existing = await ctx.repos.documentTemplates.getByIdInOrg(input.id, ctx.user.organizationId);
       if (!existing) throw new TRPCError({ code: "NOT_FOUND" });
-      const { id, name, description, category, content } = input;
-      return ctx.repos.documentTemplates.update(id, omitUndefined({ name, description, category, content }) satisfies Partial<DocumentTemplate>);
+      const { id, name, description, category, content, markup } = input;
+      return ctx.repos.documentTemplates.update(id, omitUndefined({ name, description, category, content, markup }) satisfies Partial<DocumentTemplate>);
     }),
 
   delete: adminProcedure

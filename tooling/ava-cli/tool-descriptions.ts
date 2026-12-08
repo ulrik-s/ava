@@ -115,8 +115,8 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   "documentTemplate.list": "Byråns dokumentmallar.",
   "documentTemplate.getById": "Hämta en enskild dokumentmall.",
   "documentTemplate.forEngineKey": "Byråns mall för ett motordokument (t.ex. fakturan), eller null om standardmallen gäller.",
-  "documentTemplate.create": "Lägg upp en ny dokumentmall.",
-  "documentTemplate.update": "Uppdatera en dokumentmall.",
+  "documentTemplate.create": "Lägg upp en ny dokumentmall. markup: \"LAYOUT\" ger en mall i layoutspråket (ärendedokument); utan är mallen HTML.",
+  "documentTemplate.update": "Uppdatera en dokumentmall. markup: \"LAYOUT\" gör om en HTML-mall till layoutspråket; tillbaka till HTML går inte.",
   "documentTemplate.delete": "Radera en dokumentmall.",
 
   // ── Förväntade domstolsbetalningar ───────────────────────────────
