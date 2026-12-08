@@ -363,7 +363,8 @@ dokumenterat i `security.yml`.
 Går undantaget inte att motivera är svaret att ta bort BEROENDET. `html-to-docx`
 drog in ~13 transitiva paket — bl.a. `lodash`, `virtual-dom` och `image-size` med
 två high-CVE:er utan fix uppströms — för att rendera tre HTML-element i
-seed-datat. Det ersattes av `tooling/scripts/docx.ts`, ~120 rader OOXML (#970).
+seed-datat. Det ersattes av en egen skrivare, ~120 rader OOXML (#970), som nu
+ligger i `src/lib/shared/documents/docx/` och också ger dokumentmotorns Word (#2406).
 Att äga lite kod är ibland billigare än att äga en beroendekedja.
 
 ### Migrationer (`bun run db:check-migrations`, #1251)
