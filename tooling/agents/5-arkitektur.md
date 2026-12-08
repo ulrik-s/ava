@@ -74,13 +74,35 @@ Leta efter **avdrift** (regel 4b):
 
 ## 3. Rapporten
 
+**Försämring.** Koden ska bli bättre för varje vecka. Jämfört med förra
+veckans siffror och rapport är det en försämring när något av det här gäller:
+- dupliceringen har ökat,
+- en fil i `tooling/config/file-size-baseline.json` har vuxit, eller en ny fil
+  har gått över 400 rader,
+- antalet beroenden har ökat utan en ADR som beslutar om dem,
+- `bun run deps:check` eller komplexitetsgränsen fäller något som var grönt
+  förra veckan,
+- en hotspot från förra veckan är kvar och har vuxit,
+- du har ett fynd under **Avdrift** som du bedömer som *tydligt*,
+- en sak från förra veckans **Försämringar** är inte åtgärdad.
+
+Att koden växer (rader, filer) är ingen försämring i sig.
+
 Skapa en issue i `ulrik-s/ava` med etiketten `arkitektur-rapport` och rubriken
-`Arkitektur vecka <ISO-vecka> (<datum>)`. Text (svenska, `-F body=@rapport.md`,
+`Arkitektur vecka <ISO-vecka> (<datum>)`, eller vid minst en försämring
+`Försämring – Arkitektur vecka <ISO-vecka> (<datum>)`. Rubriken måste börja
+med exakt `Försämring` då: workflowen `Arkitekturlarm` nämner Ulrik i issuen,
+så att GitHub mejlar honom. Sätt etiketten när issuen skapas, inte senare, och
+ändra aldrig rubriken efteråt. Text (svenska, `-F body=@rapport.md`,
 läs tillbaka, regel 5):
 
 ```markdown
 ## Sammanfattning
 2–4 meningar: driver koden iväg, var, och hur allvarligt (ingen / lite / tydligt).
+
+## Försämringar
+En punkt per försämring: måttet eller fyndet, förra veckan → nu, var (fil:rad),
+och vad som bör göras. (Inga: skriv "Inga".)
 
 ## Siffror
 <tabeller.md>
@@ -165,4 +187,4 @@ Ligger förra veckans förslag kvar ogodkända (utan `granskad`), föreslå inte
 samma sak igen. Nämn dem i rapporten i stället. Är de äldre än fyra veckor:
 stäng dem (state_reason `not_planned`) med en kommentar.
 
-Avsluta med en rad: rapportens nummer, antal fynd och antal förslag.
+Avsluta med en rad: rapportens nummer, antal försämringar, antal fynd och antal förslag.

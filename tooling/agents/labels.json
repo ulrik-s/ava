@@ -23,7 +23,7 @@
     { "name": "rek-godkänn", "color": "0e8a16", "description": "Loop 1 rekommenderar att den byggs" },
     { "name": "rek-avböj", "color": "b60205", "description": "Loop 1 rekommenderar att den inte byggs" },
     { "name": "rek-fråga", "color": "fbca04", "description": "Loop 1 — Ulrik behöver avgöra något först" },
-    { "name": "auto-godkänn", "color": "5319e7", "description": "Godkänns efter 24 h utan veto — en liten bugg eller ett internt verktyg, eller en agents förslag" },
+    { "name": "auto-godkänn", "color": "5319e7", "description": "Godkänns efter 10 minuter utan veto — allt utom ändrad arkitektur, eller en agents förslag" },
     { "name": "intern", "color": "6e7781", "description": "Internt arbete (Ulrik eller en agent) — ingen användare att fråga" }
   ],
   "code": [
@@ -36,6 +36,8 @@
     { "name": "arkitektur-rapport", "color": "0052cc", "description": "Veckans arkitekturgenomgång (loop 5)" },
     { "name": "blockerad", "color": "b60205", "description": "Agenten behöver ett beslut av Ulrik" },
     { "name": "människa-godkänd", "color": "000000", "description": "Ulrik tillåter att agent-PR:en rör skyddade sökvägar/migrationer" },
+    { "name": "auto-godkänn", "color": "5319e7", "description": "Släpps efter 10 minuter utan veto — skyddade sökvägar utanför kärnan" },
+    { "name": "auto-godkänd", "color": "6f42c1", "description": "Godkänd automatiskt — agent-PR:en får röra skyddade sökvägar utanför kärnan" },
     { "name": "prio-hög", "color": "d93f0b", "description": "Effektiv prioritet hög (egen eller ärvd från det som väntar på den)" },
     { "name": "prio-medel", "color": "fbca04", "description": "Effektiv prioritet medel (egen eller ärvd från det som väntar på den)" },
     { "name": "prio-låg", "color": "c2e0c6", "description": "Effektiv prioritet låg (egen eller ärvd från det som väntar på den)" },

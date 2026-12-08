@@ -7,10 +7,11 @@
  * Andra flyttar läggs tillbaka. Prioriteten går åt andra hållet också: ändrar
  * Ulrik `Prio` på tavlan blir det etiketten.
  *
- * Automatiskt godkännande: loop 1 sätter `auto-godkänn` på en liten bekräftad
- * bugg eller ett internt verktyg utan risk. Kortet står i "Godkänns
- * automatiskt", och efter 24 h utan veto sätter synken `verifierad` med Ulriks
- * token. Veto: flytta kortet till Att besluta (eller Avböjd).
+ * Automatiskt godkännande: loop 1 sätter `auto-godkänn` på allt den
+ * rekommenderar att bygga, utom det som ändrar arkitekturen. Kortet står i
+ * "Godkänns automatiskt", och efter vetofönstret (10 minuter) utan veto sätter
+ * synken `verifierad` med Ulriks token. Veto: flytta kortet till Att besluta
+ * (eller Avböjd).
  *
  * GitHub kan inte starta en workflow när ett kort flyttas, så synken läser av
  * tavlan med jämna mellanrum (`flow-board.ts`). Rena funktioner här.
@@ -20,7 +21,7 @@
 export const COLUMNS = [
   { name: "Ny", color: "GRAY", description: "Loop 1 verifierar förfrågan" },
   { name: "Att besluta", color: "YELLOW", description: "Flytta till Godkänd för att bygga, eller till Avböjd" },
-  { name: "Godkänns automatiskt", color: "PINK", description: "Godkänns efter 24 h. Flytta till Att besluta (veto) eller Avböjd för att stoppa" },
+  { name: "Godkänns automatiskt", color: "PINK", description: "Godkänns efter 10 minuter. Flytta till Att besluta (veto) eller Avböjd för att stoppa" },
   { name: "Svara", color: "RED", description: "Blockerad: svara i issuen, eller flytta till Godkänd för att följa agentens rekommendation" },
   { name: "Väntar på användaren", color: "PURPLE", description: "En fråga till användaren i AVA" },
   { name: "Godkänd", color: "BLUE", description: "Loop 2 bryter ner i arbetsorder" },
@@ -187,7 +188,7 @@ const LAGE: Readonly<Record<Column, (labels: readonly string[], ctx: LageContext
     return rek === null ? "Väntar på ditt beslut" : `Väntar på ditt beslut — rekommendation: ${rek}`;
   },
   "Godkänns automatiskt": (labels, ctx) => {
-    const at = ctx.autoSince === undefined ? "efter 24 h" : when(new Date(ctx.autoSince).getTime() + AUTO_APPROVE_MS);
+    const at = ctx.autoSince === undefined ? `efter ${AUTO_APPROVE_TEXT}` : when(new Date(ctx.autoSince).getTime() + AUTO_APPROVE_MS);
     return isProposal(labels)
       ? `Agentens förslag gäller ${at} — svara i issuen eller flytta kortet till Svara för att säga emot`
       : `Godkänns automatiskt ${at} om du inte flyttar den`;
@@ -209,18 +210,25 @@ const LAGE: Readonly<Record<Column, (labels: readonly string[], ctx: LageContext
 export const lageFor = (labels: readonly string[], ctx: LageContext = {}): string => LAGE[columnFor(labels)](labels, ctx);
 
 /** Vetofönstret: så länge står ett kort i "Godkänns automatiskt" innan det godkänns. */
-export const AUTO_APPROVE_MS = 24 * 3_600_000;
+export const AUTO_APPROVE_MS = 10 * 60_000;
+
+/** Vetofönstret i klartext, för kommentarer och Läge. */
+export const AUTO_APPROVE_TEXT = `${AUTO_APPROVE_MS / 60_000} minuter`;
+
+/** Läge på en arbetsorder som släpps automatiskt (skyddade sökvägar utanför kärnan). */
+export const WORK_ORDER_AUTO_LAGE =
+  `Släpps automatiskt efter ${AUTO_APPROVE_TEXT}: PR:en rör skyddade sökvägar utanför kärnan. ` +
+  "Ta bort auto-godkänn på arbetsordern för att stoppa, eller flytta kortet till Avböjd";
 
 
 /**
  * Får förfrågan godkännas automatiskt? Loop 1 har bedömt den (`auto-godkänn`
- * på en undersökt förfrågan), och koden kontrollerar det som går att se:
- * en bugg eller internt arbete, aldrig en användares förslag, och ingen väntar.
+ * på en undersökt förfrågan: allt den rekommenderar att bygga utom ändrad
+ * arkitektur), och koden kontrollerar det som går att se: ingen väntar på svar.
  */
 export function autoApprovable(labels: readonly string[]): boolean {
   const has = (l: string): boolean => labels.includes(l);
-  const kindOk = has("intern") || (has("bugg") && !has("förslag"));
-  return has(AUTO_LABEL) && has("undersökt") && !has("verifierad") && kindOk && !HOLD.some(has);
+  return has(AUTO_LABEL) && has("undersökt") && !has("verifierad") && !HOLD.some(has);
 }
 
 /** Har förfrågan stått vetofönstret ut sedan `auto-godkänn` sattes (`since`, ISO)? */
@@ -233,7 +241,8 @@ export function proposalDue(labels: readonly string[], since: string | undefined
   return since !== undefined && isProposal(labels) && !HOLD.some((l) => labels.includes(l)) && windowOver(since, now);
 }
 
-const windowOver = (since: string, now: number): boolean => now - new Date(since).getTime() >= AUTO_APPROVE_MS;
+/** Har vetofönstret gått ut sedan `since` (ISO)? */
+export const windowOver = (since: string, now: number): boolean => now - new Date(since).getTime() >= AUTO_APPROVE_MS;
 
 /** Vad synken gör med ett korts prioritet. */
 export type PrioAction =

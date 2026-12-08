@@ -120,7 +120,7 @@ function machineTimeouts(m: Machine): string[] {
   return holders.flatMap((h) => (h.timeout === undefined ? [] : [h.timeout.after]));
 }
 
-/** Flödets tider i millisekunder, och tavlans 24 timmar. */
+/** Flödets tider i millisekunder, och tavlans vetofönster. */
 function flowTimes(flow: Flow): Set<number> {
   const durations = [
     ...Object.values(flow.machines).flatMap(machineTimeouts),
@@ -234,7 +234,7 @@ describe("grinden fäller med fil och rad på en konstruerad text", () => {
   });
 
   it("flödets tider godtas i alla enheter", () => {
-    expect(timeErrors(fake("7 dagar, 7 dygn, 4 timmar, 60 minuter, 24 timmar, 6 timmar"), times)).toEqual([]);
+    expect(timeErrors(fake("7 dagar, 7 dygn, 4 timmar, 60 minuter, 10 minuter, 6 timmar"), times)).toEqual([]);
   });
 
   it("ett undantag gäller bara i sin fil och med sin fras", () => {

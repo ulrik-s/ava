@@ -284,9 +284,41 @@ describe("människa-godkänd måste vara satt av Ulrik själv", () => {
   });
 });
 
+describe("auto-godkänd släpper bara skyddade sökvägar utanför kärnan (2026-12-08)", () => {
+  const auto = { ...BASE, labels: ["agent-pr", "granskad", "auto-godkänd"] };
+
+  it("pengalogik, scheman, additiva migrationer och package.json går igenom", () => {
+    const files = ["src/lib/server/billing/x.ts", "src/lib/shared/schemas/matter.ts", "tooling/db/migrations/0042_a.sql", "package.json", "bun.lock"];
+    expect(guardViolations({ ...auto, files, addedMigrationLines: ["ALTER TABLE a ADD COLUMN IF NOT EXISTS b text;"] })).toEqual([]);
+    expect(guardViolations({ ...BASE, files: ["src/lib/server/billing/x.ts"] })).toEqual([expect.stringContaining("Skyddad sökväg: src/lib/server/billing/x.ts")]);
+  });
+
+  it("kärnan kräver människa-godkänd", () => {
+    for (const f of [".github/workflows/ci.yml", ".claude/settings.json", "tooling/agents/3-granskning.md", "tooling/scripts/agent-guard.ts",
+      "tooling/scripts/flow-board.ts", "tooling/config/eslint.config.mjs", "src/lib/server/auth/session.ts", "AGENTS.md"]) {
+      expect(guardViolations({ ...auto, files: [f] })).toEqual([`Skyddad sökväg i kärnan: ${f} (kräver etiketten människa-godkänd; auto-godkänd räcker inte).`]);
+      expect(guardViolations({ ...auto, labels: [...auto.labels, "människa-godkänd"], files: [f] })).toEqual([]);
+    }
+  });
+
+  it("en destruktiv migration och dygnstaket stoppas fortfarande", () => {
+    expect(guardViolations({ ...auto, files: ["tooling/db/migrations/0042_a.sql"], addedMigrationLines: ["DROP TABLE a;"] }))
+      .toEqual([expect.stringContaining("Destruktiv migration")]);
+    expect(guardViolations({ ...auto, agentPrsLast24h: 31 })).toEqual([expect.stringContaining("Taket är 30")]);
+  });
+
+  it("auto-godkänd räknas bara om den sattes med Ulriks token", () => {
+    const approver = { ulrik: flow.ulrik, label: LABELS.autoApproved };
+    const viaApp = [{ event: "labeled", label: "auto-godkänd", actor: flow.ulrik, viaApp: true }];
+    expect(trustedWith(auto.labels, () => viaApp, approver)).toEqual(["agent-pr", "granskad"]);
+    const byBoard = [{ event: "labeled", label: "auto-godkänd", actor: flow.ulrik, viaApp: false }];
+    expect(trustedWith(auto.labels, () => byBoard, approver)).toEqual(auto.labels);
+  });
+});
+
 describe("guardLabels läser etiketterna ur flow.yaml (#1996)", () => {
   it("ger PR-maskinens etiketter och identiteten ur flödet", () => {
-    expect(LABELS).toEqual({ reviewed: "granskad", blocked: "blockerad", humanApproved: "människa-godkänd", agentPr: "agent-pr" });
+    expect(LABELS).toEqual({ reviewed: "granskad", blocked: "blockerad", humanApproved: "människa-godkänd", autoApproved: "auto-godkänd", agentPr: "agent-pr" });
     expect(flow.ulrik).toBe("ulrik-s");
   });
 

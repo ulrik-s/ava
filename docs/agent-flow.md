@@ -76,7 +76,7 @@ stateDiagram-v2
 | `rek-godkänn` | alla | — | Loop 1 rekommenderar att den byggs |
 | `rek-avböj` | alla | — | Loop 1 rekommenderar att den inte byggs |
 | `rek-fråga` | alla | — | Loop 1 — Ulrik behöver avgöra något först |
-| `auto-godkänn` | alla | — | Godkänns efter 24 h utan veto — en liten bugg eller ett internt verktyg, eller en agents förslag |
+| `auto-godkänn` | alla | — | Godkänns efter 10 minuter utan veto — allt utom ändrad arkitektur, eller en agents förslag |
 | `intern` | Ulrik | — | Internt arbete (Ulrik eller en agent) — ingen användare att fråga |
 
 ## code-issue (`ulrik-s/ava`, issues)
@@ -119,6 +119,8 @@ stateDiagram-v2
 | `arkitektur-rapport` | alla | — | Veckans arkitekturgenomgång (loop 5) |
 | `blockerad` | alla | — | Agenten behöver ett beslut av Ulrik |
 | `människa-godkänd` | Ulrik | — | Ulrik tillåter att agent-PR:en rör skyddade sökvägar/migrationer |
+| `auto-godkänn` | alla | — | Släpps efter 10 minuter utan veto — skyddade sökvägar utanför kärnan |
+| `auto-godkänd` | Ulrik | — | Godkänd automatiskt — agent-PR:en får röra skyddade sökvägar utanför kärnan |
 | `prio-hög` | Ulrik | — | Effektiv prioritet hög (egen eller ärvd från det som väntar på den) |
 | `prio-medel` | Ulrik | — | Effektiv prioritet medel (egen eller ärvd från det som väntar på den) |
 | `prio-låg` | Ulrik | — | Effektiv prioritet låg (egen eller ärvd från det som väntar på den) |
@@ -157,6 +159,7 @@ stateDiagram-v2
 |---|---|---|---|
 | `agent-pr` | alla | — | PR skapad av implementationsloopen |
 | `människa-godkänd` | Ulrik | — | Ulrik tillåter att agent-PR:en rör skyddade sökvägar/migrationer |
+| `auto-godkänd` | Ulrik | — | Godkänd automatiskt — agent-PR:en får röra skyddade sökvägar utanför kärnan |
 | `blockerad` | alla | — | Agenten behöver ett beslut av Ulrik |
 
 ## Förhandsgodkända skrivningar
@@ -194,6 +197,7 @@ gh api -X DELETE repos/ulrik-s/ava/issues/N/labels/agent-pr
 gh api -X DELETE repos/ulrik-s/ava/issues/N/labels/agent-task
 gh api -X DELETE repos/ulrik-s/ava/issues/N/labels/arkitektur-rapport
 gh api -X DELETE repos/ulrik-s/ava/issues/N/labels/att-granska
+gh api -X DELETE repos/ulrik-s/ava/issues/N/labels/auto-godk%C3%A4nn
 gh api -X DELETE repos/ulrik-s/ava/issues/N/labels/beh%C3%B6ver-%C3%A4ndras
 gh api -X DELETE repos/ulrik-s/ava/issues/N/labels/blockerad
 gh api -X DELETE repos/ulrik-s/ava/issues/N/labels/granskad
@@ -235,6 +239,7 @@ gh api repos/ulrik-s/ava/issues/N/labels -f 'labels[]=agent-pr'
 gh api repos/ulrik-s/ava/issues/N/labels -f 'labels[]=agent-task'
 gh api repos/ulrik-s/ava/issues/N/labels -f 'labels[]=arkitektur-rapport'
 gh api repos/ulrik-s/ava/issues/N/labels -f 'labels[]=att-granska'
+gh api repos/ulrik-s/ava/issues/N/labels -f 'labels[]=auto-godkänn'
 gh api repos/ulrik-s/ava/issues/N/labels -f 'labels[]=behöver-ändras'
 gh api repos/ulrik-s/ava/issues/N/labels -f 'labels[]=blockerad'
 gh api repos/ulrik-s/ava/issues/N/labels -f 'labels[]=granskad'

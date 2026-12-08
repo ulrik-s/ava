@@ -63,35 +63,44 @@ Till **Ulrik** går i stället:
 - om något ska byggas alls,
 - allt som skulle göra omfånget större än det Ulrik verifierat.
 
-Skyddade sökvägar är ingen fråga i förväg: Ulrik godkänner dem på PR:en
-(regel 4).
+Skyddade sökvägar är ingen fråga i förväg: de godkänns på PR:en (regel 4).
 
-### 2d. Fråga Ulrik med förslag: det gäller efter 24 timmar (#1872)
+### 2d. Fråga Ulrik med förslag: det gäller efter 10 minuter (#1872)
 
-Ulrik ska bara behöva svara när det verkligen krävs. Har du en
-**rekommendation**, och kräver den inget som bara Ulrik kan göra själv
-(ett konto, en inställning i GitHub eller hos en leverantör, ett avtal, en
-uppgift bara han vet):
+Flödet går utan Ulrik. Han ska bara behöva godkänna två saker själv:
+- **Arkitektur:** ett nytt mönster, lager, beroende eller en ny modul, en ny
+  eller ändrad ADR, en ändrad datamodell utöver en additiv kolumn eller tabell
+  som följer en förebild, en destruktiv migration, och refaktoriseringar från
+  loop 5.
+- **AI slop** som granskningen inte får bort (regel 4c).
+
+Allt annat avgörs med ett förslag som gäller efter 10 minuter utan veto.
+Är du osäker på om något är arkitektur: behandla det som arkitektur.
+
+Har du en **rekommendation**, gäller den inte arkitektur, och kräver den inget
+som bara Ulrik kan göra själv (ett konto, en inställning i GitHub eller hos en
+leverantör, ett avtal, en uppgift bara han vet):
 1. Skriv frågan som vanligt, med numrerade alternativ, och avsluta med
-   `**Förslag:** <alternativ> — gäller om Ulrik inte svarar inom 24 timmar.`
+   `**Förslag:** <alternativ> — gäller om Ulrik inte svarar inom 10 minuter.`
 2. Sätt `auto-godkänn` i intaget, **inte** `blockerad`. Kortet står då i
    "Godkänns automatiskt" på tavlan.
 3. Rör inte saken under tiden, som om den vore blockerad.
 
-Efter 24 timmar utan veto skriver tavlan (`<!-- tavlan -->`, Ulriks token)
+Efter 10 minuter utan veto skriver tavlan (`<!-- tavlan -->`, Ulriks token)
 **Förslaget gäller** och tar bort `auto-godkänn`, och flödesvakten startar
 din loop: gå på ditt förslag. Svarar Ulrik själv under tiden startas din loop
 direkt: hans svar går alltid före förslaget, också om tavlan senare skriver
 att förslaget gäller. Flyttar han kortet till Svara blir saken `blockerad`:
 vänta på hans svar.
 
-`blockerad` använder du bara när du **saknar** förslag, eller när Ulrik måste
-göra något själv. Säg då exakt vad, och skriv din rekommendation om du har en:
+`blockerad` använder du bara när du **saknar** förslag, när frågan gäller
+arkitektur, eller när Ulrik måste göra något själv. Säg då exakt vad, och skriv din rekommendation om du har en:
 flyttar Ulrik ett blockerat intagskort från Svara till Godkänd skriver tavlan
 **Godkänd av Ulrik på tavlan: följ din rekommendation** och tar bort
 `blockerad`. Gör då det du rekommenderade i den senaste frågan. Saknade den en
-rekommendation: ställ frågan igen med en, och sätt `blockerad`. I kodrepot (arbetsordrar och PR:er) finns
-ingen `auto-godkänn`: där gäller `blockerad` som förut.
+rekommendation: ställ frågan igen med en, och sätt `blockerad`. I kodrepot (arbetsordrar och PR:er) används
+`auto-godkänn` bara för skyddade sökvägar utanför kärnan (regel 4); annars gäller
+`blockerad` som förut.
 
 **Att fråga:** skriv i intag-issuen (`Intag: ava-feedback#N`) enligt
 `tooling/agents/1-verifiering.md`, "Att fråga":
@@ -146,14 +155,29 @@ sätt `blockerad` så att Ulrik ser det.
   `billingRun/` i `src/lib/server/routers/`, `src/lib/shared/accounting/` och
   i `src/lib/shared/billing/` filerna `billing-*`, `kostnadsrakning*`,
   `coverage-billing`, `invoice-calc`, `vat`, `invoice-vat`, `expense-vat`,
-  `acconto-vat`, `brottmalstaxa` och `forordnandetaxa`. Rör dem bara när det Ulrik verifierat
+  `acconto-vat`, `brottmalstaxa` och `forordnandetaxa`. Rör dem bara när det som verifierats
   kräver det, och bara så mycket som behövs. **Fråga inte i förväg** (#1872):
   bryt ner och bygg som vanligt, och skriv i arbetsordern och PR:en vilka
-  skyddade sökvägar som ändras och varför. Ulriks enda godkännande är
-  `människa-godkänd` på PR:en; Agentvakten är röd tills dess. När PR:en i
-  övrigt är godkänd sätter loop 3 `blockerad` på arbetsordern med
-  `PR #N väntar på din människa-godkänd (skyddad sökväg: …)`; Ulrik flyttar
-  kortet till Godkänd på tavlan, och synken sätter etiketten på PR:en.
+  skyddade sökvägar som ändras och varför. Agentvakten är röd tills PR:en har
+  ett godkännande. Det finns två:
+  - **Kärnan** (`CORE_PATHS` i `tooling/scripts/agent-guard.ts`): `.github/`,
+    `.claude/`, `tooling/config/`, `tooling/docker/`, `tooling/systemd/`,
+    `tooling/agents/`, skripten för deploy, backup, restore, release,
+    Agentvakten, arkitekturmått, filstorleksspärren, `tooling/scripts/lib/` och
+    `tooling/scripts/flow*`, inloggningen, HTTP-förtroendegränsen,
+    feedback-koden, `AGENTS.md` och `CLAUDE.md`. Bara Ulriks
+    `människa-godkänd` räcker. När PR:en i övrigt är godkänd sätter loop 3
+    `blockerad` på arbetsordern med
+    `PR #N väntar på din människa-godkänd (skyddad sökväg i kärnan: …)`; Ulrik
+    flyttar kortet till Godkänd på tavlan, och synken sätter etiketten på PR:en.
+  - **Resten** (pengalogiken, de delade schemana, additiva migrationer,
+    `package.json` och `bun.lock`): när PR:en i övrigt är godkänd sätter loop 3
+    `blockerad` **och** `auto-godkänn` på arbetsordern med
+    `PR #N släpps automatiskt om 10 minuter (skyddad sökväg: …)`. Efter 10
+    minuter utan veto sätter tavlans synk `auto-godkänd` på arbetsordern och
+    PR:en. Agentvakten godtar `auto-godkänd` bara utanför kärnan och bara för
+    additiva migrationer. Ett nytt beroende i `package.json` är arkitektur
+    (regel 2d): då `blockerad` utan `auto-godkänn`.
   **Undantag:** att skärpa `tooling/config/file-size-baseline.json` eller
   `tooling/config/router-size-baseline.json` med `bun run file-size --update`
   är tillåtet. Agentvakten släpper igenom just
@@ -166,7 +190,8 @@ sätt `blockerad` så att Ulrik ser det.
 - Högst 30 agent-PR:er per dygn (repovariabeln `AGENT_PR_CAP` kan ändra taket).
   Bara de som kan mergas räknas: mergade, och öppna utan `blockerad`. En PR som
   väntar på Ulriks `människa-godkänd`, eller som han redan godkänt, räknas inte,
-  och en godkänd PR stoppas aldrig av taket.
+  och en PR med `människa-godkänd` stoppas aldrig av taket. `auto-godkänd`
+  undantar inte från taket.
 - En agent-PR kan bara mergas med `granskad` och utan `blockerad`.
 
 ## 4b. Arkitekturen — passa in, uppfinn inte
@@ -187,6 +212,27 @@ som gör koden ohanterlig.
   med kontext, beslut, alternativ och konsekvenser, så att Ulrik bestämmer.
 - **Gränserna i `tooling/config/dependency-cruiser.cjs`** (lagren) och
   komplexitetsgränsen gäller. Gå aldrig runt dem.
+
+## 4c. Ingen AI slop
+
+Koden ska se ut som en noggrann människa skrev den. AI slop är:
+- död eller oanvänd kod, kvarlämnade utkast och TODO:s,
+- kommentarer som bara säger vad koden redan säger, och JSDoc som upprepar
+  signaturen,
+- en hjälpfunktion, komponent eller typ som gör det en befintlig redan gör,
+- abstraktioner, parametrar och konfiguration "för framtiden" som ingen
+  använder i dag,
+- tester som inte kan falla: de kontrollerar en mock, upprepar
+  implementationen eller saknar en verklig förväntan,
+- felhantering som sväljer fel, eller försvar mot fall som inte kan inträffa,
+- en diff som är tydligt större än arbetsordern kräver, med orelaterade
+  omformateringar eller omdöpningar.
+
+Den som skriver (loop 4) tar bort det innan PR:en öppnas. Granskningen (loop
+3) sätter `behöver-ändras` med fil:rad för varje fynd. Finns slop kvar efter
+två rundor `behöver-ändras` för samma sak: sätt `blockerad` med
+`AI slop kvar efter två rundor: …`. Då beslutar Ulrik, och den godkänns aldrig
+automatiskt.
 
 ## 5. GitHub i molnet: bara `gh api` (REST)
 

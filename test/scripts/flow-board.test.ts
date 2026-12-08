@@ -7,12 +7,12 @@
 import { describe, expect, it } from "vitest-compat";
 import {
   AUTO_APPROVE_MS, autoApprovable, autoApproveDue, COLUMN_LABELS, COLUMNS, columnFor, decideColumn, decidePrio, decideWorkOrder, isProposal, lageFor,
-  proposalDue, rekFor, WORK_ORDER_LAGE,
+  proposalDue, rekFor, WORK_ORDER_AUTO_LAGE, WORK_ORDER_LAGE,
 } from "../../tooling/scripts/flow/board";
 import { type BoardApi, type BoardItem, projectBoard } from "../../tooling/scripts/flow/board-github";
 import { gitHub, type GhRunner, intakeRefOf, type OpenItem } from "../../tooling/scripts/flow/github";
 import { loadFlow } from "../../tooling/scripts/flow/load";
-import { BOARD_MARKER, type CodeSide, HUMAN_APPROVED, syncBoard } from "../../tooling/scripts/flow-board";
+import { AUTO_APPROVED, BOARD_MARKER, type CodeSide, HUMAN_APPROVED, syncBoard } from "../../tooling/scripts/flow-board";
 
 const flow = loadFlow();
 
@@ -74,9 +74,9 @@ describe("tavlans regler", () => {
     const proposal = ["designas", "auto-godkänn"];
     expect(decideColumn(proposal, "Svara")).toEqual({ kind: "veto" });
     expect(decideColumn(proposal, "Godkänd")).toEqual({ kind: "approve" });
-    expect(lageFor(proposal)).toBe("Agentens förslag gäller efter 24 h — svara i issuen eller flytta kortet till Svara för att säga emot");
-    expect(proposalDue(proposal, hoursAgo(25), NOW)).toBe(true);
-    expect(proposalDue(proposal, hoursAgo(2), NOW)).toBe(false);
+    expect(lageFor(proposal)).toBe("Agentens förslag gäller efter 10 minuter — svara i issuen eller flytta kortet till Svara för att säga emot");
+    expect(proposalDue(proposal, minutesAgo(11), NOW)).toBe(true);
+    expect(proposalDue(proposal, minutesAgo(9), NOW)).toBe(false);
     expect(proposalDue(proposal, undefined, NOW)).toBe(false);
     expect(proposalDue([...proposal, "blockerad"], hoursAgo(25), NOW)).toBe(false);
     expect(proposalDue(["undersökt", "auto-godkänn", "intern"], hoursAgo(25), NOW)).toBe(false);
@@ -95,8 +95,8 @@ describe("tavlans regler", () => {
     expect(lageFor(["user-request"])).toBe("Loop 1 verifierar förfrågan");
     expect(lageFor(["undersökt"])).toBe("Väntar på ditt beslut");
     expect(lageFor(["undersökt", "rek-godkänn"])).toBe("Väntar på ditt beslut — rekommendation: godkänn");
-    expect(lageFor(["undersökt", "auto-godkänn"])).toBe("Godkänns automatiskt efter 24 h om du inte flyttar den");
-    expect(lageFor(["undersökt", "auto-godkänn"], { autoSince: "2026-11-19T20:30:00Z" })).toMatch(/^Godkänns automatiskt 20 nov\.? 21:30 om du inte flyttar den$/);
+    expect(lageFor(["undersökt", "auto-godkänn"])).toBe("Godkänns automatiskt efter 10 minuter om du inte flyttar den");
+    expect(lageFor(["undersökt", "auto-godkänn"], { autoSince: "2026-11-19T20:30:00Z" })).toMatch(/^Godkänns automatiskt 19 nov\.? 21:40 om du inte flyttar den$/);
     expect(lageFor(["undersökt", "blockerad"])).toBe("Blockerad — svara i issuen, eller flytta kortet till Godkänd för att följa rekommendationen");
     expect(lageFor(["väntar-på-användaren"])).toBe("Loop 1 har frågat användaren i AVA och väntar på svar");
     expect(lageFor(["verifierad"])).toBe("Godkänd — loop 2 bryter ner den i arbetsorder");
@@ -130,13 +130,13 @@ describe("tavlans regler", () => {
     expect(rekFor(["undersökt"])).toBeNull();
   });
 
-  it("automatiskt godkännande: bara bugg eller internt, aldrig en användares förslag, aldrig när någon väntar", () => {
+  it("automatiskt godkännande: allt loop 1 flaggat, också användarnas förslag, aldrig när någon väntar", () => {
     const base = ["undersökt", "auto-godkänn"];
     expect(autoApprovable([...base, "intern"])).toBe(true);
     expect(autoApprovable([...base, "bugg", "user-request"])).toBe(true);
     expect(autoApprovable([...base, "intern", "förslag"])).toBe(true);
-    expect(autoApprovable([...base, "förslag", "user-request"])).toBe(false);
-    expect(autoApprovable([...base, "bugg", "förslag"])).toBe(false);
+    expect(autoApprovable([...base, "förslag", "user-request"])).toBe(true);
+    expect(autoApprovable([...base, "bugg", "förslag"])).toBe(true);
     expect(autoApprovable(["undersökt", "intern"])).toBe(false);
     expect(autoApprovable(["auto-godkänn", "intern"])).toBe(false);
     expect(autoApprovable([...base, "intern", "verifierad"])).toBe(false);
@@ -144,13 +144,14 @@ describe("tavlans regler", () => {
     expect(autoApprovable([...base, "intern", "väntar-på-användaren"])).toBe(false);
   });
 
-  it("vetofönstret: 24 h från när auto-godkänn sattes", () => {
+  it("vetofönstret: 10 minuter från när auto-godkänn sattes", () => {
+    expect(AUTO_APPROVE_MS).toBe(10 * 60_000);
     const labels = ["undersökt", "auto-godkänn", "intern"];
     const now = Date.parse("2026-11-20T12:00:00Z");
     expect(autoApproveDue(labels, new Date(now - AUTO_APPROVE_MS).toISOString(), now)).toBe(true);
     expect(autoApproveDue(labels, new Date(now - AUTO_APPROVE_MS + 60_000).toISOString(), now)).toBe(false);
     expect(autoApproveDue(labels, undefined, now)).toBe(false);
-    expect(autoApproveDue(["undersökt", "auto-godkänn", "förslag"], new Date(0).toISOString(), now)).toBe(false);
+    expect(autoApproveDue(["undersökt", "auto-godkänn", "förslag", "blockerad"], new Date(0).toISOString(), now)).toBe(false);
   });
 
   it("prioriteten: saknas på tavlan → från etiketten; satt av Ulrik på tavlan → blir etiketten", () => {
@@ -194,6 +195,7 @@ function fakeGh(events: Record<number, Array<{ label: string; at: string }>> = {
 }
 const NOW = Date.parse("2026-11-20T12:00:00Z");
 const hoursAgo = (h: number): string => new Date(NOW - h * 3_600_000).toISOString();
+const minutesAgo = (m: number): string => new Date(NOW - m * 60_000).toISOString();
 const FB = "ulrik-s/ava-feedback";
 const open = (number: number, labels: string[]): OpenItem => ({ number, title: "t", body: "", labels, isPr: false, nodeId: `I_${number}` });
 const card = (number: number, column: string | null, prio: string | null = null, isOpen = true, extra: { rek?: string; lage?: string } = {}): BoardItem =>
@@ -217,7 +219,7 @@ describe("synken", () => {
     const r = syncBoard({ board, intake: gitHub(FB, gh.run), intakeRepo: FB, open: issues, enforce: true, log: () => {}, now: NOW });
     expect(r).toEqual({
       added: [1], approved: [2], declined: [3], reset: [4], archived: [5], vetoed: [], autoApproved: [], followed: [],
-      workOrders: { added: [], approved: [], declined: [], archived: [], prsApproved: [] },
+      workOrders: { added: [], approved: [], declined: [], archived: [], prsApproved: [], autoApproved: [] },
     });
     expect(withoutLage(board.calls)).toEqual([
       "add I_1", "column item-I_1 Att besluta", "prio item-I_1 hög",
@@ -260,29 +262,29 @@ describe("synken: rekommendation, veto och automatiskt godkännande", () => {
     expect(withoutLage(board.calls)).toEqual(["add I_1", "column item-I_1 Godkänns automatiskt", "rek item-I_1 godkänn", "rek PVTI_2 fråga"]);
   });
 
-  it("efter 24 h utan veto sätts verifierad, med tavlans markör i kommentaren; före 24 h händer inget", () => {
+  it("efter 10 minuter utan veto sätts verifierad, med tavlans markör i kommentaren; före 10 minuter händer inget", () => {
     const { r, gh } = sync([auto(4), auto(5)], [card(4, "Godkänns automatiskt", null, true, { rek: "godkänn" }), card(5, "Godkänns automatiskt", null, true, { rek: "godkänn" })],
-      { 4: [{ label: "auto-godkänn", at: hoursAgo(25) }], 5: [{ label: "auto-godkänn", at: hoursAgo(2) }] });
+      { 4: [{ label: "auto-godkänn", at: minutesAgo(11) }], 5: [{ label: "auto-godkänn", at: minutesAgo(9) }] });
     expect(r.autoApproved).toEqual([4]);
     const writes = gh.calls.filter((c) => !c.includes("/events"));
     expect(writes).toHaveLength(2);
-    expect(writes[0]).toContain(`issues/4/comments -f body=${BOARD_MARKER}\nGodkänd automatiskt: 24 timmar`);
+    expect(writes[0]).toContain(`issues/4/comments -f body=${BOARD_MARKER}\nGodkänd automatiskt: 10 minuter`);
     expect(writes[1]).toBe(`api repos/${FB}/issues/4/labels -f labels[]=verifierad`);
   });
 
   const proposal = (n: number): OpenItem => open(n, ["intern", "designas", "auto-godkänn"]);
 
-  it("agentens förslag efter 24 h: tavlans kommentar först (startar agenten), sedan bort med flaggan; före 24 h inget (#1872)", () => {
+  it("agentens förslag efter 10 minuter: tavlans kommentar först (startar agenten), sedan bort med flaggan; före 10 minuter inget (#1872)", () => {
     const { gh } = sync([proposal(20), proposal(21)], [card(20, "Godkänns automatiskt"), card(21, "Godkänns automatiskt")],
-      { 20: [{ label: "auto-godkänn", at: hoursAgo(25) }], 21: [{ label: "auto-godkänn", at: hoursAgo(2) }] });
+      { 20: [{ label: "auto-godkänn", at: minutesAgo(11) }], 21: [{ label: "auto-godkänn", at: minutesAgo(9) }] });
     const writes = gh.calls.filter((c) => !c.includes("/events"));
     expect(writes).toHaveLength(2);
-    expect(writes[0]).toContain(`issues/20/comments -f body=${BOARD_MARKER}\nFörslaget gäller: 24 timmar utan veto`);
+    expect(writes[0]).toContain(`issues/20/comments -f body=${BOARD_MARKER}\nFörslaget gäller: 10 minuter utan veto`);
     expect(writes[1]).toBe(`api -X DELETE repos/${FB}/issues/20/labels/auto-godk%C3%A4nn`);
   });
 
   it("agentens förslag: till Godkänd gäller det direkt (ingen verifierad); till Svara blir det blockerat (#1872)", () => {
-    const now = sync([proposal(22)], [card(22, "Godkänd")], { 22: [{ label: "auto-godkänn", at: hoursAgo(1) }] });
+    const now = sync([proposal(22)], [card(22, "Godkänd")], { 22: [{ label: "auto-godkänn", at: minutesAgo(1) }] });
     expect(now.r.approved).toEqual([22]);
     expect(now.gh.calls.filter((c) => !c.includes("/events"))).toEqual([
       `api repos/${FB}/issues/22/comments -f body=${BOARD_MARKER}\nFörslaget gäller: Ulrik godkände det på tavlan. Gå på agentens förslag i den senaste frågan ovan.`,
@@ -359,9 +361,11 @@ describe("synken: rekommendation, veto och automatiskt godkännande", () => {
     expect(board.calls).toContain("lage item-I_20 Byggs: 0 av 1 arbetsorder klara");
   });
 
-  it("en användares förslag godkänns aldrig automatiskt, och i rapportläge skrivs inget", () => {
+  it("en användares förslag godkänns också automatiskt, men inte när den väntar på svar; i rapportläge skrivs inget", () => {
     const suggestion = open(7, ["user-request", "förslag", "undersökt", "auto-godkänn"]);
-    expect(sync([suggestion], [card(7, "Godkänns automatiskt")], { 7: [{ label: "auto-godkänn", at: hoursAgo(48) }] }).r.autoApproved).toEqual([]);
+    expect(sync([suggestion], [card(7, "Godkänns automatiskt")], { 7: [{ label: "auto-godkänn", at: minutesAgo(11) }] }).r.autoApproved).toEqual([7]);
+    const waiting = open(9, ["user-request", "förslag", "undersökt", "auto-godkänn", "väntar-på-användaren"]);
+    expect(sync([waiting], [card(9, "Väntar på användaren")], { 9: [{ label: "auto-godkänn", at: minutesAgo(11) }] }).r.autoApproved).toEqual([]);
     const dry = sync([auto(8)], [card(8, "Godkänns automatiskt", null, true, { rek: "godkänn" })], { 8: [{ label: "auto-godkänn", at: hoursAgo(48) }] }, false);
     expect(dry.r.autoApproved).toEqual([8]);
     expect(dry.gh.calls.filter((c) => !c.includes("/events"))).toEqual([]);
@@ -373,9 +377,9 @@ describe("blockerade arbetsordrar som egna kort (#1779)", () => {
   const wo = (n: number, labels: string[]): OpenItem => ({ ...open(n, labels), body: "Intag: ava-feedback#9" });
   const pr = (n: number, closes: number, labels: string[]): OpenItem => ({ number: n, title: "p", body: `Closes #${closes}`, labels, isPr: true });
   const woCard = (n: number, column: string | null, lage: string | null = WORK_ORDER_LAGE): BoardItem => ({ ...card(n, column, null, true, lage === null ? {} : { lage }), repo: AVA });
-  const sync = (codeOpen: OpenItem[], cards: BoardItem[], enforce = true) => {
+  const sync = (codeOpen: OpenItem[], cards: BoardItem[], enforce = true, events: Record<number, Array<{ label: string; at: string }>> = {}) => {
     const board = fakeBoard(cards);
-    const gh = fakeGh();
+    const gh = fakeGh(events);
     const code: CodeSide = { repo: AVA, gh: gitHub(AVA, gh.run), open: codeOpen, states: ["att-granska", "granskad", "pågår"] };
     const r = syncBoard({ board, intake: gitHub(FB, fakeGh().run), intakeRepo: FB, open: [], enforce, log: () => {}, now: NOW, code });
     return { r, board, gh };
@@ -435,6 +439,41 @@ describe("blockerade arbetsordrar som egna kort (#1779)", () => {
       `api repos/${AVA}/issues/20/labels -f labels[]=${HUMAN_APPROVED}`,
       `api -X DELETE repos/${AVA}/issues/20/labels/blockerad`,
       `api -X DELETE repos/${AVA}/issues/22/labels/blockerad`,
+    ]);
+  });
+
+  it("auto-godkänn (skyddat utanför kärnan): släpps med auto-godkänd efter 10 minuter, före det står kortet i Svara", () => {
+    const auto = (n: number) => wo(n, ["agent-task", "granskad", "blockerad", "auto-godkänn"]);
+    const { r, gh, board } = sync([auto(40), auto(41)], [woCard(40, "Svara", WORK_ORDER_AUTO_LAGE), woCard(41, "Svara")], true,
+      { 40: [{ label: "auto-godkänn", at: minutesAgo(11) }], 41: [{ label: "auto-godkänn", at: minutesAgo(9) }] });
+    expect(r.workOrders.autoApproved).toEqual([40]);
+    const writes = gh.calls.filter((c) => !c.includes("/events"));
+    expect(writes.slice(0, 3)).toEqual([
+      `api -X DELETE repos/${AVA}/issues/40/labels/blockerad`,
+      `api -X DELETE repos/${AVA}/issues/40/labels/auto-godk%C3%A4nn`,
+      `api repos/${AVA}/issues/40/labels -f labels[]=${AUTO_APPROVED}`,
+    ]);
+    expect(writes[3]).toContain(`issues/40/comments -f body=${BOARD_MARKER}\nSläppt automatiskt: 10 minuter`);
+    expect(writes.slice(4)).toEqual([`api -X DELETE repos/${AVA}/issues/40/labels/granskad`, `api repos/${AVA}/issues/40/labels -f labels[]=granskad`]);
+    expect(board.calls).toEqual([`lage PVTI_41 ${WORK_ORDER_AUTO_LAGE}`]);
+  });
+
+  it("utan auto-godkänn (veto: Ulrik tog bort den) släpps arbetsordern aldrig av sig själv", () => {
+    const { r, gh } = sync([wo(42, ["agent-task", "granskad", "blockerad"])], [woCard(42, "Svara")], true, { 42: [{ label: "auto-godkänn", at: hoursAgo(5) }] });
+    expect(r.workOrders.autoApproved).toEqual([]);
+    expect(gh.calls).toEqual([]);
+  });
+
+  it("auto-godkänd följer med till PR:en; människa-godkänd går före", () => {
+    const { r, gh } = sync([
+      wo(50, ["agent-task", "pågår", AUTO_APPROVED]), wo(51, ["agent-task", "pågår", AUTO_APPROVED, HUMAN_APPROVED]),
+      pr(60, 50, ["agent-pr", "blockerad"]), pr(61, 51, ["agent-pr"]),
+    ], []);
+    expect(r.workOrders.prsApproved).toEqual([60, 61]);
+    expect(gh.calls).toEqual([
+      `api repos/${AVA}/issues/60/labels -f labels[]=${AUTO_APPROVED}`,
+      `api -X DELETE repos/${AVA}/issues/60/labels/blockerad`,
+      `api repos/${AVA}/issues/61/labels -f labels[]=${HUMAN_APPROVED}`,
     ]);
   });
 

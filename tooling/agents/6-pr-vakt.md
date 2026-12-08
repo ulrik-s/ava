@@ -123,9 +123,10 @@ med `granskad` men där head-sha:n inte är den granskade:
      (https://github.com/<ägare>/<repo>/releases) och kontrollera
      brytande ändringar mot hur repot använder paketet.
 4. **Skyddade sökvägar** (regel 4) i en PR som inte är från Dependabot:
-   godkänn inte själv. Kräv att `människa-godkänd` är satt av Ulrik
-   (kontrollera i händelseloggen som i regel 2). Saknas den: kommentera en
-   gång att PR:en väntar på Ulrik.
+   godkänn inte själv. Kräv att `människa-godkänd` är satt av Ulrik, eller
+   för sökvägar utanför kärnan att `auto-godkänd` är satt av tavlan med hans
+   token (kontrollera i händelseloggen som i regel 2). Saknas det: kommentera
+   en gång att PR:en väntar på godkännandet.
 5. Utfall:
    - **Godkänd:** sätt `granskad` (flödesvakten tar bort `behöver-ändras`
      om den finns), och kommentera en sammanfattning som slutar med raden

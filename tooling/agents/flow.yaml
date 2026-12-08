@@ -176,12 +176,13 @@ machines:
         color: "c2e0c6"
         description: Internt städ, verktyg och utvecklartakt
       # Rekommendationen: loop 1 sätter en (1-verifiering.md, "Rekommendation")
-      # tillsammans med undersökt, och den syns på tavlan. auto-godkänn: en
-      # liten bekräftad bugg eller ett internt verktyg utan risk. Tavlans synk
-      # sätter verifierad med Ulriks token efter 24 h om han inte lagt in veto
-      # (flyttat kortet till Att besluta, som tar bort flaggan). Utan undersökt
-      # är den en agents fråga med förslag (#1872): förslaget gäller efter 24 h
-      # om Ulrik inte svarar eller flyttar kortet till Svara (då blockerad).
+      # tillsammans med undersökt, och den syns på tavlan. auto-godkänn: allt
+      # loop 1 rekommenderar att bygga utom det som ändrar arkitekturen. Tavlans
+      # synk sätter verifierad med Ulriks token efter 10 minuter om han inte
+      # lagt in veto (flyttat kortet till Att besluta, som tar bort flaggan).
+      # Utan undersökt är den en agents fråga med förslag (#1872): förslaget
+      # gäller efter 10 minuter om Ulrik inte svarar eller flyttar kortet till
+      # Svara (då blockerad).
       rek-godkänn:
         color: "0e8a16"
         description: Loop 1 rekommenderar att den byggs
@@ -193,7 +194,7 @@ machines:
         description: Loop 1 — Ulrik behöver avgöra något först
       auto-godkänn:
         color: "5319e7"
-        description: Godkänns efter 24 h utan veto — en liten bugg eller ett internt verktyg, eller en agents förslag
+        description: Godkänns efter 10 minuter utan veto — allt utom ändrad arkitektur, eller en agents förslag
       # Inkorgen för allt arbete: förfrågningar från Ulrik eller en agent. Loop 1
       # verifierar dem som andra, men det finns ingen användare att fråga.
       intern:
@@ -280,6 +281,17 @@ machines:
         color: "000000"
         description: Ulrik tillåter att agent-PR:en rör skyddade sökvägar/migrationer
         by: ulrik
+      # Loop 3: PR:en rör bara skyddade sökvägar utanför kärnan. Tavlans synk
+      # släpper arbetsordern efter 10 minuter utan veto (auto-godkänd).
+      auto-godkänn:
+        color: "5319e7"
+        description: Släpps efter 10 minuter utan veto — skyddade sökvägar utanför kärnan
+      # Tavlans synk efter vetofönstret, med Ulriks token. Agentvakten godtar
+      # den bara utanför kärnan (CORE_PATHS) och för additiva migrationer.
+      auto-godkänd:
+        color: "6f42c1"
+        description: Godkänd automatiskt — agent-PR:en får röra skyddade sökvägar utanför kärnan
+        by: ulrik
       # Effektiv prioritet, satt av klockan: den egna (raden `Prioritet:` som
       # loop 2 skriver) eller den högsta bland det som väntar på issuen
       # (beroendena), om den är högre. Loop 4 tar högst först. Agenter sätter
@@ -342,6 +354,10 @@ machines:
       människa-godkänd:
         color: "000000"
         description: Ulrik tillåter att agent-PR:en rör skyddade sökvägar/migrationer
+        by: ulrik
+      auto-godkänd:
+        color: "6f42c1"
+        description: Godkänd automatiskt — agent-PR:en får röra skyddade sökvägar utanför kärnan
         by: ulrik
       blockerad:
         color: "b60205"

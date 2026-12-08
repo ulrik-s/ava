@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Synkar projekttavlan "AVA – flödet" med inkorgen (se `flow/board.ts`).
- * Körs var 5:e minut av `.github/workflows/tavla.yml`, eftersom GitHub inte kan starta en
+ * Körs varje minut av `.github/workflows/tavla.yml`, eftersom GitHub inte kan starta en
  * workflow när ett kort flyttas.
  *
  *   FLOW_BOARD_TOKEN=… FLOW_GUARD_MODE=enforce bun tooling/scripts/flow-board.ts
@@ -9,8 +9,8 @@
  * Utan FLOW_GUARD_MODE=enforce loggas bara vad som skulle göras.
  */
 import {
-  AUTO_APPROVE_MS, AUTO_LABEL, autoApprovable, autoApproveDue, type Column, type ColumnAction, columnFor, decideColumn, decidePrio,
-  decideWorkOrder, isProposal, lageFor, proposalDue, rekFor, WORK_ORDER_LAGE, type WorkOrderMove,
+  AUTO_APPROVE_TEXT, AUTO_LABEL, autoApprovable, autoApproveDue, type Column, type ColumnAction, columnFor, decideColumn, decidePrio,
+  decideWorkOrder, isProposal, lageFor, proposalDue, rekFor, WORK_ORDER_AUTO_LAGE, WORK_ORDER_LAGE, type WorkOrderMove, windowOver,
 } from "./flow/board";
 import { type BoardApi, type BoardItem, projectBoard } from "./flow/board-github";
 import { type GitHub, gitHub, type OpenItem, runGhWithToken, type WorkOrderProgress, type WorkOrders } from "./flow/github";
@@ -37,18 +37,26 @@ export interface CodeSide { repo: string; gh: GitHub; open: readonly OpenItem[];
 /** Ulriks godkännande av skyddade sökvägar — på arbetsordern (tavlan) och dess PR (Agentvakten). */
 export const HUMAN_APPROVED = "människa-godkänd";
 
+/**
+ * Tavlans automatiska godkännande av skyddade sökvägar utanför kärnan, efter
+ * vetofönstret. Agentvakten godtar den bara där (`CORE_PATHS` i agent-guard.ts).
+ */
+export const AUTO_APPROVED = "auto-godkänd";
+
 /** Vad en synk gjorde. */
 export interface SyncResult {
   added: number[]; approved: number[]; declined: number[]; reset: number[]; archived: number[]; vetoed: number[]; autoApproved: number[];
   /** Svara → Godkänd: Ulrik följer agentens rekommendation (2026-11-29). */
   followed: number[];
   /** Arbetsordrarnas kort (#1779) och de PR:er som fick Ulriks godkännande. */
-  workOrders: { added: number[]; approved: number[]; declined: number[]; archived: number[]; prsApproved: number[] };
+  workOrders: { added: number[]; approved: number[]; declined: number[]; archived: number[]; prsApproved: number[]; autoApproved: number[] };
 }
 
 const APPROVE_WORK_ORDER = `<!-- tavlan -->\nGodkänd av Ulrik på tavlan: \`blockerad\` borttagen och arbetsordern släppt. Dess PR får röra skyddade sökvägar — tavlans synk sätter \`${HUMAN_APPROVED}\` på den.`;
 /** Granskningens tillstånd i flow.yaml (L3). */
 const REVIEW_STATE = "att-granska";
+const AUTO_WORK_ORDER = `<!-- tavlan -->\nSläppt automatiskt: ${AUTO_APPROVE_TEXT} utan veto från Ulrik. \`blockerad\` borttagen. ` +
+  `Dess PR får röra skyddade sökvägar utanför kärnan — tavlans synk sätter \`${AUTO_APPROVED}\` på den.`;
 const DECLINE_WORK_ORDER = "Avböjd av Ulrik på tavlan. Arbetsordern stängs utan att byggas.";
 
 /**
@@ -57,8 +65,8 @@ const DECLINE_WORK_ORDER = "Avböjd av Ulrik på tavlan. Arbetsordern stängs ut
  */
 export const BOARD_MARKER = "<!-- tavlan -->";
 
-const AUTO_COMMENT = `${BOARD_MARKER}\nGodkänd automatiskt: ${AUTO_APPROVE_MS / 3_600_000} timmar i "Godkänns automatiskt" utan veto. ` +
-  "Loop 1 bedömde den som en liten bekräftad bugg eller ett internt verktyg, inom ADR:erna och utan risk (pengar, inloggning, migration, klientdata). " +
+const AUTO_COMMENT = `${BOARD_MARKER}\nGodkänd automatiskt: ${AUTO_APPROVE_TEXT} i "Godkänns automatiskt" utan veto. ` +
+  "Loop 1 rekommenderade att bygga den och bedömde att den inte ändrar arkitekturen. " +
   "Var det fel: ta bort `verifierad` innan loop 2 hunnit bryta ner den, eller stäng den.";
 const VETO_COMMENT = `${BOARD_MARKER}\nVeto på tavlan: godkänns inte automatiskt. Ulrik beslutar själv (Att besluta).`;
 /** Svara → Godkänd: Ulriks svar är agentens egen rekommendation i den senaste frågan. */
@@ -68,7 +76,7 @@ const FOLLOW_COMMENT = `${BOARD_MARKER}\nGodkänd av Ulrik på tavlan: följ din
  * Agentens förslag (#1872). Kommentaren skrivs medan `auto-godkänn` sitter kvar,
  * så att flödesvakten startar tillståndets agent (Ulriks token, regel 7).
  */
-const PROPOSAL_COMMENT = `${BOARD_MARKER}\nFörslaget gäller: ${AUTO_APPROVE_MS / 3_600_000} timmar utan veto från Ulrik. ` +
+const PROPOSAL_COMMENT = `${BOARD_MARKER}\nFörslaget gäller: ${AUTO_APPROVE_TEXT} utan veto från Ulrik. ` +
   "Gå på agentens förslag i den senaste frågan ovan, om inte Ulrik själv svarat annat där.";
 const PROPOSAL_NOW_COMMENT = `${BOARD_MARKER}\nFörslaget gäller: Ulrik godkände det på tavlan. Gå på agentens förslag i den senaste frågan ovan.`;
 const PROPOSAL_VETO_COMMENT = `${BOARD_MARKER}\nVeto på tavlan: agentens förslag gäller inte. Vänta på Ulriks svar i issuen.`;
@@ -165,7 +173,7 @@ function autoSince(d: SyncDeps, n: number): string | undefined {
 function autoApprove(d: SyncDeps, item: BoardItem, labels: readonly string[], since: string | undefined, result: SyncResult): boolean {
   if (!autoApproveDue(labels, since, d.now)) return false;
   result.autoApproved.push(item.number);
-  d.log(`#${item.number}: inget veto på ${AUTO_APPROVE_MS / 3_600_000} h → verifierad`);
+  d.log(`#${item.number}: inget veto på ${AUTO_APPROVE_TEXT} → verifierad`);
   if (d.enforce) {
     d.intake.comment(item.number, AUTO_COMMENT);
     d.intake.addLabel(item.number, "verifierad");
@@ -228,6 +236,8 @@ function applyItem(d: SyncDeps, item: BoardItem, labels: readonly string[], resu
 const blockedWorkOrders = (code: CodeSide): OpenItem[] =>
   code.open.filter((i) => !i.isPr && i.labels.includes("agent-task") && i.labels.includes("blockerad"));
 
+const workOrderLage = (wo: OpenItem): string => (wo.labels.includes(AUTO_LABEL) ? WORK_ORDER_AUTO_LAGE : WORK_ORDER_LAGE);
+
 function addWorkOrderCards(d: SyncDeps, code: CodeSide, onBoard: ReadonlySet<number>, result: SyncResult): void {
   for (const wo of blockedWorkOrders(code)) {
     if (onBoard.has(wo.number) || wo.nodeId === undefined) continue;
@@ -236,15 +246,21 @@ function addWorkOrderCards(d: SyncDeps, code: CodeSide, onBoard: ReadonlySet<num
     if (!d.enforce) continue;
     const itemId = d.board.add(wo.nodeId);
     d.board.setColumn(itemId, "Svara");
-    d.board.setLage(itemId, WORK_ORDER_LAGE);
+    d.board.setLage(itemId, workOrderLage(wo));
   }
 }
 
 /** Ulrik godkände arbetsordern: släpp den, och sätt tillståndet igen så att dess agent startas direkt. */
 function approveWorkOrder(code: CodeSide, wo: OpenItem): void {
+  releaseWorkOrder(code, wo, HUMAN_APPROVED, APPROVE_WORK_ORDER);
+}
+
+/** Släpp en blockerad arbetsorder med godkännandet `approval`. */
+function releaseWorkOrder(code: CodeSide, wo: OpenItem, approval: string, comment: string): void {
   code.gh.removeLabel(wo.number, "blockerad");
-  code.gh.addLabel(wo.number, HUMAN_APPROVED);
-  code.gh.comment(wo.number, APPROVE_WORK_ORDER);
+  if (wo.labels.includes(AUTO_LABEL)) code.gh.removeLabel(wo.number, AUTO_LABEL);
+  code.gh.addLabel(wo.number, approval);
+  code.gh.comment(wo.number, comment);
   // En borttagen flagga startar inget; en tillståndsetikett gör det (flödesvakten).
   const state = code.states.find((s) => wo.labels.includes(s));
   if (state !== undefined) code.gh.removeLabel(wo.number, state);
@@ -277,24 +293,54 @@ function applyWorkOrderCard(d: SyncDeps, code: CodeSide, card: BoardItem, wo: Op
   }
   const move = decideWorkOrder(card.column);
   recordWorkOrderMove(d, card.number, move, result);
-  if (!d.enforce) return;
+  if (move === "approve" || move === "decline") {
+    if (d.enforce) decideWorkOrderCard(code, wo, move);
+    return;
+  }
+  if (!autoReleaseWorkOrder(d, code, wo, result) && d.enforce) settleWorkOrderCard(d, card, wo, move);
+}
+
+function decideWorkOrderCard(code: CodeSide, wo: OpenItem, move: "approve" | "decline"): void {
   if (move === "approve") approveWorkOrder(code, wo);
-  else if (move === "decline") declineWorkOrder(code, card.number);
-  else settleWorkOrderCard(d, card, move);
+  else declineWorkOrder(code, wo.number);
 }
 
-function settleWorkOrderCard(d: SyncDeps, card: BoardItem, move: "none" | "set"): void {
+function settleWorkOrderCard(d: SyncDeps, card: BoardItem, wo: OpenItem, move: "none" | "set"): void {
   if (move === "set") d.board.setColumn(card.itemId, "Svara");
-  if (card.lage !== WORK_ORDER_LAGE) d.board.setLage(card.itemId, WORK_ORDER_LAGE);
+  const lage = workOrderLage(wo);
+  if (card.lage !== lage) d.board.setLage(card.itemId, lage);
 }
 
-/** En agent-PR för en arbetsorder som Ulrik godkänt får `människa-godkänd` med hans token (Agentvakten kräver det). */
+/**
+ * Loop 3 satte `auto-godkänn` på arbetsordern: dess PR rör bara skyddade
+ * sökvägar utanför kärnan. Efter vetofönstret släpps den med `auto-godkänd`.
+ * Veto: Ulrik tar bort `auto-godkänn` (eller flyttar kortet till Avböjd).
+ */
+function autoReleaseWorkOrder(d: SyncDeps, code: CodeSide, wo: OpenItem, result: SyncResult): boolean {
+  if (!wo.labels.includes(AUTO_LABEL)) return false;
+  const since = code.gh.labelEvents(wo.number).filter((e) => e.added && e.label === AUTO_LABEL).at(-1)?.at;
+  if (since === undefined || !windowOver(since, d.now)) return false;
+  result.workOrders.autoApproved.push(wo.number);
+  d.log(`arbetsorder #${wo.number}: inget veto på ${AUTO_APPROVE_TEXT} → ${AUTO_APPROVED}`);
+  if (d.enforce) releaseWorkOrder(code, wo, AUTO_APPROVED, AUTO_WORK_ORDER);
+  return true;
+}
+
+/** Godkännandet arbetsordern bär (`människa-godkänd` går före `auto-godkänd`), eller null. */
+const approvalOf = (i: OpenItem): string | null =>
+  [HUMAN_APPROVED, AUTO_APPROVED].find((l) => i.labels.includes(l)) ?? null;
+
+/** En agent-PR för en godkänd arbetsorder får samma godkännande med Ulriks token (Agentvakten kräver det). */
 function copyApprovals(d: SyncDeps, code: CodeSide, result: SyncResult): void {
-  const approved = new Set(code.open.filter((i) => !i.isPr && i.labels.includes(HUMAN_APPROVED)).map((i) => i.number));
+  const approved = new Map(code.open.filter((i) => !i.isPr).flatMap((i) => {
+    const a = approvalOf(i);
+    return a === null ? [] : [[i.number, a] as const];
+  }));
   for (const pr of code.open.filter((i) => i.isPr && i.labels.includes("agent-pr"))) {
     const issue = closesIssue(pr.body);
-    if (issue === null || !approved.has(issue)) continue;
-    approvePr(d, code, pr, issue, result);
+    const approval = issue === null ? undefined : approved.get(issue);
+    if (issue === null || approval === undefined) continue;
+    approvePr(d, code, pr, { issue, approval }, result);
   }
 }
 
@@ -303,14 +349,14 @@ function copyApprovals(d: SyncDeps, code: CodeSide, result: SyncResult): void {
  * medan den väntade på honom) tas bort — annars är Agentvakten röd fast
  * beslutet är fattat (#2027).
  */
-function approvePr(d: SyncDeps, code: CodeSide, pr: OpenItem, issue: number, result: SyncResult): void {
-  const needsLabel = !pr.labels.includes(HUMAN_APPROVED);
+function approvePr(d: SyncDeps, code: CodeSide, pr: OpenItem, from: { issue: number; approval: string }, result: SyncResult): void {
+  const needsLabel = !pr.labels.includes(from.approval);
   const blocked = pr.labels.includes("blockerad");
   if (!needsLabel && !blocked) return;
   result.workOrders.prsApproved.push(pr.number);
-  d.log(`PR #${pr.number}: arbetsorder #${issue} godkänd av Ulrik → ${HUMAN_APPROVED}${blocked ? ", blockerad bort" : ""}`);
+  d.log(`PR #${pr.number}: arbetsorder #${from.issue} godkänd → ${from.approval}${blocked ? ", blockerad bort" : ""}`);
   if (!d.enforce) return;
-  if (needsLabel) code.gh.addLabel(pr.number, HUMAN_APPROVED);
+  if (needsLabel) code.gh.addLabel(pr.number, from.approval);
   if (blocked) code.gh.removeLabel(pr.number, "blockerad");
 }
 
@@ -326,7 +372,7 @@ function syncWorkOrders(d: SyncDeps, code: CodeSide, cards: readonly BoardItem[]
 export function syncBoard(d: SyncDeps): SyncResult {
   const result: SyncResult = {
     added: [], approved: [], declined: [], reset: [], archived: [], vetoed: [], autoApproved: [], followed: [],
-    workOrders: { added: [], approved: [], declined: [], archived: [], prsApproved: [] },
+    workOrders: { added: [], approved: [], declined: [], archived: [], prsApproved: [], autoApproved: [] },
   };
   const all = d.board.items();
   const items = all.filter((i) => i.repo === d.intakeRepo);

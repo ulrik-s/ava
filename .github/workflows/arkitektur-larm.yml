@@ -1,0 +1,34 @@
+# Försämringslarm från veckans arkitekturgenomgång (loop 5,
+# tooling/agents/5-arkitektur.md). Loop 5 skapar rapporten via Ulriks konto,
+# och GitHub mejlar aldrig någon om det den själv gjort. Därför nämner
+# github-actions[bot] Ulrik när rapportens rubrik börjar med "Försämring":
+# då kommer ett mejl från GitHub.
+name: Arkitekturlarm
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  issues: write
+
+concurrency:
+  group: arkitektur-larm-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  larm:
+    name: Larma Ulrik om försämring
+    if: github.event.label.name == 'arkitektur-rapport' && startsWith(github.event.issue.title, 'Försämring')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Nämn Ulrik i rapporten
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+          ULRIK: ulrik-s
+        run: |
+          body="@${ULRIK} veckans arkitekturgenomgång har hittat en försämring. Se sammanfattningen och avsnittet Försämringar i rapporten."
+          gh api "repos/${GH_REPO}/issues/${ISSUE}/comments" -f body="$body"
