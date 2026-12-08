@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { baseFields, orgScopedFields, dateLike } from "./common";
-import { documentEngineKeySchema, matterRoleSchema } from "./enums";
+import { documentEngineKeySchema, matterRoleSchema, templateMarkupSchema } from "./enums";
 import { documentTemplateIdSchema, conflictCheckIdSchema, contactIdSchema, matterIdSchema, userIdSchema } from "./ids";
 
 /**
@@ -20,6 +20,8 @@ export const documentTemplateSchema = z.object({
   engineKey: documentEngineKeySchema.nullish(),
   /** Standardversionen byråns kopia utgick från (#2312). */
   basedOnVersion: z.number().int().positive().nullish(),
+  /** Mallens språk (#2407); saknas = HTML. Läs det med `templateMarkup`. */
+  markup: templateMarkupSchema.nullish(),
 }).passthrough();
 
 export type DocumentTemplate = z.infer<typeof documentTemplateSchema>;

@@ -314,3 +314,75 @@ describe("documentTemplate.list med sort (#2312)", () => {
     );
   });
 });
+
+// ─── Mallens språk (#2407) ───────────────────────────────────────
+
+describe("documentTemplate med mallens språk (#2407)", () => {
+  const LAYOUT_TEMPLATE = { ...TEMPLATE_A, id: "tpl-l", content: "<document/>", markup: "LAYOUT" };
+
+  it("create med markup utan sort kräver ingen standardversion och slår inte upp någon befintlig mall", async () => {
+    mockPrisma.documentTemplate.create.mockResolvedValue(LAYOUT_TEMPLATE);
+    await makeCaller("org-a").create({ name: "Brev", content: "<document/>", markup: "LAYOUT" });
+    await makeCaller("org-a").create({ name: "Fullmakt", content: "<document/>", markup: "LAYOUT" });
+    expect(mockPrisma.documentTemplate.findFirst).not.toHaveBeenCalled();
+    expect(mockPrisma.documentTemplate.create).toHaveBeenCalledTimes(2);
+    const [[arg]] = mockPrisma.documentTemplate.create.mock.calls as [[{ data: Record<string, unknown> }]];
+    expect(arg.data).toMatchObject({ markup: "LAYOUT", organizationId: "org-a" });
+    expect(arg.data).not.toHaveProperty("engineKey");
+    expect(arg.data).not.toHaveProperty("basedOnVersion");
+  });
+
+  it("create utan markup sparar ingen (HTML-mall som förut)", async () => {
+    mockPrisma.documentTemplate.create.mockResolvedValue(TEMPLATE_A);
+    await makeCaller().create({ name: "Fullmakt", content: "<p/>" });
+    const [[arg]] = mockPrisma.documentTemplate.create.mock.calls as [[{ data: Record<string, unknown> }]];
+    expect(arg.data).not.toHaveProperty("markup");
+  });
+
+  it.each(["HTML", "layout", ""])("create och update tar bara emot LAYOUT, inte %o", async (markup) => {
+    mockPrisma.documentTemplate.findFirst.mockResolvedValue(TEMPLATE_A);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await expect(makeCaller().create({ name: "Brev", content: "<document/>", markup } as any)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await expect(makeCaller().update({ id: "tpl-1", markup } as any)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(mockPrisma.documentTemplate.create).not.toHaveBeenCalled();
+    expect(mockPrisma.documentTemplate.update).not.toHaveBeenCalled();
+  });
+
+  it("update med markup gör om en HTML-mall till layoutspråket", async () => {
+    mockPrisma.documentTemplate.findFirst.mockResolvedValue(TEMPLATE_A);
+    mockPrisma.documentTemplate.update.mockResolvedValue(LAYOUT_TEMPLATE);
+    await makeCaller().update({ id: "tpl-1", content: "<document/>", markup: "LAYOUT" });
+    const [[arg]] = mockPrisma.documentTemplate.update.mock.calls as [[{ data: Record<string, unknown> }]];
+    expect(arg.data).toMatchObject({ content: "<document/>", markup: "LAYOUT" });
+  });
+
+  it("update utan markup rör inte språket", async () => {
+    mockPrisma.documentTemplate.findFirst.mockResolvedValue(LAYOUT_TEMPLATE);
+    mockPrisma.documentTemplate.update.mockResolvedValue(LAYOUT_TEMPLATE);
+    await makeCaller().update({ id: "tpl-l", name: "Nytt namn" });
+    const [[arg]] = mockPrisma.documentTemplate.update.mock.calls as [[{ data: Record<string, unknown> }]];
+    expect(arg.data).not.toHaveProperty("markup");
+  });
+
+  it("LAWYER får inte skapa en mall i layoutspråket", async () => {
+    await expect(makeCaller("org-a", "LAWYER").create({ name: "Brev", content: "<document/>", markup: "LAYOUT" }))
+      .rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("listan väljer mallens språk", async () => {
+    mockPrisma.documentTemplate.findMany.mockResolvedValue([LAYOUT_TEMPLATE, TEMPLATE_A]);
+    expect(await makeCaller().list()).toEqual([
+      expect.objectContaining({ id: "tpl-l", markup: "LAYOUT" }),
+      expect.objectContaining({ id: "tpl-1", markup: null }),
+    ]);
+    expect(mockPrisma.documentTemplate.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ select: expect.objectContaining({ markup: true }) }),
+    );
+  });
+
+  it("getById ger raden med språket", async () => {
+    mockPrisma.documentTemplate.findFirst.mockResolvedValue(LAYOUT_TEMPLATE);
+    expect(await makeCaller().getById({ id: "tpl-l" })).toMatchObject({ markup: "LAYOUT" });
+  });
+});

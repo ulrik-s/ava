@@ -28,6 +28,7 @@ export class DrizzleDocumentTemplateRepository
         id: documentTemplates.id, name: documentTemplates.name,
         description: documentTemplates.description, category: documentTemplates.category,
         engineKey: documentTemplates.engineKey, basedOnVersion: documentTemplates.basedOnVersion,
+        markup: documentTemplates.markup,
         createdAt: documentTemplates.createdAt, updatedAt: documentTemplates.updatedAt,
         cbName: users.name,
       })
@@ -39,6 +40,7 @@ export class DrizzleDocumentTemplateRepository
       id: r.id, name: r.name,
       description: r.description ?? null, category: r.category ?? null,
       engineKey: r.engineKey ?? null, basedOnVersion: r.basedOnVersion ?? null,
+      markup: r.markup ?? null,
       createdAt: r.createdAt, updatedAt: r.updatedAt ?? null,
       createdBy: r.cbName ? { name: r.cbName } : null,
     }));

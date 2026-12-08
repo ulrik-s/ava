@@ -346,3 +346,17 @@ export const DOCUMENT_ENGINE_KEY_LABELS = {
 } as const satisfies Record<string, string>;
 export const documentEngineKeySchema = enumFromLabels(DOCUMENT_ENGINE_KEY_LABELS);
 export type DocumentEngineKey = z.infer<typeof documentEngineKeySchema>;
+
+// ─── Dokumentmallens språk (#2407, ADR 0042) ─────────────────────────────
+
+/**
+ * Språket en dokumentmall är skriven i. `HTML` är Handlebars-HTML (alla äldre
+ * mallar, `markup` saknas); `LAYOUT` är dokumentmotorns layoutspråk, som
+ * ärendedokumenten och motormallarna. Läs språket med `templateMarkup`.
+ */
+export const TEMPLATE_MARKUP_LABELS = {
+  HTML: "HTML",
+  LAYOUT: "Layoutspråket",
+} as const satisfies Record<string, string>;
+export const templateMarkupSchema = enumFromLabels(TEMPLATE_MARKUP_LABELS);
+export type TemplateMarkup = z.infer<typeof templateMarkupSchema>;

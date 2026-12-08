@@ -72,6 +72,14 @@ describe("DocumentTemplateRepository — mallens sort (#2312)", () => {
   const htmlRow = tpl(html, ORG, {});
   const otherRow = tpl(other, OTHER, { engineKey: "FAKTURA", basedOnVersion: 2 });
   const deletedRow = tpl(deleted, DELETED_ONLY, { engineKey: "FAKTURA", basedOnVersion: 1, deletedAt: new Date("2026-01-01") });
+  // Mallens språk (#2407): två ärendedokument i layoutspråket i samma byrå, och en HTML-mall att göra om.
+  const brev = asId<"DocumentTemplateId">(uuidv7());
+  const fullmakt = asId<"DocumentTemplateId">(uuidv7());
+  const toConvert = asId<"DocumentTemplateId">(uuidv7());
+  const brevRow = tpl(brev, ORG, { markup: "LAYOUT" });
+  const fullmaktRow = tpl(fullmakt, ORG, { markup: "LAYOUT" });
+  const toConvertRow = tpl(toConvert, ORG, {});
+  const rows = [ownRow, htmlRow, otherRow, deletedRow, brevRow, fullmaktRow, toConvertRow];
 
   const contract = (name: string, makeRepo: () => Promise<DocumentTemplateRepository>) => {
     it(`${name}: listForOrg ger sort och version men inte content`, async () => {
@@ -80,6 +88,19 @@ describe("DocumentTemplateRepository — mallens sort (#2312)", () => {
       expect(byId.get(own)).toMatchObject({ engineKey: "FAKTURA", basedOnVersion: 1 });
       expect(byId.get(html)).toMatchObject({ engineKey: null, basedOnVersion: null });
       expect(list.every((r) => !("content" in r))).toBe(true);
+    });
+
+    it(`${name}: listForOrg och getByIdInOrg ger mallens språk, flera i layoutspråket per byrå (#2407)`, async () => {
+      const repo = await makeRepo();
+      const byId = new Map((await repo.listForOrg(ORG)).map((r) => [r.id, r.markup]));
+      expect([byId.get(brev), byId.get(fullmakt), byId.get(html), byId.get(own)]).toEqual(["LAYOUT", "LAYOUT", null, null]);
+      expect(await repo.getByIdInOrg(brev, ORG)).toMatchObject({ markup: "LAYOUT", content: `innehåll ${brev}` });
+    });
+
+    it(`${name}: update sparar språket på en HTML-mall (#2407)`, async () => {
+      const repo = await makeRepo();
+      await repo.update(toConvert, { markup: "LAYOUT" });
+      expect(await repo.getByIdInOrg(toConvert, ORG)).toMatchObject({ markup: "LAYOUT" });
     });
 
     it(`${name}: getByEngineKeyInOrg ger byråns mall med content, aldrig en annan byrås eller en raderad`, async () => {
@@ -93,7 +114,7 @@ describe("DocumentTemplateRepository — mallens sort (#2312)", () => {
 
   contract("in-memory", () => Promise.resolve(new InMemoryDocumentTemplateRepository(new LocalStore(prebakeJoins({
     users: [{ id: userId, name: "Anna" }],
-    documentTemplates: [ownRow, htmlRow, otherRow, deletedRow],
+    documentTemplates: rows,
   }), async () => {}))));
 
   let handle: TestDbHandle | undefined;
@@ -104,7 +125,7 @@ describe("DocumentTemplateRepository — mallens sort (#2312)", () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const v = (o: Record<string, unknown>) => ({ version: 1, ...o }) as any;
       await handle.db.insert(users).values(v({ id: userId, organizationId: ORG, email: "anna@x", name: "Anna" }));
-      await handle.db.insert(documentTemplates).values([ownRow, htmlRow, otherRow, deletedRow].map(v));
+      await handle.db.insert(documentTemplates).values(rows.map(v));
     }
     return new DrizzleDocumentTemplateRepository(handle.db);
   });

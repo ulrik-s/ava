@@ -5,6 +5,8 @@
  * helst.
  */
 
+import type { DocumentEngineKey, TemplateMarkup } from "@/lib/shared/schemas/enums";
+
 /** En Handlebars-mall som ger layoutmarkering, med sina partials (`{{> namn}}`). */
 export interface DocumentTemplateSource {
   template: string;
@@ -19,3 +21,12 @@ export interface DocumentTemplateSource {
  */
 export const PAGE_NUMBER_TOKEN = "";
 export const PAGE_COUNT_TOKEN = "";
+
+/**
+ * Språket en sparad mall är skriven i (#2407, ADR 0042, tillägget 2026-12-08):
+ * en motormall (`engineKey` satt) och en mall med `markup = LAYOUT` är
+ * layoutspråket, allt annat är HTML.
+ */
+export function templateMarkup(t: { engineKey?: DocumentEngineKey | null; markup?: TemplateMarkup | null }): TemplateMarkup {
+  return t.engineKey || t.markup === "LAYOUT" ? "LAYOUT" : "HTML";
+}

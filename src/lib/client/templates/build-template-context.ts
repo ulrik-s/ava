@@ -12,6 +12,7 @@
 
 import { linkToRecipientData, resolveRecipients, type MatterContactLink, type RecipientContactData } from "@/lib/client/template-recipients";
 import { toIsoDate } from "@/lib/shared/iso-date";
+import type { OrgImage } from "@/lib/shared/org-image";
 import { MATTER_STATUS_LABELS, type MatterStatus } from "@/lib/shared/schemas/enums";
 import type { ContactId, MatterId } from "@/lib/shared/schemas/ids";
 import { stockholmDay } from "@/lib/shared/stockholm-time";
@@ -36,6 +37,10 @@ export interface TemplateOrganizationData {
   email?: string | null | undefined;
   phone?: string | null | undefined;
   bankgiro?: string | null | undefined;
+  /** Webbplatsen, logga och sigill: brevfälten i ärendedokumenten (#2407). */
+  website?: string | null | undefined;
+  logo?: OrgImage | null | undefined;
+  footerSeal?: OrgImage | null | undefined;
 }
 
 /** Ett kontor ur `organization.listOffices`. */

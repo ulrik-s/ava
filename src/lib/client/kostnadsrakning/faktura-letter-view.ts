@@ -60,8 +60,8 @@ export function postalAddressLines(address: string | null | undefined): string[]
   return parts.map((p) => p.trim()).filter((p) => p !== "");
 }
 
-/** Byråns uppgifter i sidfoten; saknade blir tomma. */
-function footerFields(meta: FakturaLetterMeta): Omit<FakturaLetterFields, "recipientLines" | "clientName" | "dueDate" | "payable"> {
+/** Byråns uppgifter i sidfoten; saknade blir tomma. Ärendedokumenten delar dem (#2407). */
+export function footerFields(meta: FakturaLetterMeta): Omit<FakturaLetterFields, "recipientLines" | "clientName" | "dueDate" | "payable"> {
   return {
     organizationPhone: meta.organizationPhone ?? "",
     organizationWebsite: displayWebsite(meta.organizationWebsite) ?? "",
