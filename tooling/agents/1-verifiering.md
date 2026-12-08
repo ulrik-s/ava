@@ -431,19 +431,20 @@ behörigheter, tokens), `migration` (databasschema, omskrivning av data),
 Sätt flaggan som hör ihop med rekommendationen (`rek-godkänn`, `rek-avböj`
 eller `rek-fråga`) samtidigt som `undersökt`, och ta bort en äldre `rek-*`.
 
-**Automatiskt godkännande.** Sätt dessutom `auto-godkänn` bara om ALLT gäller:
+**Automatiskt godkännande.** Sätt dessutom `auto-godkänn` när ALLT gäller:
 
-1. en bugg med slutsatsen **Bekräftad**, eller en förfrågan med `intern` där
-   ändringen är verktyg, tester, CI eller dokumentation (inget beteende för
-   användarna),
-2. storlek **S** (en arbetsorder, en liten PR),
-3. den följer befintliga ADR:er och en förebild: inget nytt,
-4. **Risk: ingen**,
-5. rekommendationen är **Godkänn**,
-6. aldrig på en användares förslag (`förslag` utan `intern`).
+1. rekommendationen är **Godkänn** (slutsatsen **Bekräftad**),
+2. **Arkitektur** säger "följer ADR 00xx, förebild `sökväg`", alltså inget
+   nytt mönster, lager, beroende eller ny ADR och ingen destruktiv migration
+   (regel 2d),
+3. inga öppna frågor.
 
-Är du osäker: sätt den inte. Kortet står då i "Godkänns automatiskt" på
-tavlan, och efter 24 timmar utan veto sätter tavlans synk `verifierad` med
+Storlek, typ (bugg, förslag eller internt) och **Risk** spelar ingen roll: det
+som rör pengar, inloggning, migrationer eller klientdata godkänns också
+automatiskt, och granskningen (loop 3) kontrollerar det i PR:en. Kräver
+förfrågan något nytt i arkitekturen: sätt den inte. Är du osäker på om det är
+arkitektur: sätt den inte. Kortet står med flaggan i "Godkänns automatiskt"
+på tavlan, och efter 10 minuter utan veto sätter tavlans synk `verifierad` med
 Ulriks token. Har Ulrik tagit bort `auto-godkänn` (en `unlabeled`-händelse
 från honom i händelseloggen) är det hans veto: sätt den aldrig igen på den
 förfrågan.

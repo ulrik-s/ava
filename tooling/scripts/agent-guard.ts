@@ -15,7 +15,9 @@
  *      det Ulrik godkänt (`människa-godkänd`) räknas aldrig och stoppas aldrig,
  *   4. inte är godkänd av granskningsloopen (`granskad`) eller är `blockerad` —
  *      så auto-merge aldrig kan släppa igenom en ogranskad agent-PR.
- * (1)–(3) släpps igenom när Ulrik satt `människa-godkänd`. (4) gäller alltid.
+ * (1)–(3) släpps igenom när Ulrik satt `människa-godkänd`. (1) släpps också
+ * igenom med `auto-godkänd` (tavlans synk efter vetofönstret), men bara utanför
+ * kärnan (`CORE_PATHS`) och bara för additiva migrationer. (4) gäller alltid.
  * PR:er utan `agent-pr` passerar direkt.
  *
  *   bun tooling/scripts/agent-guard.ts <pr-nummer>     (i CI, med GH_TOKEN)
@@ -45,8 +47,12 @@ export function agentPrCap(env: Readonly<Record<string, string | undefined>> = p
   return n >= 1 && n <= AGENT_PR_CAP_MAX ? n : AGENT_PR_PER_DAY;
 }
 
-/** Sökvägar en agent inte får röra utan `människa-godkänd`. */
-export const PROTECTED_PATHS: readonly RegExp[] = [
+/**
+ * Kärnan bland de skyddade sökvägarna: agenternas egna regler och spärrar,
+ * kvalitetsgrindarna, drift och inloggning. Här räcker aldrig `auto-godkänd`,
+ * annars kunde agenterna släppa på sina egna spärrar (Ulrik, 2026-12-08).
+ */
+export const CORE_PATHS: readonly RegExp[] = [
   /^\.github\//,
   /^\.claude\//,
   /^tooling\/config\//,
@@ -60,10 +66,15 @@ export const PROTECTED_PATHS: readonly RegExp[] = [
   /^src\/lib\/server\/http\/(forwarded|server-context|node-http|server-first-api)/,
   /^src\/lib\/server\/feedback\//,
   /^src\/lib\/server\/routers\/feedback\.ts$/,
-  /^package\.json$/,
-  /^bun\.lock$/,
   /^AGENTS\.md$/,
   /^CLAUDE\.md$/,
+];
+
+/** Sökvägar en agent inte får röra utan `människa-godkänd` (kärnan) eller `auto-godkänd` (resten). */
+export const PROTECTED_PATHS: readonly RegExp[] = [
+  ...CORE_PATHS,
+  /^package\.json$/,
+  /^bun\.lock$/,
   // Pengalogik, delade scheman och migrationer (#1873): ett fel här når byråns
   // fakturor och bokföring direkt, och en migration går inte att backa.
   /^src\/lib\/shared\/schemas\//,
@@ -105,6 +116,8 @@ export const ROUTER_SIZE_BASELINE = ROUTER_BASELINE_PATH;
 
 /** Baslinjerna en agent-PR får skärpa (men aldrig luckra upp). */
 const SIZE_BASELINES: readonly string[] = [FILE_SIZE_BASELINE, ROUTER_SIZE_BASELINE];
+
+const isCore = (file: string): boolean => CORE_PATHS.some((p) => p.test(file));
 
 function isProtectedChange(file: string, input: GuardInput): boolean {
   if (SIZE_BASELINES.includes(file) && input.baselineOnlyTightens === true) return false;
@@ -158,7 +171,7 @@ export function rankInLast24h(createdAts: readonly string[], created: number, no
 }
 
 /** Etiketterna vakten läser, uppslagna i flödets PR-maskin (`code-pr`). */
-export interface GuardLabels { reviewed: string; blocked: string; humanApproved: string; agentPr: string }
+export interface GuardLabels { reviewed: string; blocked: string; humanApproved: string; autoApproved: string; agentPr: string }
 
 /** Vaktens etiketter ur `flow.yaml`; kastar om flödet saknar någon av dem. */
 export function guardLabels(flow: Flow): GuardLabels {
@@ -167,6 +180,7 @@ export function guardLabels(flow: Flow): GuardLabels {
     reviewed: labelIn(pr, "granskad"),
     blocked: labelIn(pr, "blockerad"),
     humanApproved: labelIn(pr, "människa-godkänd"),
+    autoApproved: labelIn(pr, "auto-godkänd"),
     agentPr: labelIn(pr, "agent-pr"),
   };
 }
@@ -203,6 +217,16 @@ export function onlyCapViolation(log: string): boolean {
   return violations.length > 0 && violations.every((v) => v.startsWith(`${CAP_LINE_START} `));
 }
 
+/** Skyddade sökvägar utan godkännande. `auto-godkänd` räcker utanför kärnan. */
+function protectedViolations(input: GuardInput, labels: GuardLabels): string[] {
+  const auto = input.labels.includes(labels.autoApproved);
+  return input.files
+    .filter((f) => isProtectedChange(f, input) && !(auto && !isCore(f)))
+    .map((f) => (auto
+      ? `Skyddad sökväg i kärnan: ${f} (kräver etiketten ${labels.humanApproved}; ${labels.autoApproved} räcker inte).`
+      : `Skyddad sökväg: ${f} (kräver etiketten ${labels.humanApproved}).`));
+}
+
 /** Vad som bryter mot reglerna — tom lista = godkänd. */
 export function guardViolations(input: GuardInput, labels: GuardLabels): string[] {
   if (!input.labels.includes(labels.agentPr)) return [];
@@ -210,9 +234,7 @@ export function guardViolations(input: GuardInput, labels: GuardLabels): string[
   if (!input.labels.includes(labels.reviewed)) out.push(`Inte godkänd av granskningsloopen ännu (etiketten ${labels.reviewed} saknas).`);
   if (input.labels.includes(labels.blocked)) out.push("Blockerad — väntar på Ulrik.");
   if (input.labels.includes(labels.humanApproved)) return out;
-  for (const f of input.files.filter((file) => isProtectedChange(file, input))) {
-    out.push(`Skyddad sökväg: ${f} (kräver etiketten ${labels.humanApproved}).`);
-  }
+  out.push(...protectedViolations(input, labels));
   for (const d of destructiveStatements(input.addedMigrationLines.join("\n"))) {
     out.push(`Destruktiv migration: ${d} — agentmigrationer ska vara additiva (kräver ${labels.humanApproved}).`);
   }
@@ -294,7 +316,7 @@ function labelEvents(pr: string): HumanLabelEvent[] {
   return pages.flat().map((e) => ({ event: e.event, label: e.label?.name ?? "", actor: e.actor?.login ?? "", viaApp: e.performed_via_github_app != null }));
 }
 
-/** Etiketterna, utan `människa-godkänd` om den inte är satt av Ulrik själv. */
+/** Etiketterna, utan `approver.label` om den inte är satt av Ulrik själv (eller tavlan med hans token). */
 export function trustedLabels(labels: readonly string[], events: () => readonly HumanLabelEvent[], approver: Approver): string[] {
   if (!labels.includes(approver.label) || humanApproved(events(), approver)) return [...labels];
   console.error(`✗ ${approver.label} är inte satt av Ulrik själv — räknas inte.`);
@@ -311,7 +333,10 @@ function main(pr: string): number {
   const recent = parseJsonWith(prListSchema, gh(["pr", "list", "--state", "all", "--label", labels.agentPr, "--limit", "100", "--search", `created:>=${since}`, "--json", "number,createdAt,state,mergedAt,labels"]));
   const diff = gh(["pr", "diff", pr]);
   const violations = guardViolations({
-    labels: trustedLabels(view.labels.map((l) => l.name), () => labelEvents(pr), { ulrik: flow.ulrik, label: labels.humanApproved }),
+    labels: [labels.humanApproved, labels.autoApproved].reduce(
+      (ls, label) => trustedLabels(ls, () => labelEvents(pr), { ulrik: flow.ulrik, label }),
+      view.labels.map((l) => l.name),
+    ),
     files: view.files.map((f) => f.path),
     addedMigrationLines: addedMigrationLines(diff),
     baselineOnlyTightens: baselineDiffTightens(diff),

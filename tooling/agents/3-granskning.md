@@ -94,10 +94,14 @@ För var och en:
    - Tester för varje ny rad (`AGENTS.md`), som faktiskt fäller om logiken går
      sönder? Inga borttagna eller försvagade tester eller ratchets?
    - Skyddade sökvägar bara där arbetsordern säger det (regel 4). Är PR:en
-     i övrigt godkänd och väntar bara på `människa-godkänd`: sätt `granskad`
-     på PR:en och `blockerad` på arbetsordern med
-     `PR #N väntar på din människa-godkänd (skyddad sökväg: …)`, så att Ulrik
-     ser kortet i Svara.
+     i övrigt godkänd och väntar bara på ett godkännande av skyddade
+     sökvägar: sätt `granskad` på PR:en, och sedan på arbetsordern:
+     - rör den **kärnan** (`CORE_PATHS`), en destruktiv migration eller ett
+       nytt beroende: `blockerad` med
+       `PR #N väntar på din människa-godkänd (skyddad sökväg i kärnan: …)`,
+     - annars: `blockerad` och `auto-godkänn` med
+       `PR #N släpps automatiskt om 10 minuter (skyddad sökväg: …)`. Tavlan
+       sätter `auto-godkänd` på PR:en när vetofönstret gått ut.
    - Bara additiva migrationer märkta
      `-- kind: expand`. Klarar förra versionens kod schemat efteråt (ett nytt
      värde som den gamla koden inte kan läsa är också ett brott)? Agentvakten
@@ -112,6 +116,12 @@ För var och en:
      roller), validering med zod, ingen XSS (`dangerouslySetInnerHTML`), inga
      nya externa anrop.
    - Kodkvalitet enligt `AGENTS.md`: typer utan `any`/`as`, komplexitet < 8.
+   - **AI slop (regel 4c):** gå igenom diffen rad för rad efter död kod,
+     tomma kommentarer, dubblerade hjälpfunktioner, spekulativa
+     abstraktioner, tester som inte kan falla, svald felhantering och
+     orelaterade ändringar. Varje fynd ger `behöver-ändras` med fil:rad. Har
+     samma slop kommit tillbaka efter två rundor: `blockerad` med
+     `AI slop kvar efter två rundor: …`.
    - **Arkitektur (regel 4b):** följer koden förebilden i issuens
      "Arkitektur"? Leta aktivt efter avdrift. Avdrift är något av följande:
      - en ny komponent, hook, hjälpfunktion eller router som gör ungefär det

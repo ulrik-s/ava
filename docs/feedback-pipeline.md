@@ -111,17 +111,32 @@ Ulrik det på tavlan blir det etiketten. Fältet **Rekommendation** visar loop 1
 rekommendation (`rek-godkänn`, `rek-avböj`, `rek-fråga`), så att Ulrik kan
 sortera och godkänna de gröna i klump (tabellvyn: markera rader, sätt Status).
 
-**Automatiskt godkännande.** En liten bekräftad bugg eller ett internt verktyg,
-inom ADR:erna och utan risk (pengar, inloggning, migration, klientdata,
-skyddade sökvägar), får `auto-godkänn` av loop 1 (kriterierna i
-`1-verifiering.md`, "Rekommendation") och står i **Godkänns automatiskt**.
-Efter 24 timmar utan veto sätter synken `verifierad` med Ulriks token och en
-kommentar (markerad `<!-- tavlan -->`, så att agenterna inte läser den som
-Ulriks ord). Koden kontrollerar det som syns i etiketterna: en användares
-förslag godkänns aldrig automatiskt, och inget som väntar på svar. **Veto:**
+**Automatiskt godkännande** (2026-12-08). Flödet går utan Ulrik. Allt som
+loop 1 rekommenderar att bygga och som inte ändrar arkitekturen får
+`auto-godkänn` (kriterierna i `1-verifiering.md`, "Rekommendation") och står i
+**Godkänns automatiskt**, också användarnas förslag och det som rör pengar,
+inloggning, migrationer eller klientdata. Efter 10 minuter utan veto sätter
+synken `verifierad` med Ulriks token och en kommentar (markerad
+`<!-- tavlan -->`, så att agenterna inte läser den som Ulriks ord). Koden
+kontrollerar det som syns i etiketterna: inget som väntar på svar. **Veto:**
 flytta kortet till Att besluta (flaggan tas bort och loop 1 sätter den inte
 igen) eller till Avböjd. Bara Ulriks "ska vi bygga det" hoppas över;
 granskningen av arbetsordrar och PR:er, CI och Agentvakten gäller som vanligt.
+
+Ulrik godkänner själv bara **arkitektur** (nytt mönster, lager, beroende, ADR,
+destruktiv migration, refaktoriseringar från loop 5) och **AI slop** som
+granskningen inte fått bort efter två rundor (regel 2d och 4c i
+`0-gemensamma-regler.md`).
+
+**Skyddade sökvägar.** Agentvakten skiljer på kärnan (`CORE_PATHS` i
+`agent-guard.ts`: agenternas regler och spärrar, CI, kvalitetsgrindarna, drift
+och inloggning) och resten (pengalogik, delade scheman, additiva migrationer,
+`package.json`, `bun.lock`). Kärnan kräver Ulriks `människa-godkänd`. För
+resten sätter loop 3 `blockerad` och `auto-godkänn` på arbetsordern; efter 10
+minuter utan veto sätter synken `auto-godkänd` på arbetsordern och PR:en.
+Agentvakten godtar `auto-godkänd` bara utanför kärnan, bara för additiva
+migrationer och bara satt med Ulriks token. **Veto:** ta bort `auto-godkänn` på
+arbetsordern, eller flytta kortet till Avböjd.
 
 **Läge** (textfält på korten) säger vad som händer nu, i klartext: "Loop 1
 verifierar", "Godkänd — loop 2 bryter ner den", "Byggs: 1 av 3 arbetsorder
