@@ -16,9 +16,8 @@ import type { PDFDocument, PDFFont, StandardFonts } from "pdf-lib";
 import { PdfWriter, type PdfFonts } from "@/lib/client/kostnadsrakning/pdf-writer";
 import type { BandPages, FontFamily, LayoutDocument, PageBand } from "@/lib/shared/documents/layout-ast";
 import { buildLayout } from "@/lib/shared/documents/layout-build";
-import { LayoutError } from "@/lib/shared/documents/markup-parser";
+import { assertBodyText, type LayoutImages } from "@/lib/shared/documents/layout-rules";
 import { PAGE_COUNT_TOKEN, PAGE_NUMBER_TOKEN, type DocumentTemplateSource } from "@/lib/shared/documents/template-source";
-import type { OrgImage } from "@/lib/shared/org-image";
 import { compileDocumentMarkup } from "./compile-template";
 import { FixedCursor, PageCursor, type DrawCtx } from "./draw-context";
 import { drawFlow } from "./draw-flow";
@@ -30,7 +29,7 @@ export interface RenderDocumentInput {
   /** Mallens data — färdigformaterad (inga belopp räknas i mallen). */
   context: object;
   /** Bilderna mallen når med `<image src="namn">`; null = bilden saknas. */
-  images: Readonly<Record<string, OrgImage | null>>;
+  images: LayoutImages;
   /** Dokumentets datum (fakturan: fakturadagen) — PDF:ens skapad- och ändrad-datum. */
   date: Date;
   /** Hur texten görs ritbar (`plain` om det utelämnas). */
@@ -73,9 +72,7 @@ async function embedFonts(pdf: PDFDocument, family: FontFamily, standard: typeof
 /** Huvudflödets text: sidnummer hör hemma i sidhuvud/sidfot. */
 function bodyText(normalize: (raw: string) => string): (raw: string) => string {
   return (raw) => {
-    if (raw.includes(PAGE_NUMBER_TOKEN) || raw.includes(PAGE_COUNT_TOKEN)) {
-      throw new LayoutError("{{pageNumber}} och {{pageCount}} får bara stå i <page-header> eller <page-footer>.");
-    }
+    assertBodyText(raw);
     return normalize(raw);
   };
 }

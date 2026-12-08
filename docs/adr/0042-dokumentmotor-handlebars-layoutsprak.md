@@ -1,6 +1,6 @@
 # ADR 0042 — Dokumentmotorn: Handlebars-mall över ett layoutspråk som `PdfWriter` ritar
 
-**Status:** Antagen, med tillägg 2026-11-28 (#2255), 2026-11-29 och 2026-11-30 (#2315), se sist · **Datum:** 2026-11-28 · **Issue:** #2251 · **Intag:** ava-feedback#153
+**Status:** Antagen, med tillägg 2026-11-28 (#2255), 2026-11-29, 2026-11-30 (#2315) och 2026-12-08 (#2406), se sist · **Datum:** 2026-11-28 · **Issue:** #2251 · **Intag:** ava-feedback#153
 **Bygger på:** [ADR 0038](0038-en-mekanism-for-dokumenttyp.md) (dokumenttyperna)
 
 ## Kontext
@@ -332,3 +332,87 @@ HTML-mallarna (2026-11-29 §6) har inget brevhuvud och ritas inte av motorn.
 (e) En ny `engineKey` för ärendedokument: varje nyckel får bara en mall per
 byrå, så det unika indexet skulle behöva bytas (DROP INDEX, inte additivt), och
 äldre kod kan inte tolka raden (okänt enum-värde).
+
+## Tillägg 2026-12-08 — Word som motorns andra utdata (#2406; intag #171)
+
+Riktningen beslutad av Ulrik i intaget; designen granskad. Beslut 2
+(ärendedokumenten) står i tillägget ovan; beslut 3 och 4 (språkets tillägg
+och HTML-mallarnas omvandling) står nedan.
+
+### Kontext
+
+Ärendedokument (brev, fullmakt, avtal) ska gå att redigera i Word efter att
+AVA fyllt i dem, med byråns brevhuvud och sidfot. Motorn ritade bara PDF, och
+HTML-mallarna (tillägget 2026-11-29 §6) har inget brevhuvud och ger HTML.
+
+### Beslut 1 — Word är motorns andra utdata
+
+`drawLayoutDocx(layout, images, date)` (ren TS i
+`src/lib/shared/documents/docx/`, inget DOM och inget pdf-lib) gör ett
+`LayoutDocument` till en .docx. `renderDocumentDocx(input)`
+(`src/lib/client/documents/render-document-docx.ts`) är ingången, som
+`renderDocumentPdf`: samma mall, kontext, bilder och datum. Reglerna båda
+utdata följer (bildnamnen, sidnumren bara i sidhuvud/sidfot, ingen
+sidbrytning i ett fast flöde) står på ett ställe, `layout-rules.ts`, med samma
+`LayoutError`.
+
+Skrivaren är **vår egen** OOXML/ZIP-skrivare (okomprimerad ZIP, CRC-32),
+flyttad ur `tooling/scripts/docx.ts` (#970) till `docx/zip.ts`; seeden
+importerar sin fasta DOCX (`docx/simple-docx.ts`) därifrån och får samma bytes
+som förut. Inget nytt beroende. Samma indata ger samma bytes: ZIP-posternas
+tid är fast och `docProps/core.xml` dateras med dokumentets datum (som PDF:en,
+#2313). Texten skrivs med full Unicode (ingen WinAnsi-förenkling) och escapas
+för XML; `textMode` gäller bara PDF:en.
+
+Word-dokumentet är en **redigerbar start, inte en kopia av PDF:en**:
+positionerna följer mallen, men Word bryter sidorna själv.
+
+| Layout | Word |
+|---|---|
+| `<document>`: mått, marginaler, `font-family` | `w:sectPr` (`pgSz`, `pgMar`; överkanten så att första baslinjen hamnar som i PDF:en), Times New Roman eller Arial |
+| `<text>` | stycke: justering, `indent`, avstånd före och efter, radavstånd exakt `leading`. Delarna blir körningar med teckensnitt (`sans` = Arial), storlek, färg, fet, kursiv, understruken |
+| `<spacer>` | läggs till nästa styckes avstånd före (negativt drar av, aldrig under 0) |
+| `<rule>` | stycke med underkantlinje (tjocklek, färg), indrag efter `indent` och `width` |
+| `<page-break>` | sidbrytning |
+| `<image src>` | inbäddad bild (`word/media`), inskalad i rutan med bildens proportioner, lästa ur PNG- eller JPEG-huvudet |
+| `<table>` | tabell med fast layout och kolumnbredderna, utan ramar. `fill` = cellskuggning, en `<rule>` i tabellen = linje under raden före, `thead` med `repeat-header` = rubrikrad som upprepas |
+| `<block>` | stycken i en ram (`w:framePr`) förankrad i sidan på `x`, `top` och `width`; löptexten flyttas inte |
+| `<page-header>`, `<page-footer>` | sidhuvud och sidfot; `pages`: `first` = första sidan, `rest` = övriga, `all` = alla. Innehållet i en ram på bandets `top` |
+| `{{pageNumber}}`, `{{pageCount}}` | fälten `PAGE` och `NUMPAGES` |
+| `keep` | "håll ihop med nästa" när den kräver mer än en rad; i övrigt bryter Word sidorna |
+
+Detaljerna som tabellen inte säger:
+
+- Layoutens mått gäller **baslinjen**, Words radens överkant. Överkanten
+  uppskattas ur första textens radavstånd (`leading − 0,2 × storleken`), för
+  sidans marginal och för varje ram.
+- Tabellens celler har radavståndet **minst** `leading` (en rubrikrad med
+  litet `leading` klipps annars), och ingen rad delas över en sidbrytning.
+  `thead` och `tfoot` hålls ihop med det som följer. En `<rule>` först i
+  tabellen blir en linje över raden efter.
+- En tabell i en ram (`<block>`, sidhuvud, sidfot) flyter fritt
+  (`w:tblpPr`) på ramens uppskattade läge (en rad per stycke), och det som
+  följer i ramen börjar en ny ram under den.
+- Har något band `pages="first"` eller `"rest"` får dokumentet en egen första
+  sida (`w:titlePg`) och delarna `first` och `default`.
+- En bild som saknas (null) eller vars huvud inte går att läsa står inte med,
+  som i PDF:en.
+
+### Alternativ
+
+- **(a) npm-paketet `docx` eller liknande:** nytt beroende med egen modell;
+  #970 tog bort `html-to-docx` för CVE:er.
+- **(c) Göra om PDF:en till Word:** ingen redigerbar löptext.
+- **(d) LibreOffice på servern:** inte offline, tungt.
+
+(Alternativ (b) och (e) i designen gäller beslut 2 och skrivs med det.)
+
+### Konsekvenser
+
+- \+ En mall ger både Word och PDF med samma brevhuvud och sidfot.
+- \+ En skrivare för all DOCX i AVA (seeden och motorn).
+- − En OOXML-delmängd att underhålla; den växer bara med språket.
+- − Word-dokumentet liknar PDF:en men är inte identiskt (sidbrytningarna,
+  ramarnas läge efter en tabell). Golden-filerna
+  (`test/unit/lib/documents/docx/docx-golden.test.ts`) låser XML:en för
+  brevets delar; en avsiktlig ändring skrivs om med `UPDATE_GOLDEN=1`.

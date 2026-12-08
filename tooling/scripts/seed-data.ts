@@ -12,6 +12,7 @@
 
 import { TIMKOSTNADSNORM_FTAX_ORE_PER_H } from "@/lib/shared/billing/brottmalstaxa";
 import { kindsFields } from "@/lib/shared/document-kinds";
+import { buildSimpleDocx } from "@/lib/shared/documents/docx/simple-docx";
 import {
   ENTITY_REGISTRY,
   type ContactType,
@@ -21,7 +22,6 @@ import {
   type PaymentPlanStatus,
   type UserRole,
 } from "@/lib/shared/schemas";
-import { buildSimpleDocx } from "./docx";
 
 export const ORG_ID = "firma-ab";
 

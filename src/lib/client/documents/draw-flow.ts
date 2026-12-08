@@ -8,17 +8,14 @@
  */
 
 import type { BlockNode, FlowNode, ImageNode } from "@/lib/shared/documents/layout-ast";
-import { LayoutError } from "@/lib/shared/documents/markup-parser";
+import { layoutImage } from "@/lib/shared/documents/layout-rules";
 import { alignedX, drawRule, FixedCursor, type DrawCtx } from "./draw-context";
 import { drawTable } from "./draw-table";
 import { drawText } from "./draw-text";
 
 /** Rita en namngiven bild i sin ruta. Bilden finns inte (null) → rutan står tom och tar ingen plats. */
 async function drawImage(ctx: DrawCtx, n: ImageNode): Promise<void> {
-  if (!Object.hasOwn(ctx.images, n.src)) {
-    throw new LayoutError(`<image src="${n.src}">: ingen bild med det namnet (finns: ${Object.keys(ctx.images).join(", ") || "inga"}).`);
-  }
-  const image = ctx.images[n.src];
+  const image = layoutImage(ctx.images, n.src);
   if (!image) return;
   const { cursor, frame } = ctx;
   cursor.ensure(Math.max(n.keep, n.height));
