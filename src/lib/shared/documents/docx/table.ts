@@ -11,7 +11,7 @@
 import type { RuleNode, TableCell, TableItem, TableNode, TableRow } from "@/lib/shared/documents/layout-ast";
 import { advance, takeSpaceBefore, type DocxCtx } from "./context";
 import { borderXml } from "./paragraphs";
-import { paragraphProps, runProps, runsXml } from "./runs";
+import { NO_MARKS, paragraphProps, runProps, runsXml } from "./runs";
 import { hexColor, twips } from "./units";
 
 /** En rad med det den ärver av tabellen: rubrikrad, håll ihop och linjerna. */
@@ -67,7 +67,7 @@ function cellXml(ctx: DocxCtx, entry: RowEntry, cell: TableCell, before: number)
   const shading = row.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${hexColor(row.fill)}"/>` : "";
   const tcPr = `<w:tcPr><w:tcW w:w="${twips(cell.column.width)}" w:type="dxa"/>${cellBorders(entry)}${shading}</w:tcPr>`;
   const pPr = paragraphProps({ keepNext: entry.keepNext, before, after: row.spaceAfter, line: { pt: row.leading, rule: "atLeast" }, align: cell.align });
-  return `<w:tc>${tcPr}<w:p>${pPr}${runsXml(cell.content, runProps(ctx.family, cell.style, false), ctx.place)}</w:p></w:tc>`;
+  return `<w:tc>${tcPr}<w:p>${pPr}${runsXml(cell.content, runProps(ctx.family, cell.style, NO_MARKS), ctx.place)}</w:p></w:tc>`;
 }
 
 function rowXml(ctx: DocxCtx, entry: RowEntry, before: number): string {

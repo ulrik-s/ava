@@ -40,10 +40,16 @@ export interface FlowSpacing {
   spaceAfter: number;
 }
 
-/** En del av en text: `<u>…</u>` ger `underline`. */
-export interface TextSpan {
-  text: string;
+/** En dels markering: `<u>`, `<b>` och `<i>` runt den (tillägg #2255, #2408). */
+export interface TextMarks {
   underline: boolean;
+  bold: boolean;
+  italic: boolean;
+}
+
+/** En del av en text, med sin markering. En radbrytning (`<br/>`) står som `\n`. */
+export interface TextSpan extends TextMarks {
+  text: string;
 }
 
 /**

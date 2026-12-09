@@ -53,20 +53,26 @@ const NORMALIZERS: Readonly<Record<TextMode, (raw: string) => string>> = {
 /** PDF:ens tillverkare i metadatan. */
 const PDF_PRODUCER = "AVA";
 
-type FontNames = Record<keyof Omit<PdfFonts, "sans">, keyof typeof StandardFonts>;
+type FontNames = Readonly<Record<"regular" | "bold" | "italic" | "boldItalic", keyof typeof StandardFonts>>;
 
 const FAMILIES: Readonly<Record<FontFamily, FontNames>> = {
-  helvetica: { regular: "Helvetica", bold: "HelveticaBold", italic: "HelveticaOblique" },
-  times: { regular: "TimesRoman", bold: "TimesRomanBold", italic: "TimesRomanItalic" },
+  helvetica: { regular: "Helvetica", bold: "HelveticaBold", italic: "HelveticaOblique", boldItalic: "HelveticaBoldOblique" },
+  times: { regular: "TimesRoman", bold: "TimesRomanBold", italic: "TimesRomanItalic", boldItalic: "TimesRomanBoldItalic" },
 };
 
 async function embedFonts(pdf: PDFDocument, family: FontFamily, standard: typeof StandardFonts): Promise<PdfFonts> {
-  const names = FAMILIES[family];
   const embed = (name: keyof typeof StandardFonts): Promise<PDFFont> => pdf.embedFont(standard[name]);
+  const names = FAMILIES[family];
   const regular = await embed(names.regular);
   const bold = await embed(names.bold);
   const italic = await embed(names.italic);
-  return { regular, bold, italic, sans: family === "helvetica" ? regular : await embed("Helvetica") };
+  const boldItalic = await embed(names.boldItalic);
+  if (family === "helvetica") return { regular, bold, italic, boldItalic, sans: regular, sansBold: bold, sansItalic: italic, sansBoldItalic: boldItalic };
+  const sans = FAMILIES.helvetica;
+  return {
+    regular, bold, italic, boldItalic,
+    sans: await embed(sans.regular), sansBold: await embed(sans.bold), sansItalic: await embed(sans.italic), sansBoldItalic: await embed(sans.boldItalic),
+  };
 }
 
 /** Huvudflödets text: sidnummer hör hemma i sidhuvud/sidfot. */

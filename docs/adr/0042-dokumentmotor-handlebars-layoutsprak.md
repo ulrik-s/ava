@@ -416,3 +416,51 @@ Detaljerna som tabellen inte säger:
   ramarnas läge efter en tabell). Golden-filerna
   (`test/unit/lib/documents/docx/docx-golden.test.ts`) låser XML:en för
   brevets delar; en avsiktlig ändring skrivs om med `UPDATE_GOLDEN=1`.
+
+## Tillägg 2026-12-09 — språket växer, och HTML-mallarna görs om (#2408, #2409; intag #171)
+
+Riktningen beslutad av Ulrik i intaget; designen granskad. Fortsättningen på
+tilläggen ovan (beslut 1 och 2).
+
+### Beslut 3 — språket växer
+
+`<b>` (fet), `<i>` (kursiv) och `<br/>` (radbrytning) tillåts i `<text>`, som
+`<u>`: inga attribut. `<b>`, `<i>` och `<u>` får nästlas i varandra men inte i
+sig själva (`<b>` i `<b>` är ett `LayoutError` med rad). Delarna (`TextSpan`)
+har `bold`, `italic` och `underline`; en radbrytning står som `\n` i texten,
+utan blanktecken runt. Blanktecken komprimeras över gränserna som förut.
+
+- **PDF:** delar med olika teckensnitt ritas efter varandra på samma rad och
+  radbryts efter sina egna bredder (`text-lines.ts`). Stilens variant och
+  delens läggs ihop: fet kursiv är standardteckensnittets BoldItalic, och
+  `sans` får Helveticas feta och lutande varianter också i ett Times-dokument.
+  En rad i ett enda teckensnitt ritas exakt som förut (fakturans och
+  kostnadsräkningens golden-filer är oförändrade).
+- **Word:** delarna blir körningar med `w:b`, `w:i` och `w:u`, och `<br/>` blir
+  `w:br` i samma stycke.
+
+### Beslut 4 — HTML-mallarna görs om till layoutspråket
+
+`htmlTemplateToLayout(html)` (`documents/html-template-to-layout.ts`, delad
+och ren, ingen HTML-tolk från npm) gör om det byråernas HTML-mallar använder:
+
+| HTML | Layoutspråket |
+|---|---|
+| `h1`, `h2`, `h3`–`h6` | `<text style="rubrik1">`, `rubrik2`, `rubrik3` (`dokumentstilar`) |
+| `p`, `div`, text utanför ett stycke | stycken (`stycke` i `templates/arendedokument.ts`) |
+| `strong`/`b`, `em`/`i`, `u`, `br` | `<b>`, `<i>`, `<u>`, `<br/>`; en markering i samma markering skrivs en gång |
+| `ul`/`ol`/`li` | indragna stycken (18 pt per nivå) med • eller löpnummer |
+| `span`, `a`, `html`, `body` | bara innehållet |
+
+Attributen tas bort: layouten kommer ur delarna. Entiteterna avkodas och
+escapas för layoutspråket. Handlebars-uttrycken står kvar, också blocken mellan
+och inne i element; `{{{x}}}` blir `{{x}}`, eftersom motorn escapar.
+
+Mallen görs **inte** om, och svaret säger varför (på svenska, utan mallens
+innehåll), när den har ett annat element (tabell, bild, `style`, `script` …),
+ett block inne i en textrad, en `li` utanför en lista, en numrerad lista med
+ett Handlebars-block (numren skulle bli fel), ett Handlebars-block som börjar
+och slutar i olika element, eller HTML som inte är välformad. Svaret är en
+diskriminerad union: `{ ok: true, markup }` eller `{ ok: false, reason }`.
+`layoutTemplateFromHtml(namn, html)` lägger skelettet `arendedokument` runt
+kroppen, med namnet escapat som titel.

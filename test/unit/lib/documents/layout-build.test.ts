@@ -4,7 +4,7 @@
  * med rad och element.
  */
 import { describe, it, expect } from "vitest-compat";
-import type { BlockNode, FlowNode, LayoutDocument, TableNode, TextNode } from "@/lib/shared/documents/layout-ast";
+import type { BlockNode, FlowNode, LayoutDocument, TableNode, TextNode, TextSpan } from "@/lib/shared/documents/layout-ast";
 import { buildLayout } from "@/lib/shared/documents/layout-build";
 import { LayoutError } from "@/lib/shared/documents/markup-parser";
 
@@ -35,6 +35,8 @@ const fails = (markup: string, message: RegExp): void => {
   expect(() => buildLayout(markup)).toThrow(message);
 };
 const MM = 72 / 25.4;
+/** En del utan fet och kursiv. */
+const span = (text: string, underline = false): TextSpan => ({ text, underline, bold: false, italic: false });
 
 describe("buildLayout — dokumentet", () => {
   it("standard: A4, 50 pt marginal, Helvetica, ingen titel", () => {
@@ -75,7 +77,7 @@ describe("buildLayout — dokumentet", () => {
 describe("buildLayout — text och stilar", () => {
   it("standardstil: 10 pt, normal, svart, radavstånd 1,4 × storleken; blanktecken komprimeras", () => {
     expect(textOf("<text>\n  Hej\n   världen  </text>")).toEqual({
-      kind: "text", content: "Hej världen", spans: [{ text: "Hej världen", underline: false }], indent: 0, align: "left", keep: 0, spaceBefore: 0, spaceAfter: 0,
+      kind: "text", content: "Hej världen", spans: [span("Hej världen")], indent: 0, align: "left", keep: 0, spaceBefore: 0, spaceAfter: 0,
       style: { font: "regular", size: 10, color: [0, 0, 0], leading: 14 },
     });
   });
@@ -96,8 +98,8 @@ describe("buildLayout — text och stilar", () => {
     fails(`<document><style name="a"/><style name="a"/></document>`, /stilen "a" är redan definierad/);
   });
 
-  it("<text> får bara innehålla text; <spacer> och <rule> inget alls", () => {
-    fails("<document><text>a <b>fet</b></text></document>", /<text> får bara innehålla text och <u>, inte <b>/);
+  it("<text> får bara innehålla text och markering; <spacer> och <rule> inget alls", () => {
+    fails("<document><text>a <rule/></text></document>", /<text> får bara innehålla text, <b>, <i>, <u> och <br\/>, inte <rule>/);
     fails(`<document><spacer height="2"><text>x</text></spacer></document>`, /<spacer> får inte innehålla <text>/);
   });
 });
@@ -107,21 +109,21 @@ describe("buildLayout — <u> och font=\"sans\" (tillägg #2255)", () => {
     const n = textOf("<text>  Ange <u> endast  fakturanummer</u>\n vid betalning tack!  </text>");
     expect(n.content).toBe("Ange endast fakturanummer vid betalning tack!");
     expect(n.spans).toEqual([
-      { text: "Ange ", underline: false },
-      { text: "endast fakturanummer", underline: true },
-      { text: " vid betalning tack!", underline: false },
+      span("Ange "),
+      span("endast fakturanummer", true),
+      span(" vid betalning tack!"),
     ]);
   });
 
   it("understruket först och sist; intilliggande delar slås ihop; tom text ger en tom del", () => {
-    expect(textOf("<text><u>a</u><u> b </u></text>").spans).toEqual([{ text: "a b", underline: true }]);
-    expect(textOf("<text>x<u> </u></text>").spans).toEqual([{ text: "x", underline: false }]);
-    expect(textOf("<text><u></u></text>").spans).toEqual([{ text: "", underline: false }]);
+    expect(textOf("<text><u>a</u><u> b </u></text>").spans).toEqual([span("a b", true)]);
+    expect(textOf("<text>x<u> </u></text>").spans).toEqual([span("x")]);
+    expect(textOf("<text><u></u></text>").spans).toEqual([span("")]);
   });
 
   it("<u> utan attribut, bara text, och bara i <text>", () => {
     fails(`<document><text><u x="1">a</u></text></document>`, /<u> — okänt attribut "x"/);
-    fails(`<document><text><u>a <u>b</u></u></text></document>`, /<u> får bara innehålla text, inte <u>/);
+    fails(`<document><text><u>a <u>b</u></u></text></document>`, /Rad 1: <u> får inte ligga i ett annat <u>/);
     fails(`<document><table><col width="1"/><row><cell><u>a</u></cell></row></table></document>`, /<cell> får bara innehålla text, inte <u>/);
     fails(`<document><u>a</u></document>`, /<u> är inte tillåtet i <document>/);
   });

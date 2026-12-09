@@ -55,8 +55,11 @@ export interface ArendedokumentStandardmall {
   content: string;
 }
 
-const rubrik = (text: string): string => `<text style="rubrik1" space-after="8">${text}</text>`;
-const stycke = (text: string): string => `<text size="11" leading="15" space-after="6">${text}</text>`;
+/** En rubrik på nivå 1–3 (stilarna i `dokumentstilar`). */
+export const rubrik = (text: string, niva: 1 | 2 | 3 = 1): string => `<text style="rubrik${niva}" space-after="8">${text}</text>`;
+/** Ett stycke brödtext; `indent` (pt) drar in det, t.ex. för en punktlista. */
+export const stycke = (text: string, indent = 0): string =>
+  `<text size="11" leading="15"${indent > 0 ? ` indent="${indent}"` : ""} space-after="6">${text}</text>`;
 
 const standardmall = (name: string, category: string, kropp: string): ArendedokumentStandardmall =>
   ({ name, category, content: arendedokument(name, kropp) });

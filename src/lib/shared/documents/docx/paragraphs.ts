@@ -26,7 +26,7 @@ export function textXml(ctx: DocxCtx, n: TextNode): string {
     keepNext: keepsNext(n.keep, n.style.leading), frame: ctx.frame, before, after: n.spaceAfter,
     line: { pt: n.style.leading, rule: "exact" }, indentLeft: n.indent, align: n.align,
   });
-  const runs = n.spans.map((s) => runsXml(s.text, runProps(ctx.family, n.style, s.underline), ctx.place)).join("");
+  const runs = n.spans.map((s) => runsXml(s.text, runProps(ctx.family, n.style, s), ctx.place)).join("");
   advance(ctx, before + n.style.leading + n.spaceAfter);
   return `<w:p>${pPr}${runs}</w:p>`;
 }
