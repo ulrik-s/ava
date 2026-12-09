@@ -56,7 +56,7 @@ describe("ARENDEDOKUMENT_STANDARDMALLAR", () => {
   it("Fullmakten fyller i klienten, den inloggade och ärendenumret", async () => {
     const fullmakt = ARENDEDOKUMENT_STANDARDMALLAR.find((m) => m.name === "Fullmakt")?.content ?? "";
     const text = (await pdfPageTexts(await renderArendedokumentExample(fullmakt))).flat().join(" ");
-    expect(text).toContain("Exempelklient AB ger härmed Exempel Advokatsson rätt att företräda mig i ärende 2026-0001.");
+    expect(text).toContain("Exempel Klientsson ger härmed Exempel Advokatsson rätt att företräda mig i ärende 2026-0001.");
   });
 });
 

@@ -7,6 +7,7 @@ import { useId, useState } from "react";
 import type { MatterDocumentFormat } from "@/lib/client/documents/generate-matter-documents";
 import { labelForMatterRole } from "@/lib/client/labels";
 import { useTRPC } from "@/lib/client/trpc";
+import { templateMarkup } from "@/lib/shared/documents/template-source";
 import type { MatterRole } from "@/lib/shared/schemas/enums";
 import { asId, type ContactId, type MatterId } from "@/lib/shared/schemas/ids";
 
@@ -34,6 +35,7 @@ export function GenerateModal({ matterId, contacts, onClose }: Props) {
   const [generating, setGenerating] = useState(false);
   const [generateError, setGenerateError] = useState<string | null>(null);
   const generateTemplateFieldId = useId();
+  const choices = templateChoices(templates.data);
 
   const toggleRecipient = (contactId: ContactId) => {
     setGenerateRecipientIds((prev) =>
@@ -71,14 +73,11 @@ export function GenerateModal({ matterId, contacts, onClose }: Props) {
           <TemplateSelector
             id={generateTemplateFieldId}
             isLoading={templates.isLoading}
-            templates={templates.data?.filter((t) => !t.engineKey).map((t) => ({
-              id: t.id,
-              name: String(t.name),
-              category: t.category ?? null,
-            }))}
+            templates={choices?.selectable}
             value={generateTemplateId}
             onChange={setGenerateTemplateId}
           />
+          <HtmlTemplatesNote count={choices?.htmlCount ?? 0} />
 
           <RecipientPicker
             contacts={contacts}
@@ -111,6 +110,33 @@ export function GenerateModal({ matterId, contacts, onClose }: Props) {
       </div>
     </div>
   );
+}
+
+/** En mall i väljaren. */
+type TemplateChoice = { id: string; name: string; category: string | null };
+
+/** En rad ur `documentTemplate.list`, så långt dialogen läser den. */
+type ListedTemplate = TemplateChoice & Parameters<typeof templateMarkup>[0];
+
+/**
+ * Ärendedokumenten som går att välja: de i layoutspråket (#2410). Motormallarna
+ * står inte med, och en mall som fortfarande är HTML räknas i stället.
+ */
+function templateChoices(list: readonly ListedTemplate[] | undefined): { selectable: TemplateChoice[]; htmlCount: number } | undefined {
+  if (!list) return undefined;
+  const documents = list.filter((t) => !t.engineKey);
+  const selectable = documents.filter((t) => templateMarkup(t) === "LAYOUT");
+  return {
+    selectable: selectable.map((t) => ({ id: t.id, name: t.name, category: t.category ?? null })),
+    htmlCount: documents.length - selectable.length,
+  };
+}
+
+/** "N mallar är skrivna i HTML …" under väljaren, bara när det finns någon. */
+function HtmlTemplatesNote({ count }: { count: number }) {
+  if (count === 0) return null;
+  const text = count === 1 ? "1 mall är skriven" : `${count} mallar är skrivna`;
+  return <p className="-mt-2 text-xs text-amber-700">{text} i HTML och behöver skrivas om i Dokumentmallar.</p>;
 }
 
 function TemplateSelector({

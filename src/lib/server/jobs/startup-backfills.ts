@@ -18,6 +18,7 @@ import type { OrganizationId } from "@/lib/shared/schemas/ids";
 import type { Repositories } from "../repositories/repositories";
 import { backfillDocumentKinds } from "./document-kinds-backfill";
 import { krUnlockSummary, unlockMislockedByKostnadsrakning } from "./kostnadsrakning-unlock-backfill";
+import { backfillLayoutTemplates } from "./layout-templates-backfill";
 import { backfillSettlementKrLinks } from "./settlement-kr-link-backfill";
 
 /** Det en fyllning får av servern. */
@@ -81,6 +82,18 @@ export const STARTUP_BACKFILLS: readonly StartupBackfill[] = [
       return `${r.linked} kopplade, ${r.skipped} lämnade, ${r.failed} fel`;
     },
     ownerIssue: "https://github.com/ulrik-s/ava/issues/2358",
+    removeBy: "2027-03-31",
+  },
+  {
+    // #2410 (ADR 0042, beslut 4): byråernas HTML-mallar → en ny rad i
+    // layoutspråket, originalet mjukraderat. Kan tas bort när loggen visar 0
+    // gjorda om i alla byråer (det som står kvar i HTML skrivs om för hand).
+    name: "dokumentmallar i layoutspråket",
+    run: async ({ repos, organizationIds, onError }) => {
+      const r = await backfillLayoutTemplates(repos, organizationIds, onError);
+      return `${r.converted} gjorda om, ${r.leftInHtml} kvar i HTML, ${r.failed} fel`;
+    },
+    ownerIssue: "ulrik-s/ava#2410",
     removeBy: "2027-03-31",
   },
 ];

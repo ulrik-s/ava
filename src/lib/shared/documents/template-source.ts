@@ -30,3 +30,11 @@ export const PAGE_COUNT_TOKEN = "";
 export function templateMarkup(t: { engineKey?: DocumentEngineKey | null | undefined; markup?: TemplateMarkup | null | undefined }): TemplateMarkup {
   return t.engineKey || t.markup === "LAYOUT" ? "LAYOUT" : "HTML";
 }
+
+/** Sorten en mall i Dokumentmallar gäller (#2410): ett motordokument eller ett ärendedokument. */
+export type TemplateKind = DocumentEngineKey | "ARENDEDOKUMENT";
+
+/** Mallens sort: motordokumentet den gäller, annars ett ärendedokument. */
+export function templateKind(t: { engineKey?: DocumentEngineKey | null | undefined }): TemplateKind {
+  return t.engineKey ?? "ARENDEDOKUMENT";
+}

@@ -10,7 +10,11 @@ import { DataTable, type Column } from "@/components/ui/data-table";
 import { shellPath } from "@/lib/client/demo/entity-href";
 import { EntityLink } from "@/lib/client/demo/entity-link";
 import { useTRPC } from "@/lib/client/trpc";
+import { templateMarkup } from "@/lib/shared/documents/template-source";
 import { STANDARD_TEMPLATES } from "@/lib/shared/documents/templates/standard";
+import type { TemplateMarkup } from "@/lib/shared/schemas/enums";
+import { asId } from "@/lib/shared/schemas/ids";
+import { HtmlTemplateNote } from "./_html-template-note";
 import { newerStandardNote, StandardTemplatesSection, type EngineTemplateFields } from "./_standard-templates";
 
 interface Template extends EngineTemplateFields {
@@ -18,6 +22,7 @@ interface Template extends EngineTemplateFields {
   name: string;
   description?: string | null;
   category?: string | null;
+  markup?: TemplateMarkup | null;
   createdBy?: { name?: string | null } | null;
   updatedAt: string | Date;
 }
@@ -56,13 +61,17 @@ function templateColumns(onDelete: (id: string) => void): Column<Template>[] {
   ];
 }
 
-/** Mallens namn, och "Standard vN finns" när standarden är nyare än byråns kopia (#2314). */
+/**
+ * Mallens namn, och "Standard vN finns" när standarden är nyare än byråns kopia
+ * (#2314), eller orsaken när mallen fortfarande är HTML (#2410).
+ */
 function TemplateName({ template }: { template: Template }) {
   const note = newerStandardNote(template);
   return (
     <span className="text-sm">
       <span className="font-medium text-gray-900">{template.name}</span>
       {note && <span className="block text-xs text-amber-700">{note}</span>}
+      {templateMarkup(template) === "HTML" && <HtmlTemplateNote id={asId<"DocumentTemplateId">(template.id)} />}
     </span>
   );
 }

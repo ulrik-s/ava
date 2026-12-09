@@ -6,7 +6,7 @@
 
 import { describe, it, expect } from "vitest-compat";
 import { compileDocumentMarkup, DOCUMENT_HELPERS } from "@/lib/client/documents/compile-template";
-import { fakturaExampleView, kostnadsrakningExample } from "@/lib/client/documents/template-examples";
+import { arendedokumentExampleView, fakturaExampleView, kostnadsrakningExample } from "@/lib/client/documents/template-examples";
 import { TEMPLATE_HELPERS } from "@/lib/client/kostnadsrakning/render-handlebars";
 import { buildTemplateContext } from "@/lib/client/templates/build-template-context";
 import {
@@ -157,5 +157,34 @@ describe("kostnadsräkningens variabler mot exemplet (#2315)", () => {
     expect(parts.map((v) => v.key)).toEqual(Object.keys(partials).map((name) => `{{> ${name}}}`));
     for (const name of Object.keys(partials)) expect(DOCUMENT_PART_DESCRIPTIONS[name]).toBeTruthy();
     for (const part of parts) expect(renderEngine(part.key)).not.toBe("");
+  });
+});
+
+describe("ärendedokumentets variabler mot exemplet (#2410)", () => {
+  const example = arendedokumentExampleView();
+  const fieldKeys = ENGINE_FIELD_GROUPS.ARENDEDOKUMENT.flatMap((g) => g.vars.map((v) => v.key));
+  const lists = listKeysOf(fieldKeys);
+  const groups = engineTemplateVariables("ARENDEDOKUMENT");
+  const renderEngine = (template: string): string =>
+    compileDocumentMarkup({ template, partials: ARENDEDOKUMENT_PARTIALS }, example).trim();
+
+  it.each(fieldKeys)("%s fylls i av ärendedokumentets exempel (strikt)", (key) => {
+    expect(renderEngine(templateFor(key, lists))).not.toBe("");
+  });
+
+  it("grupperna: HTML-mallarnas, brevfälten, motorns hjälpfunktioner och delarna", () => {
+    expect(groups.map((g) => g.group)).toEqual(["Ärende", "Organisation", "Parter", "Övrigt", "Brevet", TEMPLATE_HELPER_GROUP, DOCUMENT_PARTS_GROUP]);
+    expect(groups.find((g) => g.group === "Brevet")?.vars.map((v) => v.key)).toEqual([
+      "recipientLines", "organizationVatNumber", "organizationPhone", "organizationWebsite", "organizationBankgiro", "logo", "footerSeal",
+    ]);
+  });
+
+  it("delarna: stilar, dokumentstilar, brevhuvud och sidfot, med beskrivning, och varje del ritas ur exemplet", () => {
+    const parts = groups.find((g) => g.group === DOCUMENT_PARTS_GROUP)?.vars ?? [];
+    expect(parts.map((v) => v.key)).toEqual(["{{> stilar}}", "{{> dokumentstilar}}", "{{> brevhuvud}}", "{{> sidfot}}"]);
+    for (const part of parts) {
+      expect(DOCUMENT_PART_DESCRIPTIONS[part.key.slice(4, -2)]).toBeTruthy();
+      expect(renderEngine(part.key)).not.toBe("");
+    }
   });
 });

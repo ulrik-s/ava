@@ -486,10 +486,54 @@ med `.docx` eller `.pdf`.
   utskriftsdialog och inget `window.open`; `renderHandlebars` är borttagen
   (`TEMPLATE_HELPERS` står kvar, motorn använder dem). Motormallarna (faktura,
   kostnadsräkning) står inte bland mallarna i dialogen.
-- **Övergången:** en mall som fortfarande är HTML görs om i webbläsaren med
-  `layoutTemplateFromHtml` när dokumentet skapas. Går den inte att göra om
-  visas orsaken och att mallen behöver skrivas om under Dokumentmallar, och
-  inget skapas. Fyllningen på servern och borttagningen av övergången hör till
-  nästa steg.
+- **Övergången (#2409, borttagen i #2410):** en mall som fortfarande var HTML
+  gjordes om i webbläsaren med `layoutTemplateFromHtml` när dokumentet skapades.
+  Steget är borttaget; se nästa avsnitt.
 - Seedens dokumentmallar är standardmallarna för ärendedokument
   (`ARENDEDOKUMENT_STANDARDMALLAR`, `markup = LAYOUT`): en källa.
+
+### Beslut 4, slut — Dokumentmallar i layoutspråket, och HTML-mallarna görs om (#2410)
+
+Tillägget 2026-11-29 §6 är genomfört: Dokumentmallar skriver ärendedokument i
+layoutspråket, och byråernas HTML-mallar görs om en gång på servern.
+
+- **Redigeraren:** ett ärendedokument är en sort till i samma redigerare som
+  motormallarna (`TemplateKind = DocumentEngineKey | "ARENDEDOKUMENT"` i
+  `documents/template-source.ts`): `useEnginePreview`, `EXAMPLE_RENDERERS` och
+  `engineTemplateVariables` tar sorten. Förhandsgranskningen ritar PDF:en ur
+  ärendedokumentets exempel och kompilerar **strikt**, så ett felstavat fält
+  fångas när mallen skrivs; Spara går bara när mallen går att rita.
+  Variabellistan är HTML-mallarnas grupper, brevfälten (`recipientLines`,
+  byråns telefon, webbplats, bankgiro, momsregistreringsnummer, `logo`,
+  `footerSeal`), hjälpfunktionerna och delarna `stilar`, `dokumentstilar`,
+  `brevhuvud` och `sidfot`.
+- **"Ny mall"** börjar med skelettet `arendedokument` (`NY_ARENDEDOKUMENTMALL`:
+  brevhuvud, fönsteradress, sidfot, en rubrik och ett stycke) och sparar med
+  `markup: "LAYOUT"`. En HTML-mall som öppnas visas omgjord
+  (`storedTemplateAsLayout`) och sparas i layoutspråket; går den inte att göra
+  om visas orsaken i redigeraren och i listan.
+- **Uppstartsfyllningen** "dokumentmallar i layoutspråket"
+  (`server/jobs/layout-templates-backfill.ts`, i `STARTUP_BACKFILLS`, tas bort
+  senast 2027-03-31): för varje byrå görs varje levande mall utan `engine_key`
+  och utan `markup` om med `layoutTemplateFromHtml`. Går det skapas en **ny**
+  rad i layoutspråket (uuid, samma namn, beskrivning, kategori och skapare,
+  `markup = 'LAYOUT'`) och den gamla raden **mjukraderas** (`deleted_at`), i en
+  transaktion genom repona (ADR 0020), så att originalet finns kvar i
+  databasen. Går det inte lämnas mallen orörd. Fyllningen skriver aldrig över en
+  mall, rör inte motormallar eller raderade rader och är idempotent. Loggen
+  säger bara antal (`N gjorda om, M kvar i HTML, K fel`); ett fel för en mall
+  stoppar inte de andra. En ändring som en offline-klient köade på en HTML-mall
+  som sedan gjorts om får `NOT_FOUND` vid uppspelningen och syns i kön som i dag.
+- **"Skapa nytt dokument":** övergången är borttagen. En mall som är HTML går
+  inte att välja, och under mallväljaren står "N mallar är skrivna i HTML och
+  behöver skrivas om i Dokumentmallar." (bara när N > 0).
+
+#### Konsekvenser
+
+- \+ Ett mallspråk för alla dokument; HTML-vägen är borta (§6 klar).
+- \+ Inget går förlorat: originalet ligger kvar mjukraderat, och en mall som
+  inte går att göra om står kvar med orsaken.
+- − En mall med något omvandlaren inte klarar (tabell, bild …) skrivs om för
+  hand innan den går att välja i "Skapa nytt dokument".
+- − En backad release visar en layoutmall som text i den gamla HTML-vägen tills
+  nästa release; inget går förlorat.

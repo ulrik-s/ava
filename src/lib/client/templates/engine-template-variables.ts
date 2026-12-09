@@ -1,6 +1,8 @@
 /**
- * Mallredigerarens variabler för en motormall (#2314, ADR 0042): vy-modellens
- * fält för dokumentet, motorns hjälpfunktioner och delarna (`{{> namn}}`).
+ * Mallredigerarens variabler för en motormall (#2314, ADR 0042) och ett
+ * ärendedokument (#2410): vy-modellens fält för dokumentet, motorns
+ * hjälpfunktioner och delarna (`{{> namn}}`). Ärendedokumentets fält är
+ * HTML-mallarnas grupper och brevfälten (`MatterDocumentView`).
  * Som HTML-mallarnas lista (`template-variables.ts`) visar den bara det som
  * fylls i: `template-variables.test.ts` renderar varje fält mot exemplet
  * (`template-examples.ts`). Hjälpfunktionernas beskrivningar typas ur
@@ -8,10 +10,10 @@
  */
 
 import type { DOCUMENT_HELPERS } from "@/lib/client/documents/compile-template";
+import type { TemplateKind } from "@/lib/shared/documents/template-source";
 import { STANDARD_TEMPLATES } from "@/lib/shared/documents/templates/standard";
-import type { DocumentEngineKey } from "@/lib/shared/schemas/enums";
 import {
-  helperVariables, TEMPLATE_HELPER_ARGS, TEMPLATE_HELPER_DESCRIPTIONS, TEMPLATE_HELPER_GROUP,
+  helperVariables, TEMPLATE_HELPER_ARGS, TEMPLATE_HELPER_DESCRIPTIONS, TEMPLATE_HELPER_GROUP, TEMPLATE_VARIABLES,
   type TemplateVariable, type TemplateVariableGroup,
 } from "./template-variables";
 
@@ -36,6 +38,7 @@ export const DOCUMENT_PARTS_GROUP = "Delar";
 /** Vad varje del i standardmallarna ritar. */
 export const DOCUMENT_PART_DESCRIPTIONS: Readonly<Record<string, string>> = {
   stilar: "De namngivna stilarna — först i <document>",
+  dokumentstilar: "Rubrikernas stilar rubrik1–rubrik3",
   brevhuvud: "Loggan och mottagarens adress i fönsterkuvertets läge",
   betalningsuppgifter: "Rubriken med nummer, uppgiftsblocket och dröjsmålsräntan",
   avrakning: "Avräkningstabellen med totalraden",
@@ -54,6 +57,17 @@ export const DOCUMENT_PART_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "kr-sidnummer": "Sida N nederst från sida 2",
   "kr-arbetsredogorelse": "Arbetsredogörelsen: tiden per kategori och utläggen",
 };
+
+/** Brevfälten som fakturan och ärendedokumenten delar (`FakturaLetterFields`). */
+const LETTER_FIELDS: readonly TemplateVariable[] = [
+  { key: "recipientLines", desc: "Mottagarens namn och adress, en rad per rad (loop)" },
+  { key: "organizationVatNumber", desc: "Byråns momsregistreringsnummer" },
+  { key: "organizationPhone", desc: "Byråns telefon" },
+  { key: "organizationWebsite", desc: "Byråns webbplats" },
+  { key: "organizationBankgiro", desc: "Bankgiro" },
+  { key: "logo", desc: "Byråns logga — <image src=\"logo\"/> (använd med #if)" },
+  { key: "footerSeal", desc: "Sigillet i sidfoten — <image src=\"seal\"/> (använd med #if)" },
+];
 
 const FAKTURA_FIELDS: readonly TemplateVariableGroup[] = [
   {
@@ -79,16 +93,10 @@ const FAKTURA_FIELDS: readonly TemplateVariableGroup[] = [
     group: "Mottagare och byrå",
     vars: [
       { key: "recipient", desc: "Mottagarens namn" },
-      { key: "recipientLines", desc: "Mottagarens namn och adress, en rad per rad (loop)" },
       { key: "clientName", desc: "Klientens namn" },
       { key: "organizationName", desc: "Byråns namn" },
       { key: "organizationOrgNumber", desc: "Byråns org.nummer" },
-      { key: "organizationVatNumber", desc: "Byråns momsregistreringsnummer" },
-      { key: "organizationPhone", desc: "Byråns telefon" },
-      { key: "organizationWebsite", desc: "Byråns webbplats" },
-      { key: "organizationBankgiro", desc: "Bankgiro" },
-      { key: "logo", desc: "Byråns logga — <image src=\"logo\"/> (använd med #if)" },
-      { key: "footerSeal", desc: "Sigillet i sidfoten — <image src=\"seal\"/> (använd med #if)" },
+      ...LETTER_FIELDS,
     ],
   },
   {
@@ -195,24 +203,41 @@ const KOSTNADSRAKNING_FIELDS: readonly TemplateVariableGroup[] = [
   },
 ];
 
-/** Vy-modellens fält per motordokument, i panelens ordning. */
-export const ENGINE_FIELD_GROUPS: Readonly<Record<DocumentEngineKey, readonly TemplateVariableGroup[]>> = {
+/** Ärendedokumentets fält (#2410): HTML-mallarnas grupper och brevfälten som delarna läser. */
+const ARENDEDOKUMENT_FIELDS: readonly TemplateVariableGroup[] = [
+  ...TEMPLATE_VARIABLES.filter((g) => g.group !== TEMPLATE_HELPER_GROUP),
+  { group: "Brevet", vars: LETTER_FIELDS },
+];
+
+/** Vy-modellens fält per sort, i panelens ordning. */
+export const ENGINE_FIELD_GROUPS: Readonly<Record<TemplateKind, readonly TemplateVariableGroup[]>> = {
   FAKTURA: FAKTURA_FIELDS,
   KOSTNADSRAKNING: KOSTNADSRAKNING_FIELDS,
+  ARENDEDOKUMENT: ARENDEDOKUMENT_FIELDS,
 };
 
-function partVariables(key: DocumentEngineKey): TemplateVariable[] {
-  return Object.keys(STANDARD_TEMPLATES[key].source.partials).map((name) => ({
+/**
+ * Delarna en mall av sorten når: standardmallens, och för ett ärendedokument
+ * de som ritas ur ärendets vy (inte fakturans betalningsuppgifter och avräkning).
+ */
+const PART_NAMES: Readonly<Record<TemplateKind, readonly string[]>> = {
+  FAKTURA: Object.keys(STANDARD_TEMPLATES.FAKTURA.source.partials),
+  KOSTNADSRAKNING: Object.keys(STANDARD_TEMPLATES.KOSTNADSRAKNING.source.partials),
+  ARENDEDOKUMENT: ["stilar", "dokumentstilar", "brevhuvud", "sidfot"],
+};
+
+function partVariables(kind: TemplateKind): TemplateVariable[] {
+  return PART_NAMES[kind].map((name) => ({
     key: `{{> ${name}}}`,
     desc: DOCUMENT_PART_DESCRIPTIONS[name] ?? "Del ur AVA:s standardmall",
   }));
 }
 
-/** Variablerna som redigeraren visar för en motormall: fälten, hjälpfunktionerna och delarna. */
-export function engineTemplateVariables(key: DocumentEngineKey): readonly TemplateVariableGroup[] {
+/** Variablerna som redigeraren visar för en mall av sorten: fälten, hjälpfunktionerna och delarna. */
+export function engineTemplateVariables(kind: TemplateKind): readonly TemplateVariableGroup[] {
   return [
-    ...ENGINE_FIELD_GROUPS[key],
+    ...ENGINE_FIELD_GROUPS[kind],
     { group: TEMPLATE_HELPER_GROUP, vars: helperVariables(DOCUMENT_HELPER_DESCRIPTIONS, DOCUMENT_HELPER_ARGS) },
-    { group: DOCUMENT_PARTS_GROUP, vars: partVariables(key) },
+    { group: DOCUMENT_PARTS_GROUP, vars: partVariables(kind) },
   ];
 }

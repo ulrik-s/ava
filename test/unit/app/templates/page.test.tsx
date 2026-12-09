@@ -12,6 +12,8 @@ import { renderWithSeededTrpc, seedDataTable, seedQuery } from "../../../helpers
 /** Mallarna i cachen (`documentTemplate.list`); `undefined` = frågan laddar. */
 let templates: Array<Record<string, unknown>> | undefined;
 let deleteTemplate: TrpcHandlers[string];
+/** Mallarnas innehåll för `documentTemplate.getById` (#2410), per id. */
+let contents: Record<string, string> = {};
 const routerPush = vi.fn();
 
 vi.mock("next/navigation", () => ({
@@ -22,7 +24,14 @@ vi.mock("next/navigation", () => ({
 function renderPage() {
   return renderWithSeededTrpc(
     <TemplatesPage />,
-    { "documentTemplate.list": templates === undefined ? never : () => templates, "documentTemplate.delete": (i) => deleteTemplate(i) },
+    {
+      "documentTemplate.list": templates === undefined ? never : () => templates,
+      "documentTemplate.delete": (i) => deleteTemplate(i),
+      "documentTemplate.getById": (i) => {
+        const { id } = i as { id: string };
+        return { id, name: "Mall", content: contents[id] ?? "<p>Hej</p>" };
+      },
+    },
     (t, qc) => {
       seedDataTable("list.templates", undefined, { id: "u1", role: "LAWYER" })(t, qc);
       if (templates !== undefined) seedQuery(qc, t.documentTemplate.list.queryKey(), templates);
@@ -41,6 +50,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   templates = undefined;
   deleteTemplate = () => ({ id: "t1" });
+  contents = {};
 });
 
 describe("TemplatesPage", () => {
@@ -196,5 +206,36 @@ describe("TemplatesPage — radklick och borttagning (#1904)", () => {
     renderPage();
     confirmFirstDelete();
     expect(await screen.findByRole("button", { name: "Tar bort…" })).toBeDisabled();
+  });
+});
+
+describe("TemplatesPage — mallar som fortfarande är HTML (#2410)", () => {
+  const row = (id: string, extra: Record<string, unknown> = {}) => ({
+    id, name: `Mall ${id}`, description: null, category: null, createdBy: null, updatedAt: new Date().toISOString(), ...extra,
+  });
+  const NOTE = /Skriven i HTML och kunde inte göras om automatiskt/;
+
+  it("en HTML-mall som inte går att göra om visas med orsaken", async () => {
+    templates = [row("t1")];
+    contents = { t1: "<table></table>" };
+    renderPage();
+    expect(await screen.findByText(NOTE)).toHaveTextContent(
+      "Skriven i HTML och kunde inte göras om automatiskt (Mallen innehåller <table>, som inte kan göras om till layoutspråket). Öppna den för att skriva om den.",
+    );
+  });
+
+  it("en HTML-mall som går att göra om får ingen rad", async () => {
+    templates = [row("t1")];
+    const { fake } = renderPage();
+    await waitFor(() => expect(fake.calls.some((c) => c.path === "documentTemplate.getById")).toBe(true));
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+  });
+
+  it("en mall i layoutspråket eller en motormall hämtas inte och får ingen rad", async () => {
+    templates = [row("t1", { markup: "LAYOUT" }), row("t2", { engineKey: "FAKTURA", basedOnVersion: 1 })];
+    const { fake } = renderPage();
+    await screen.findByText("Mall t1");
+    expect(fake.calls.some((c) => c.path === "documentTemplate.getById")).toBe(false);
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
   });
 });

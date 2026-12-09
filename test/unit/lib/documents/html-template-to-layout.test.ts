@@ -4,8 +4,11 @@
  * går genom layouttolken.
  */
 import { describe, it, expect } from "vitest-compat";
-import { htmlTemplateToLayout, layoutTemplateFromHtml } from "@/lib/shared/documents/html-template-to-layout";
+import {
+  htmlTemplateToLayout, layoutTemplateFromHtml, notConvertedText, storedTemplateAsLayout,
+} from "@/lib/shared/documents/html-template-to-layout";
 import { buildLayout } from "@/lib/shared/documents/layout-build";
+import { templateKind } from "@/lib/shared/documents/template-source";
 import { ARENDEDOKUMENT_PARTIALS, stycke } from "@/lib/shared/documents/templates/arendedokument";
 
 const P = (inner: string, indent = 0): string => stycke(inner, indent);
@@ -118,5 +121,32 @@ describe("layoutTemplateFromHtml", () => {
 
   it("ger orsaken när kroppen inte går att göra om", () => {
     expect(layoutTemplateFromHtml("x", "<table></table>")).toEqual({ ok: false, reason: "Mallen innehåller <table>, som inte kan göras om till layoutspråket." });
+  });
+});
+
+describe("storedTemplateAsLayout (#2410)", () => {
+  it("en mall i layoutspråket och en motormall står som de är", () => {
+    expect(storedTemplateAsLayout({ name: "x", content: "<document/>", markup: "LAYOUT" })).toEqual({ ok: true, markup: "<document/>" });
+    expect(storedTemplateAsLayout({ name: "x", content: "<document/>", engineKey: "FAKTURA" })).toEqual({ ok: true, markup: "<document/>" });
+  });
+
+  it("en HTML-mall görs om, eller ger orsaken", () => {
+    expect(storedTemplateAsLayout({ name: "Brev", content: "<p>Hej</p>", markup: null })).toEqual(layoutTemplateFromHtml("Brev", "<p>Hej</p>"));
+    expect(storedTemplateAsLayout({ name: "x", content: "<table></table>" })).toMatchObject({ ok: false });
+  });
+});
+
+describe("notConvertedText (#2410)", () => {
+  it("orsaken inom parentes, utan sin egen punkt", () => {
+    expect(notConvertedText("Mallen innehåller <table>.")).toBe("Skriven i HTML och kunde inte göras om automatiskt (Mallen innehåller <table>).");
+    expect(notConvertedText("utan punkt")).toBe("Skriven i HTML och kunde inte göras om automatiskt (utan punkt).");
+  });
+});
+
+describe("templateKind (#2410)", () => {
+  it("motordokumentet, annars ett ärendedokument", () => {
+    expect(templateKind({ engineKey: "KOSTNADSRAKNING" })).toBe("KOSTNADSRAKNING");
+    expect(templateKind({ engineKey: null })).toBe("ARENDEDOKUMENT");
+    expect(templateKind({})).toBe("ARENDEDOKUMENT");
   });
 });
