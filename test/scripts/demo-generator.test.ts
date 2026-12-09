@@ -85,6 +85,15 @@ describe("demo-generator — populate (org/users/contacts via tRPC)", () => {
     expect(settings.travelPlaces).toEqual([place]);
   });
 
+  it("en mall i layoutspråket behåller sitt språk (#2409)", async () => {
+    const seed: SeedDataset = { ...tinySeed, documentTemplates: [{ ...tinySeed.documentTemplates[0], content: "<document></document>", markup: "LAYOUT" }] };
+    const target = createGitTarget({ principal: ADMIN, writeBack: async () => {} });
+    await populate(target.caller, seed);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const list = await (target.caller as any).documentTemplate.list();
+    expect(list.map((t: { markup: unknown }) => t.markup)).toEqual(["LAYOUT"]);
+  });
+
   it("läsbar via samma caller (org-scopad list ser kontakten)", async () => {
     const target = createGitTarget({ principal: ADMIN, writeBack: async () => {} });
     await populate(target.caller, tinySeed);

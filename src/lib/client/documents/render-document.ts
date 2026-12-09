@@ -34,6 +34,11 @@ export interface RenderDocumentInput {
   date: Date;
   /** Hur texten görs ritbar (`plain` om det utelämnas). */
   textMode?: TextMode;
+  /**
+   * Strikt kompilering (standard): ett fält som saknas är ett fel. `false` när
+   * ett ärendedokument skapas (#2407): en uppgift som saknas blir tom text.
+   */
+  strict?: boolean;
 }
 
 /**
@@ -134,5 +139,5 @@ export async function drawLayoutPdf(layout: LayoutDocument, images: RenderDocume
 
 /** Rendera en dokumentmall till PDF. Fel i mallen blir `LayoutError` med rad och element. */
 export async function renderDocumentPdf(input: RenderDocumentInput): Promise<Uint8Array> {
-  return drawLayoutPdf(buildLayout(compileDocumentMarkup(input.source, input.context)), input.images, input.date, input.textMode);
+  return drawLayoutPdf(buildLayout(compileDocumentMarkup(input.source, input.context, { strict: input.strict ?? true })), input.images, input.date, input.textMode);
 }

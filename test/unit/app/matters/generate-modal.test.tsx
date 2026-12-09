@@ -1,22 +1,21 @@
 /**
- * Tester för `GenerateModal` (#27) — klientsidig dokument-generering per ärende.
- *
- * Täcker mall-/mottagar-/format-väljarna + hela generera-orkestreringen
- * (handleGenerate → runGenerate → buildTemplateContext → generateOneDoc → register):
- * ett dokument per vald mottagare (eller ett generellt utan val), fel-
- * hantering (mall utan innehåll) och laddnings-/tom-tillstånd. DOM-globaler
- * som happy-dom saknar (URL.createObjectURL, window.open) och FSA-skrivningen
- * stubbas; renderHandlebars mockas till en fast HTML-sträng.
+ * Tester för `GenerateModal` (#27, #2409) — "Skapa nytt dokument" ur
+ * dokumentmotorn: Word (förvalt) eller PDF, ett dokument per vald mottagare
+ * (eller ett utan mottagare), registrerat med `document.register` och sparat
+ * med `persistGeneratedDoc`. Mallen hämtas med `documentTemplate.getById` och
+ * ritas på riktigt; bara sparandet i webbläsaren stubbas.
  */
 
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest-compat";
 import { GenerateModal } from "@/app/matters/[id]/_generate-modal";
+import { arendedokument, stycke } from "@/lib/shared/documents/templates/arendedokument";
 import { asId } from "@/lib/shared/schemas/ids";
+import { zipText } from "../../../helpers/docx-zip";
 import { fakeTrpcLink, invalidatedPaths, testQueryClient, TrpcTestProvider, type FakeTrpcLink } from "../../../helpers/trpc-fake";
 
-interface Tpl { id: string; name: string; category: string | null; content: string | null }
+interface Tpl { id: string; name: string; category: string | null; content: string; engineKey: string | null; markup: string | null }
 let templatesData: Tpl[] | undefined;
 let templatesLoading = false;
 /** Svaret på `document.register`; ett löfte som aldrig löses håller skapandet igång. */
@@ -25,30 +24,39 @@ let matterData: unknown;
 let orgData: unknown;
 let officesData: unknown;
 let userData: unknown;
-/** Renderingen: en fast HTML-sträng, eller (i kontexttestet) riktig Handlebars. */
-let renderImpl: (tpl: string, ctx: Record<string, unknown>) => string = () => "<!doctype html><html><body>dokument</body></html>";
-vi.mock("@/lib/client/kostnadsrakning/render-handlebars", () => ({
-  renderHandlebars: (tpl: string, ctx: Record<string, unknown>) => renderImpl(tpl, ctx),
+interface Persisted { id: string; storagePath: string; fileName: string; mimeType: string; bytes: Uint8Array }
+const persisted: Persisted[] = [];
+vi.mock("@/lib/client/demo/persist-generated-doc", () => ({
+  persistGeneratedDoc: (doc: Persisted): Promise<void> => { persisted.push(doc); return Promise.resolve(); },
 }));
-vi.mock("@/lib/client/fsa/handle-store", () => ({ loadHandle: async () => null }));
-vi.mock("@/lib/client/fsa/fs-adapter", () => ({
-  FsaIsoGitAdapter: class { writeFile = async (): Promise<void> => {}; },
-}));
+
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const DAY = String.raw`\d{4}-\d{2}-\d{2}`;
 
 const contacts: ComponentProps<typeof GenerateModal>["contacts"] = [
   { id: "mc1", role: "MOTPART", contact: { id: "c1", name: "Bob Motpart", email: "bob@x.se" } },
   { id: "mc2", role: "VITTNE", contact: { id: "c2", name: "Cilla Vittne" } },
 ];
 
+const layoutTemplate = (id: string, name: string, kropp: string): Tpl =>
+  ({ id, name, category: null, content: arendedokument(name, kropp), engineKey: null, markup: "LAYOUT" });
+
 /** Mallistan; `templatesLoading` håller frågan öppen. */
 function templatesAnswer(): unknown {
-  return templatesLoading ? new Promise(() => {}) : templatesData;
+  return templatesLoading ? new Promise(() => {}) : templatesData?.map(({ content: _content, ...row }) => row);
+}
+
+function templateById(input: unknown): unknown {
+  const id = typeof input === "object" && input !== null && "id" in input ? input.id : undefined;
+  return templatesData?.find((t) => t.id === id);
 }
 
 /** Renderar dialogen mot en fejkad tRPC-länk och väntar tills ärendets data har hämtats. */
 async function renderModal(props: Partial<ComponentProps<typeof GenerateModal>> = {}) {
   const fake = fakeTrpcLink({
     "documentTemplate.list": templatesAnswer,
+    "documentTemplate.getById": templateById,
     "matter.getById": () => matterData,
     "organization.getSettings": () => orgData,
     "organization.listOffices": () => officesData,
@@ -67,19 +75,27 @@ async function renderModal(props: Partial<ComponentProps<typeof GenerateModal>> 
 }
 
 /** Indata till `document.register`, i anropsordning. */
-function registered(fake: FakeTrpcLink): unknown[] {
-  return fake.calls.filter((c) => c.path === "document.register").map((c) => c.input);
+function registered(fake: FakeTrpcLink): Array<Record<string, unknown>> {
+  return fake.calls.filter((c) => c.path === "document.register").map((c) => (typeof c.input === "object" && c.input !== null ? { ...c.input } : {}));
+}
+
+function choose(templateId: string): void {
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: templateId } });
+  fireEvent.click(screen.getByRole("button", { name: "Skapa" }));
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  persisted.length = 0;
   templatesLoading = false;
   registerAnswer = () => ({});
   templatesData = [
-    { id: "t1", name: "Fullmakt", category: "Avtal", content: "<body>{{matter.matterNumber}}</body>" },
-    { id: "t-empty", name: "Tom mall", category: null, content: null },
+    layoutTemplate("t1", "Fullmakt", stycke("Ärende {{matter.matterNumber}} · {{organization.phone}} · {{klient.email}} · {{recipient.address}}")),
+    { id: "t-html", name: "Brev", category: "Allmänt", content: "<h1>Brev</h1><p>Mål {{matter.matterNumber}}</p>", engineKey: null, markup: null },
+    { id: "t-table", name: "Tabellmall", category: null, content: "<table><tr><td>x</td></tr></table>", engineKey: null, markup: null },
+    layoutTemplate("t-fel", "Trasig", "<text><rule/></text>"),
+    { id: "t-faktura", name: "Byråns faktura", category: null, content: "x", engineKey: "FAKTURA", markup: null },
   ];
-  renderImpl = () => "<!doctype html><html><body>dokument</body></html>";
   matterData = {
     id: "m1", matterNumber: "2026-0001", title: "Tvist mot motpart", matterType: "Brottmål",
     status: "ACTIVE", createdAt: "2026-01-10T09:00:00Z",
@@ -92,9 +108,6 @@ beforeEach(() => {
   orgData = { name: "Byrå AB", orgNumber: "556677-8899", address: "Storgatan 1", email: "info@byra.se", phone: "08-555 00" };
   officesData = [];
   userData = { name: "Karin Advokat", title: "Advokat" };
-
-  globalThis.URL.createObjectURL = vi.fn(() => "blob:fake");
-  globalThis.URL.revokeObjectURL = vi.fn();
   window.open = vi.fn();
 });
 
@@ -105,6 +118,22 @@ describe("GenerateModal — vyer", () => {
     expect(screen.getByText("Mall")).toBeInTheDocument();
     expect(screen.getByText(/Mottagare \(0\)/)).toBeInTheDocument();
     expect(screen.getByText("Format")).toBeInTheDocument();
+  });
+
+  it("formaten är Word (förvalt) och PDF; inget HTML-val", async () => {
+    await renderModal();
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: "Word" }).checked).toBe(true);
+    const pdf = screen.getByRole<HTMLInputElement>("radio", { name: "PDF" });
+    expect(pdf.checked).toBe(false);
+    fireEvent.click(pdf);
+    expect(pdf.checked).toBe(true);
+    expect(screen.queryByText(/HTML-fil|via utskrift/)).not.toBeInTheDocument();
+  });
+
+  it("motormallarna (faktura, kostnadsräkning) står inte bland mallarna", async () => {
+    await renderModal();
+    expect(screen.getByRole("option", { name: "Fullmakt" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Byråns faktura" })).not.toBeInTheDocument();
   });
 
   it("visar laddtext medan mallar hämtas", async () => {
@@ -127,27 +156,87 @@ describe("GenerateModal — vyer", () => {
 });
 
 describe("GenerateModal — generering", () => {
-  it("utan vald mottagare → ETT generellt dokument registreras + stänger", async () => {
+  it("utan vald mottagare → ETT Word-dokument registreras och sparas med samma id och bytes, och dialogen stängs", async () => {
     const onClose = vi.fn();
     const { fake, invalidate } = await renderModal({ onClose });
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "t1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Skapa" }));
-    await waitFor(() => expect(registered(fake)).toHaveLength(1));
-    expect(window.open).toHaveBeenCalled();
-    expect(registered(fake)).toEqual([expect.objectContaining({ matterId: "m1", mimeType: "text/html; charset=utf-8" })]);
+    choose("t1");
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const [doc] = registered(fake);
+    expect(registered(fake)).toHaveLength(1);
+    expect(doc).toMatchObject({ matterId: "m1", mimeType: DOCX_MIME, fileName: expect.stringMatching(new RegExp(`^Fullmakt ${DAY}\\.docx$`)) });
+    expect(String(doc?.id)).toMatch(UUID);
+    expect(persisted).toHaveLength(1);
+    expect(persisted[0]).toMatchObject({ id: doc?.id, storagePath: doc?.storagePath, fileName: doc?.fileName, mimeType: DOCX_MIME });
+    expect(persisted[0]?.bytes.byteLength).toBe(doc?.sizeBytes);
+    expect(zipText(persisted[0]?.bytes ?? new Uint8Array(), "word/document.xml")).toContain("Ärende 2026-0001");
+    expect(window.open).not.toHaveBeenCalled();
     expect(invalidatedPaths(invalidate)).toEqual(["document.tree {\"matterId\":\"m1\"}"]);
   });
 
-  it("två valda mottagare → ETT dokument per mottagare", async () => {
+  it("två valda mottagare → ETT dokument per mottagare, med mottagarens namn i filnamnet", async () => {
     const { fake } = await renderModal();
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "t1" } });
     const boxes = screen.getAllByRole("checkbox");
     fireEvent.click(boxes[0]!);
     fireEvent.click(boxes[1]!);
     expect(screen.getByText(/Mottagare \(2\)/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Skapa" }));
-    await waitFor(() => expect(registered(fake)).toHaveLength(2));
+    choose("t1");
+    await waitFor(() => expect(persisted).toHaveLength(2));
+    expect(registered(fake).map((d) => d.fileName)).toEqual([
+      expect.stringMatching(new RegExp(`^Fullmakt Bob Motpart ${DAY}\\.docx$`)),
+      expect.stringMatching(new RegExp(`^Fullmakt Cilla Vittne ${DAY}\\.docx$`)),
+    ]);
+  });
+
+  it("en vald mottagare: byråns telefon, klientens e-post och mottagarens adress finns i dokumentet (#2118)", async () => {
+    await renderModal();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Bob Motpart/ }));
+    choose("t1");
+    await waitFor(() => expect(persisted).toHaveLength(1));
+    expect(zipText(persisted[0]?.bytes ?? new Uint8Array(), "word/document.xml")).toContain("08-555 00 · anna@klient.se · Motpartsvägen 9");
+  });
+
+  it("PDF ger en riktig PDF med mime application/pdf", async () => {
+    const { fake } = await renderModal();
+    fireEvent.click(screen.getByRole("radio", { name: "PDF" }));
+    choose("t1");
+    await waitFor(() => expect(persisted).toHaveLength(1));
+    expect(registered(fake)[0]).toMatchObject({ mimeType: "application/pdf", fileName: expect.stringMatching(/\.pdf$/), storagePath: expect.stringMatching(/\.pdf$/) });
+    expect(new TextDecoder().decode(persisted[0]?.bytes.slice(0, 5))).toBe("%PDF-");
+  });
+
+  it("en mall som fortfarande är HTML görs om och ger ett dokument", async () => {
+    await renderModal();
+    choose("t-html");
+    await waitFor(() => expect(persisted).toHaveLength(1));
+    expect(zipText(persisted[0]?.bytes ?? new Uint8Array(), "word/document.xml")).toContain("Mål 2026-0001");
+  });
+
+  it("en HTML-mall som inte går att göra om ger orsaken och hänvisningen till Dokumentmallar; inget skapas", async () => {
+    const onClose = vi.fn();
+    const { fake } = await renderModal({ onClose });
+    choose("t-table");
+    await screen.findByText("Mallen innehåller <table>, som inte kan göras om till layoutspråket. Mallen behöver skrivas om under Dokumentmallar.");
+    expect(registered(fake)).toEqual([]);
+    expect(persisted).toEqual([]);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("ett fel i mallen visas med rad och element; inget dokument skapas, inte heller för den första mottagaren", async () => {
+    const { fake } = await renderModal();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Bob Motpart/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Cilla Vittne/ }));
+    choose("t-fel");
+    await screen.findByText(/^Rad \d+: <text> får bara innehålla text, <b>, <i>, <u> och <br\/>, inte <rule>\.$/);
+    expect(registered(fake)).toEqual([]);
+    expect(persisted).toEqual([]);
+  });
+
+  it("ärendet utan data → felmeddelande, inget skapas", async () => {
+    matterData = null;
+    const { fake } = await renderModal();
+    choose("t1");
+    await screen.findByText("Ärendedata kunde inte laddas.");
+    expect(registered(fake)).toEqual([]);
   });
 
   it("av/på-toggle av mottagare uppdaterar antalet", async () => {
@@ -159,44 +248,11 @@ describe("GenerateModal — generering", () => {
     expect(screen.getByText(/Mottagare \(0\)/)).toBeInTheDocument();
   });
 
-  it("mall utan innehåll → felmeddelande, stänger inte", async () => {
-    const onClose = vi.fn();
-    const { fake } = await renderModal({ onClose });
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "t-empty" } });
-    fireEvent.click(screen.getByRole("button", { name: "Skapa" }));
-    await waitFor(() => expect(screen.getByText("Mallen saknar innehåll.")).toBeInTheDocument());
-    expect(registered(fake)).toEqual([]);
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
-  it("en vald mottagare: byråns telefon, klientens e-post och mottagarens adress finns i dokumentet (#2118)", async () => {
-    const Handlebars = (await import("handlebars")).default;
-    renderImpl = (tpl, ctx) => Handlebars.compile(tpl)(ctx);
-    const blobs: Blob[] = [];
-    globalThis.URL.createObjectURL = vi.fn((b: Blob) => { blobs.push(b); return "blob:fake"; });
-    templatesData = [{ id: "t1", name: "Brev", category: null, content: "<body>{{organization.phone}}|{{klient.email}}|{{recipient.address}}</body>" }];
-    const { fake } = await renderModal();
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "t1" } });
-    fireEvent.click(screen.getByRole("checkbox", { name: /Bob Motpart/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Skapa" }));
-    await waitFor(() => expect(registered(fake)).toHaveLength(1));
-    expect(await blobs[0]?.text()).toContain("08-555 00|anna@klient.se|Motpartsvägen 9");
-    expect(registered(fake)).toEqual([expect.objectContaining({ fileName: expect.stringContaining("Brev Bob Motpart") })]);
-  });
-
   it("knappen heter Skapar… och är avstängd medan dokumentet skapas (#2385)", async () => {
     registerAnswer = () => new Promise(() => {});
     await renderModal();
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "t1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Skapa" }));
+    choose("t1");
     const pending = await screen.findByRole("button", { name: "Skapar…" });
     expect(pending).toBeDisabled();
-  });
-
-  it("format docx går att välja", async () => {
-    await renderModal();
-    const docx = screen.getByRole<HTMLInputElement>("radio", { name: /HTML-fil/ });
-    fireEvent.click(docx);
-    expect(docx.checked).toBe(true);
   });
 });

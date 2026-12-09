@@ -3,10 +3,10 @@
  * och ritas till PDF och Word ur ärendedokumentets exempel, utan fel.
  */
 import { describe, it, expect } from "vitest-compat";
+import { arendedokumentInput } from "@/lib/client/documents/arendedokument-input";
 import { renderDocumentDocx } from "@/lib/client/documents/render-document-docx";
 import { arendedokumentExampleView, renderArendedokumentExample } from "@/lib/client/documents/template-examples";
 import { layoutTemplateFromHtml } from "@/lib/shared/documents/html-template-to-layout";
-import { ARENDEDOKUMENT_PARTIALS } from "@/lib/shared/documents/templates/arendedokument";
 import { zipText } from "../../../helpers/docx-zip";
 
 /** Seedens HTML-mallar som de stod före #2409. */
@@ -25,11 +25,7 @@ describe("seedens HTML-mallar i motorn", () => {
       if (!converted.ok) throw new Error(converted.reason);
       const pdf = await renderArendedokumentExample(converted.markup);
       expect(new TextDecoder().decode(pdf.slice(0, 5))).toBe("%PDF-");
-      const view = arendedokumentExampleView();
-      const docx = renderDocumentDocx({
-        source: { template: converted.markup, partials: ARENDEDOKUMENT_PARTIALS }, context: view,
-        images: { logo: view.logo, seal: view.footerSeal }, date: new Date(0),
-      });
+      const docx = renderDocumentDocx(arendedokumentInput(converted.markup, arendedokumentExampleView(), new Date(0), true));
       const xml = zipText(docx, "word/document.xml");
       expect(xml).toContain(`>${/<h1>(.*?)<\/h1>/.exec(html)?.[1] ?? "?"}</w:t>`);
       if (html.includes("matterNumber")) expect(xml).toContain("2026-0001");

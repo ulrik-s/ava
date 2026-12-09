@@ -13,11 +13,11 @@ import { buildMatterDocumentView, type MatterDocumentView } from "@/lib/client/t
 import { buildInvoiceSpecification } from "@/lib/shared/billing/invoice-specification";
 import { buildKostnadsrakningContext, type KostnadsrakningResult } from "@/lib/shared/billing/kostnadsrakning";
 import type { DocumentTemplateSource } from "@/lib/shared/documents/template-source";
-import { ARENDEDOKUMENT_PARTIALS } from "@/lib/shared/documents/templates/arendedokument";
 import { templateSourceFor } from "@/lib/shared/documents/templates/standard";
 import { orgImageSchema } from "@/lib/shared/org-image";
 import type { DocumentEngineKey } from "@/lib/shared/schemas/enums";
 import { asId } from "@/lib/shared/schemas/ids";
+import { arendedokumentInput } from "./arendedokument-input";
 import { renderFakturaPdf } from "./faktura-pdf";
 import { renderDocumentPdf } from "./render-document";
 
@@ -137,9 +137,5 @@ export function renderTemplateExample(key: DocumentEngineKey, content: string): 
  * `LayoutError`, liksom ett fel i mallen.
  */
 export function renderArendedokumentExample(content: string): Promise<Uint8Array> {
-  const view = arendedokumentExampleView();
-  return renderDocumentPdf({
-    source: { template: content, partials: ARENDEDOKUMENT_PARTIALS }, context: view,
-    images: { logo: view.logo, seal: view.footerSeal }, date: EXAMPLE_DATE, textMode: "typographic",
-  });
+  return renderDocumentPdf(arendedokumentInput(content, arendedokumentExampleView(), EXAMPLE_DATE, true));
 }

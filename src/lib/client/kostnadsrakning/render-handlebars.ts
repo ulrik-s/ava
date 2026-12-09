@@ -1,19 +1,12 @@
 "use client";
 
 /**
- * `renderHandlebars` — renderar en Handlebars-mall mot en kontext med det
- * **fulla** `handlebars`-biblioteket, **statiskt importerat** (inga dynamiska
- * imports). Bundle-storlek är underordnat full mall-fidelitet.
- *
- * Ersatte tidigare en egen mini-renderer (bara `{{var}}`/`{{#if}}`/`{{#each}}`).
- * Full Handlebars ger helpers, partials, `{{{oescapat}}}`, kommentarer m.m.
- * som byrå-författade mallar kan behöva.
- *
- * OBS standard-Handlebars-semantik: parent-scope inuti `{{#each}}` nås via
- * `{{../var}}` (den gamla mini-renderern gjorde det implicit).
+ * Mallarnas hjälpfunktioner (`TEMPLATE_HELPERS`). Dokumentmotorn
+ * (`compileDocumentMarkup`) använder dem för alla mallar; HTML-vägen med
+ * `renderHandlebars` togs bort när "Skapa nytt dokument" gick över till
+ * motorn (#2409, ADR 0042, beslut 4).
  */
 
-import Handlebars from "handlebars";
 import { toIsoDate, toSwedishLongDate } from "@/lib/shared/iso-date";
 import { formatDecimalHours, formatKr } from "@/lib/shared/kr-format";
 
@@ -60,6 +53,3 @@ export const TEMPLATE_HELPERS = {
   formatHours: (minutes: unknown): string => formatDecimalHours(Number(minutes)),
 };
 
-export function renderHandlebars(template: string, context: Record<string, unknown>): string {
-  return Handlebars.compile(template)(context, { helpers: TEMPLATE_HELPERS });
-}

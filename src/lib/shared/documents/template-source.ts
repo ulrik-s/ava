@@ -27,6 +27,6 @@ export const PAGE_COUNT_TOKEN = "";
  * en motormall (`engineKey` satt) och en mall med `markup = LAYOUT` är
  * layoutspråket, allt annat är HTML.
  */
-export function templateMarkup(t: { engineKey?: DocumentEngineKey | null; markup?: TemplateMarkup | null }): TemplateMarkup {
+export function templateMarkup(t: { engineKey?: DocumentEngineKey | null | undefined; markup?: TemplateMarkup | null | undefined }): TemplateMarkup {
   return t.engineKey || t.markup === "LAYOUT" ? "LAYOUT" : "HTML";
 }

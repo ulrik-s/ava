@@ -3,15 +3,14 @@
  * (demo/static-export har ingen /api/templates/generate-route → 404).
  *
  * Bug: GenerateModal anropade fetch("/api/templates/generate") → 404 i
- * demo → "Generering misslyckades". Nu renderas mallen i browsern via
- * buildTemplateContext + renderHandlebars.
+ * demo → "Generering misslyckades". Nu ritas mallen i browsern av
+ * dokumentmotorn (#2409) med kontexten ur buildTemplateContext.
  *
  * Kontexten (#2118) byggs ur frågornas data: ärendet, byrån, kontoren, den
  * inloggade och mottagarens kontakt-id. Inga anteckningar följer med.
  */
 
 import { describe, it, expect } from "vitest-compat";
-import { renderHandlebars } from "@/lib/client/kostnadsrakning/render-handlebars";
 import { buildTemplateContext } from "@/lib/client/templates/build-template-context";
 import { FULL, NOW, matter } from "../../../helpers/template-context-fixture";
 
@@ -100,30 +99,5 @@ describe("buildTemplateContext — today", () => {
   it("today är den svenska dagen — nyårsnatten 00:30 (23:30 UTC) är den 1 januari (#1677)", () => {
     const ctx = buildTemplateContext({ matter: matter(), now: new Date("2025-12-31T23:30:00Z") });
     expect(ctx.today).toBe("2026-01-01");
-  });
-});
-
-describe("template-rendering (context + handlebars)", () => {
-  it("renderar seed-mallens stämningsansökan korrekt", () => {
-    const ctx = buildTemplateContext({ matter: matter(), now: NOW });
-    const html = renderHandlebars("<h1>Stämningsansökan</h1><p>Mål nr: {{matter.matterNumber}}</p>", ctx);
-    expect(html).toContain("Mål nr: 2026-0001");
-    expect(html).not.toContain("{{");
-  });
-
-  it("renderar mottagaren, klienten via aliaset client och byrån", () => {
-    const html = renderHandlebars(
-      "<p>Till: {{recipient.name}}, {{recipient.address}}</p><p>{{client.name}} {{klient.email}}</p><footer>{{organization.phone}} · {{today}}</footer>",
-      buildTemplateContext({ ...FULL, now: NOW }),
-    );
-    expect(html).toContain("Till: Bo Berg, Lillgatan 2");
-    expect(html).toContain("Anna Andersson anna@x.se");
-    expect(html).toContain("08-123 · 2026-05-26");
-  });
-
-  it("saknade uppgifter blir tomma, utan fel", () => {
-    const html = renderHandlebars("<p>[{{motpart.name}}][{{organization.mainOffice.name}}][{{generatedBy.title}}]</p>",
-      buildTemplateContext({ matter: matter({ contacts: [] }), now: NOW }));
-    expect(html).toContain("[][][]");
   });
 });

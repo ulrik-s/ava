@@ -7,7 +7,7 @@
 import { describe, it, expect } from "vitest-compat";
 import { compileDocumentMarkup, DOCUMENT_HELPERS } from "@/lib/client/documents/compile-template";
 import { fakturaExampleView, kostnadsrakningExample } from "@/lib/client/documents/template-examples";
-import { renderHandlebars, TEMPLATE_HELPERS } from "@/lib/client/kostnadsrakning/render-handlebars";
+import { TEMPLATE_HELPERS } from "@/lib/client/kostnadsrakning/render-handlebars";
 import { buildTemplateContext } from "@/lib/client/templates/build-template-context";
 import {
   DOCUMENT_HELPER_DESCRIPTIONS, DOCUMENT_PART_DESCRIPTIONS, DOCUMENT_PARTS_GROUP, ENGINE_FIELD_GROUPS, engineTemplateVariables,
@@ -15,11 +15,14 @@ import {
 import {
   TEMPLATE_HELPER_DESCRIPTIONS, TEMPLATE_HELPER_GROUP, TEMPLATE_VARIABLES, type TemplateHelperName,
 } from "@/lib/client/templates/template-variables";
+import { ARENDEDOKUMENT_PARTIALS, ARENDEDOKUMENT_STANDARDMALLAR } from "@/lib/shared/documents/templates/arendedokument";
 import { STANDARD_TEMPLATES } from "@/lib/shared/documents/templates/standard";
+import { compileLoose } from "../../../helpers/compile-loose";
 import { FULL } from "../../../helpers/template-context-fixture";
 import { buildSeed } from "@/../tooling/scripts/seed-data";
 
 const ctx = buildTemplateContext(FULL);
+
 
 /** Nycklarna som är listor: de som står före `[i].` i någon annan nyckel. */
 function listKeysOf(keys: readonly string[]): Set<string> {
@@ -37,7 +40,7 @@ function templateFor(key: string, lists: ReadonlySet<string> = LIST_KEYS): strin
 
 /** Kastar med nyckelns namn när den blir tom mot kontexten. */
 function assertFilled(key: string, context: Record<string, unknown>): void {
-  if (renderHandlebars(templateFor(key), context).trim() === "") throw new Error(`Variabeln ${key} fylls inte i`);
+  if (compileLoose(templateFor(key), context).trim() === "") throw new Error(`Variabeln ${key} fylls inte i`);
 }
 
 const dataKeys = TEMPLATE_VARIABLES.filter((g) => g.group !== TEMPLATE_HELPER_GROUP).flatMap((g) => g.vars.map((v) => v.key));
@@ -86,8 +89,13 @@ describe("seedens mall Fullmakt (#2119)", () => {
   it("fylls i med klientens och användarens namn", () => {
     const fullmakt = buildSeed().documentTemplates.find((t) => t.name === "Fullmakt");
     if (typeof fullmakt?.content !== "string") throw new Error("seeden saknar Fullmakt");
-    const html = renderHandlebars(fullmakt.content, buildTemplateContext(FULL));
-    expect(html).toContain("<p>Anna Andersson ger härmed Karin Advokat rätt att företräda mig i ärende 2026-0001.</p>");
+    const markup = compileLoose(fullmakt.content, buildTemplateContext(FULL), ARENDEDOKUMENT_PARTIALS);
+    expect(markup).toContain(">Anna Andersson ger härmed Karin Advokat rätt att företräda mig i ärende 2026-0001.</text>");
+  });
+
+  it("seedens dokumentmallar är standardmallarna i layoutspråket (#2409)", () => {
+    const seeded = buildSeed().documentTemplates.map((t) => ({ name: t.name, category: t.category, content: t.content, markup: t.markup }));
+    expect(seeded).toEqual(ARENDEDOKUMENT_STANDARDMALLAR.map((t) => ({ ...t, markup: "LAYOUT" })));
   });
 });
 

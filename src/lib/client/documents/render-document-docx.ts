@@ -17,5 +17,5 @@ import type { RenderDocumentInput } from "./render-document";
 
 /** Rendera en dokumentmall till .docx. Fel i mallen blir `LayoutError` med rad och element. */
 export function renderDocumentDocx(input: RenderDocumentInput): Uint8Array {
-  return drawLayoutDocx(buildLayout(compileDocumentMarkup(input.source, input.context)), input.images, input.date);
+  return drawLayoutDocx(buildLayout(compileDocumentMarkup(input.source, input.context, { strict: input.strict ?? true })), input.images, input.date);
 }

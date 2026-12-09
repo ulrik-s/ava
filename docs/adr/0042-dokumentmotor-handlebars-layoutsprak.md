@@ -464,3 +464,32 @@ och slutar i olika element, eller HTML som inte är välformad. Svaret är en
 diskriminerad union: `{ ok: true, markup }` eller `{ ok: false, reason }`.
 `layoutTemplateFromHtml(namn, html)` lägger skelettet `arendedokument` runt
 kroppen, med namnet escapat som titel.
+
+### Beslut 4, forts. — "Skapa nytt dokument" ritar ur motorn (#2409)
+
+Tillägget 2026-11-29 §6 är genomfört för dialogen. "Skapa nytt dokument" ger
+**Word** (förvalt) eller **PDF** ur motorn (`generateMatterDocuments`,
+`client/documents/generate-matter-documents.ts`): mallen hämtas med
+`documentTemplate.getById`, kontexten är `MatterDocumentView` per vald
+mottagare (ett dokument utan mottagare om ingen är vald), kompileringen är inte
+strikt och bilderna är byråns logga och sigill (`arendedokumentInput`, samma
+indata som förhandsgranskningen). Filnamnet är `<mall> <mottagare> <datum>`
+med `.docx` eller `.pdf`.
+
+- **Alla dokument ritas innan något sparas.** Ett fel i mallen visas i dialogen
+  med rad och element, och inget dokument skapas.
+- **Som kostnadsräkningen:** varje dokument får `uuidv7`, registreras med
+  `document.register` och sparas med `persistGeneratedDoc`, så att innehållet
+  når servern genom uppladdningskön och kan öppnas via helpern eller från en
+  annan webbläsare (ADR 0016, 0031/0033, 0038).
+- **HTML-vägen och utskriftsfliken är borta:** ingen ny flik, ingen
+  utskriftsdialog och inget `window.open`; `renderHandlebars` är borttagen
+  (`TEMPLATE_HELPERS` står kvar, motorn använder dem). Motormallarna (faktura,
+  kostnadsräkning) står inte bland mallarna i dialogen.
+- **Övergången:** en mall som fortfarande är HTML görs om i webbläsaren med
+  `layoutTemplateFromHtml` när dokumentet skapas. Går den inte att göra om
+  visas orsaken och att mallen behöver skrivas om under Dokumentmallar, och
+  inget skapas. Fyllningen på servern och borttagningen av övergången hör till
+  nästa steg.
+- Seedens dokumentmallar är standardmallarna för ärendedokument
+  (`ARENDEDOKUMENT_STANDARDMALLAR`, `markup = LAYOUT`): en källa.

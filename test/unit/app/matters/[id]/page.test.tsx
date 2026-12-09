@@ -36,6 +36,11 @@ function templatesResponse(): unknown {
   if (templatesQuery.data === undefined) throw new Error("inga mallar");
   return templatesQuery.data;
 }
+/** Mallen med innehåll (`documentTemplate.getById`, #2409). */
+function templateByIdResponse(input: unknown): unknown {
+  const id = typeof input === "object" && input !== null && "id" in input ? input.id : undefined;
+  return templatesQuery.data?.find((t) => t.id === id);
+}
 
 const ok = () => ({});
 /** Svaren sidan och dess paneler läser; vägar utan svar ger ett fel (frågan saknar data). */
@@ -57,6 +62,8 @@ const HANDLERS: TrpcHandlers = {
   "contacts.list": () => ({ contacts: [] }),
   "contacts.search": () => ({ contacts: [] }),
   "documentTemplate.list": templatesResponse,
+  "documentTemplate.getById": templateByIdResponse,
+  "document.register": ok,
   // useMatterInvariants (diagnostik) och useEagerCacheMatterDocuments (ADR 0028 §4a).
   "document.list": () => ({ documents: [] }),
   "document.tree": () => ({ documents: [] }),
@@ -88,6 +95,11 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: navigation.replace, refresh: vi.fn() }),
   usePathname: () => "/matters/m1",
   useSearchParams: () => navigation.search,
+}));
+/** Dokumenten "Skapa nytt dokument" sparade (#2409). */
+const persistedDocs: unknown[] = [];
+vi.mock("@/lib/client/demo/persist-generated-doc", () => ({
+  persistGeneratedDoc: (doc: unknown): Promise<void> => { persistedDocs.push(doc); return Promise.resolve(); },
 }));
 vi.mock("@/lib/client/demo/use-route-id", () => ({ useRouteId: () => "m1" }));
 // Avsluta och Återöppna går genom den delade hooken (#2100); frågan och anropen testas i dess test.
@@ -171,6 +183,7 @@ beforeEach(() => {
   timeQuery.data = { entries: [], totalMinutes: 0 };
   expenseQuery.data = { expenses: [], totalAmount: 0 };
   templatesQuery.data = undefined;
+  persistedDocs.length = 0;
   receivablesQuery.data = [];
 });
 
@@ -620,15 +633,15 @@ describe("MatterDetailPage", () => {
     confirmSpy.mockRestore();
   });
 
-  it("byter format till HTML-fil i rutan Skapa nytt dokument", async () => {
+  it("byter format till PDF i rutan Skapa nytt dokument (Word är förvalt, #2409)", async () => {
     renderPage();
     await waitFor(() => screen.getByText("2026-0001"));
     fireEvent.click(screen.getByRole("button", { name: /Skapa nytt dokument/i }));
     await settle();
-    // Format-alternativen är nu "PDF (via utskrift)" / "HTML-fil" (värde docx).
-    const htmlRadio = screen.getByRole<HTMLInputElement>("radio", { name: /HTML/i });
-    fireEvent.click(htmlRadio);
-    expect(htmlRadio.checked).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: "Word" }).checked).toBe(true);
+    const pdfRadio = screen.getByRole<HTMLInputElement>("radio", { name: "PDF" });
+    fireEvent.click(pdfRadio);
+    expect(pdfRadio.checked).toBe(true);
   });
 
   it("kryssar i mottagare i generera-modal", async () => {
@@ -681,25 +694,23 @@ describe("MatterDetailPage", () => {
     expect(screen.queryByText(/Välj mall/i)).not.toBeInTheDocument();
   });
 
-  it("genererar dokument client-side (öppnar blob i ny flik)", async () => {
-    // Ny flöde: renderHandlebars i browsern → window.open(blob), ingen /api-fetch.
+  it("skapar dokumentet i ärendet ur motorn, i Word och utan ny flik (#2409)", async () => {
     templatesQuery.data = [{ id: "tpl1", name: "Stämning", category: null, content: "<p>{{matter.matterNumber}}</p>" }];
     const openMock = vi.fn();
     Object.defineProperty(window, "open", { value: openMock, writable: true, configurable: true });
-    Object.defineProperty(URL, "createObjectURL", { value: vi.fn(() => "blob:fake"), writable: true, configurable: true });
-    Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), writable: true, configurable: true });
     renderPage();
     await waitFor(() => screen.getByText("2026-0001"));
     fireEvent.click(screen.getByRole("button", { name: /Skapa nytt dokument/i }));
     await settle();
-    const select = screen.getByRole<HTMLSelectElement>("combobox");
-    fireEvent.change(select, { target: { value: "tpl1" } });
+    fireEvent.change(screen.getByRole<HTMLSelectElement>("combobox"), { target: { value: "tpl1" } });
     fireEvent.click(screen.getByRole("button", { name: /^Skapa$/i }));
-    await waitFor(() => expect(openMock).toHaveBeenCalledWith("blob:fake", "_blank", "noopener,noreferrer"));
+    await waitFor(() => expect(persistedDocs).toHaveLength(1));
+    expect(inputsTo("document.register")).toEqual([expect.objectContaining({ matterId: "m1", fileName: expect.stringMatching(/^Stämning \d{4}-\d{2}-\d{2}\.docx$/) })]);
+    expect(openMock).not.toHaveBeenCalled();
   });
 
-  it("visar fel när mallen saknar innehåll", async () => {
-    templatesQuery.data = [{ id: "tpl1", name: "Stämning", category: null }]; // ingen content
+  it("visar orsaken när en HTML-mall inte går att göra om", async () => {
+    templatesQuery.data = [{ id: "tpl1", name: "Stämning", category: null, content: "<table></table>" }];
     renderPage();
     await waitFor(() => screen.getByText("2026-0001"));
     fireEvent.click(screen.getByRole("button", { name: /Skapa nytt dokument/i }));
@@ -707,6 +718,7 @@ describe("MatterDetailPage", () => {
     const select = screen.getByRole<HTMLSelectElement>("combobox");
     fireEvent.change(select, { target: { value: "tpl1" } });
     fireEvent.click(screen.getByRole("button", { name: /^Skapa$/i }));
-    await waitFor(() => expect(screen.getByText(/Mallen saknar innehåll/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Mallen behöver skrivas om under Dokumentmallar/)).toBeInTheDocument());
+    expect(persistedDocs).toEqual([]);
   });
 });
