@@ -167,7 +167,16 @@ Finns ingen: avsluta.
 
 Är issuen oklar, kräver den en destruktiv migration, eller går CI inte att
 få grön? (En skyddad sökväg som arbetsordern beskriver bygger du: regel 4.) Kommentera på issuen vad du försökt och vad
-som behövs, sätt `granskad` och sedan `blockerad`. Pusha inte det
-halvfärdiga: branchen ska bara ha commiten som tog issuen.
+som behövs, sätt `granskad` och sedan `blockerad`. Har du en rekommendation
+som inte är arkitektur och inte rör kärnan: skriv den som förslag och sätt
+också `auto-godkänn` (regel 2d), så släpps arbetsordern efter 10 minuter.
+Lossa aldrig en spärr, och föreslå det aldrig (regel 2d). Pusha
+inte det halvfärdiga till claim-branchen: lägg det på en egen
+`claude/<nr>-…-utkast`-branch och skriv namnet i kommentaren.
+
+**`knip:production` fäller nya moduler som ingen använder** (en grund utan
+användare): bygg arbetsordern ihop med den arbetsorder som använder
+modulerna. Ta den arbetsordern, lägg in utkastet och bygg båda i en PR med
+`Closes` för båda. Det är ditt förslag i regel 2d, med `auto-godkänn`.
 
 Avsluta med en rad: vad som gjordes (PR-nummer eller "inget att göra").
