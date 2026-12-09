@@ -1,6 +1,6 @@
 # ADR 0042 — Dokumentmotorn: Handlebars-mall över ett layoutspråk som `PdfWriter` ritar
 
-**Status:** Antagen, med tillägg 2026-11-28 (#2255), 2026-11-29 och 2026-11-30 (#2315), se sist · **Datum:** 2026-11-28 · **Issue:** #2251 · **Intag:** ava-feedback#153
+**Status:** Antagen, med tillägg 2026-11-28 (#2255), 2026-11-29, 2026-11-30 (#2315) och 2026-12-08 (#2406), se sist · **Datum:** 2026-11-28 · **Issue:** #2251 · **Intag:** ava-feedback#153
 **Bygger på:** [ADR 0038](0038-en-mekanism-for-dokumenttyp.md) (dokumenttyperna)
 
 ## Kontext
@@ -332,3 +332,164 @@ HTML-mallarna (2026-11-29 §6) har inget brevhuvud och ritas inte av motorn.
 (e) En ny `engineKey` för ärendedokument: varje nyckel får bara en mall per
 byrå, så det unika indexet skulle behöva bytas (DROP INDEX, inte additivt), och
 äldre kod kan inte tolka raden (okänt enum-värde).
+
+## Tillägg 2026-12-08 — Word som motorns andra utdata (#2406; intag #171)
+
+Riktningen beslutad av Ulrik i intaget; designen granskad. Beslut 2
+(ärendedokumenten) står i tillägget ovan; beslut 3 och 4 (språkets tillägg
+och HTML-mallarnas omvandling) står nedan.
+
+### Kontext
+
+Ärendedokument (brev, fullmakt, avtal) ska gå att redigera i Word efter att
+AVA fyllt i dem, med byråns brevhuvud och sidfot. Motorn ritade bara PDF, och
+HTML-mallarna (tillägget 2026-11-29 §6) har inget brevhuvud och ger HTML.
+
+### Beslut 1 — Word är motorns andra utdata
+
+`drawLayoutDocx(layout, images, date)` (ren TS i
+`src/lib/shared/documents/docx/`, inget DOM och inget pdf-lib) gör ett
+`LayoutDocument` till en .docx. `renderDocumentDocx(input)`
+(`src/lib/client/documents/render-document-docx.ts`) är ingången, som
+`renderDocumentPdf`: samma mall, kontext, bilder och datum. Reglerna båda
+utdata följer (bildnamnen, sidnumren bara i sidhuvud/sidfot, ingen
+sidbrytning i ett fast flöde) står på ett ställe, `layout-rules.ts`, med samma
+`LayoutError`.
+
+Skrivaren är **vår egen** OOXML/ZIP-skrivare (okomprimerad ZIP, CRC-32),
+flyttad ur `tooling/scripts/docx.ts` (#970) till `docx/zip.ts`; seeden
+importerar sin fasta DOCX (`docx/simple-docx.ts`) därifrån och får samma bytes
+som förut. Inget nytt beroende. Samma indata ger samma bytes: ZIP-posternas
+tid är fast och `docProps/core.xml` dateras med dokumentets datum (som PDF:en,
+#2313). Texten skrivs med full Unicode (ingen WinAnsi-förenkling) och escapas
+för XML; `textMode` gäller bara PDF:en.
+
+Word-dokumentet är en **redigerbar start, inte en kopia av PDF:en**:
+positionerna följer mallen, men Word bryter sidorna själv.
+
+| Layout | Word |
+|---|---|
+| `<document>`: mått, marginaler, `font-family` | `w:sectPr` (`pgSz`, `pgMar`; överkanten så att första baslinjen hamnar som i PDF:en), Times New Roman eller Arial |
+| `<text>` | stycke: justering, `indent`, avstånd före och efter, radavstånd exakt `leading`. Delarna blir körningar med teckensnitt (`sans` = Arial), storlek, färg, fet, kursiv, understruken |
+| `<spacer>` | läggs till nästa styckes avstånd före (negativt drar av, aldrig under 0) |
+| `<rule>` | stycke med underkantlinje (tjocklek, färg), indrag efter `indent` och `width` |
+| `<page-break>` | sidbrytning |
+| `<image src>` | inbäddad bild (`word/media`), inskalad i rutan med bildens proportioner, lästa ur PNG- eller JPEG-huvudet |
+| `<table>` | tabell med fast layout och kolumnbredderna, utan ramar. `fill` = cellskuggning, en `<rule>` i tabellen = linje under raden före, `thead` med `repeat-header` = rubrikrad som upprepas |
+| `<block>` | stycken i en ram (`w:framePr`) förankrad i sidan på `x`, `top` och `width`; löptexten flyttas inte |
+| `<page-header>`, `<page-footer>` | sidhuvud och sidfot; `pages`: `first` = första sidan, `rest` = övriga, `all` = alla. Innehållet i en ram på bandets `top` |
+| `{{pageNumber}}`, `{{pageCount}}` | fälten `PAGE` och `NUMPAGES` |
+| `keep` | "håll ihop med nästa" när den kräver mer än en rad; i övrigt bryter Word sidorna |
+
+Detaljerna som tabellen inte säger:
+
+- Layoutens mått gäller **baslinjen**, Words radens överkant. Överkanten
+  uppskattas ur första textens radavstånd (`leading − 0,2 × storleken`), för
+  sidans marginal och för varje ram.
+- Tabellens celler har radavståndet **minst** `leading` (en rubrikrad med
+  litet `leading` klipps annars), och ingen rad delas över en sidbrytning.
+  `thead` och `tfoot` hålls ihop med det som följer. En `<rule>` först i
+  tabellen blir en linje över raden efter.
+- En tabell i en ram (`<block>`, sidhuvud, sidfot) flyter fritt
+  (`w:tblpPr`) på ramens uppskattade läge (en rad per stycke), och det som
+  följer i ramen börjar en ny ram under den.
+- Har något band `pages="first"` eller `"rest"` får dokumentet en egen första
+  sida (`w:titlePg`) och delarna `first` och `default`.
+- En bild som saknas (null) eller vars huvud inte går att läsa står inte med,
+  som i PDF:en.
+
+### Alternativ
+
+- **(a) npm-paketet `docx` eller liknande:** nytt beroende med egen modell;
+  #970 tog bort `html-to-docx` för CVE:er.
+- **(c) Göra om PDF:en till Word:** ingen redigerbar löptext.
+- **(d) LibreOffice på servern:** inte offline, tungt.
+
+(Alternativ (b) och (e) i designen gäller beslut 2 och skrivs med det.)
+
+### Konsekvenser
+
+- \+ En mall ger både Word och PDF med samma brevhuvud och sidfot.
+- \+ En skrivare för all DOCX i AVA (seeden och motorn).
+- − En OOXML-delmängd att underhålla; den växer bara med språket.
+- − Word-dokumentet liknar PDF:en men är inte identiskt (sidbrytningarna,
+  ramarnas läge efter en tabell). Golden-filerna
+  (`test/unit/lib/documents/docx/docx-golden.test.ts`) låser XML:en för
+  brevets delar; en avsiktlig ändring skrivs om med `UPDATE_GOLDEN=1`.
+
+## Tillägg 2026-12-09 — språket växer, och HTML-mallarna görs om (#2408, #2409; intag #171)
+
+Riktningen beslutad av Ulrik i intaget; designen granskad. Fortsättningen på
+tilläggen ovan (beslut 1 och 2).
+
+### Beslut 3 — språket växer
+
+`<b>` (fet), `<i>` (kursiv) och `<br/>` (radbrytning) tillåts i `<text>`, som
+`<u>`: inga attribut. `<b>`, `<i>` och `<u>` får nästlas i varandra men inte i
+sig själva (`<b>` i `<b>` är ett `LayoutError` med rad). Delarna (`TextSpan`)
+har `bold`, `italic` och `underline`; en radbrytning står som `\n` i texten,
+utan blanktecken runt. Blanktecken komprimeras över gränserna som förut.
+
+- **PDF:** delar med olika teckensnitt ritas efter varandra på samma rad och
+  radbryts efter sina egna bredder (`text-lines.ts`). Stilens variant och
+  delens läggs ihop: fet kursiv är standardteckensnittets BoldItalic, och
+  `sans` får Helveticas feta och lutande varianter också i ett Times-dokument.
+  En rad i ett enda teckensnitt ritas exakt som förut (fakturans och
+  kostnadsräkningens golden-filer är oförändrade).
+- **Word:** delarna blir körningar med `w:b`, `w:i` och `w:u`, och `<br/>` blir
+  `w:br` i samma stycke.
+
+### Beslut 4 — HTML-mallarna görs om till layoutspråket
+
+`htmlTemplateToLayout(html)` (`documents/html-template-to-layout.ts`, delad
+och ren, ingen HTML-tolk från npm) gör om det byråernas HTML-mallar använder:
+
+| HTML | Layoutspråket |
+|---|---|
+| `h1`, `h2`, `h3`–`h6` | `<text style="rubrik1">`, `rubrik2`, `rubrik3` (`dokumentstilar`) |
+| `p`, `div`, text utanför ett stycke | stycken (`stycke` i `templates/arendedokument.ts`) |
+| `strong`/`b`, `em`/`i`, `u`, `br` | `<b>`, `<i>`, `<u>`, `<br/>`; en markering i samma markering skrivs en gång |
+| `ul`/`ol`/`li` | indragna stycken (18 pt per nivå) med • eller löpnummer |
+| `span`, `a`, `html`, `body` | bara innehållet |
+
+Attributen tas bort: layouten kommer ur delarna. Entiteterna avkodas och
+escapas för layoutspråket. Handlebars-uttrycken står kvar, också blocken mellan
+och inne i element; `{{{x}}}` blir `{{x}}`, eftersom motorn escapar.
+
+Mallen görs **inte** om, och svaret säger varför (på svenska, utan mallens
+innehåll), när den har ett annat element (tabell, bild, `style`, `script` …),
+ett block inne i en textrad, en `li` utanför en lista, en numrerad lista med
+ett Handlebars-block (numren skulle bli fel), ett Handlebars-block som börjar
+och slutar i olika element, eller HTML som inte är välformad. Svaret är en
+diskriminerad union: `{ ok: true, markup }` eller `{ ok: false, reason }`.
+`layoutTemplateFromHtml(namn, html)` lägger skelettet `arendedokument` runt
+kroppen, med namnet escapat som titel.
+
+### Beslut 4, forts. — "Skapa nytt dokument" ritar ur motorn (#2409)
+
+Tillägget 2026-11-29 §6 är genomfört för dialogen. "Skapa nytt dokument" ger
+**Word** (förvalt) eller **PDF** ur motorn (`generateMatterDocuments`,
+`client/documents/generate-matter-documents.ts`): mallen hämtas med
+`documentTemplate.getById`, kontexten är `MatterDocumentView` per vald
+mottagare (ett dokument utan mottagare om ingen är vald), kompileringen är inte
+strikt och bilderna är byråns logga och sigill (`arendedokumentInput`, samma
+indata som förhandsgranskningen). Filnamnet är `<mall> <mottagare> <datum>`
+med `.docx` eller `.pdf`.
+
+- **Alla dokument ritas innan något sparas.** Ett fel i mallen visas i dialogen
+  med rad och element, och inget dokument skapas.
+- **Som kostnadsräkningen:** varje dokument får `uuidv7`, registreras med
+  `document.register` och sparas med `persistGeneratedDoc`, så att innehållet
+  når servern genom uppladdningskön och kan öppnas via helpern eller från en
+  annan webbläsare (ADR 0016, 0031/0033, 0038).
+- **HTML-vägen och utskriftsfliken är borta:** ingen ny flik, ingen
+  utskriftsdialog och inget `window.open`; `renderHandlebars` är borttagen
+  (`TEMPLATE_HELPERS` står kvar, motorn använder dem). Motormallarna (faktura,
+  kostnadsräkning) står inte bland mallarna i dialogen.
+- **Övergången:** en mall som fortfarande är HTML görs om i webbläsaren med
+  `layoutTemplateFromHtml` när dokumentet skapas. Går den inte att göra om
+  visas orsaken och att mallen behöver skrivas om under Dokumentmallar, och
+  inget skapas. Fyllningen på servern och borttagningen av övergången hör till
+  nästa steg.
+- Seedens dokumentmallar är standardmallarna för ärendedokument
+  (`ARENDEDOKUMENT_STANDARDMALLAR`, `markup = LAYOUT`): en källa.

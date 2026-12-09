@@ -1,52 +1,59 @@
 /**
- * `<text>`s innehåll i layoutspråket (ADR 0042, tillägg #2255): löptext med
- * understrukna delar,
+ * `<text>`s innehåll i layoutspråket (ADR 0042, tillägg #2255 och #2408):
+ * löptext med feta, kursiva och understrukna delar och radbrytningar,
  *
- *   <text font="bold">Ange <u>endast fakturanummer</u> vid betalning tack!</text>
+ *   <text>Ange <u>endast <b>fakturanummer</b></u> vid betalning.<br/>Tack!</text>
  *
- * `<u>` har inga attribut och får bara innehålla text. Blanktecken komprimeras
- * som i HTML — också över gränsen mellan delarna, så "Ange <u>endast</u>" ger
- * delarna "Ange " och "endast" (mellanslaget stryks inte under).
+ * `<b>`, `<i>` och `<u>` har inga attribut och får nästlas i varandra men inte
+ * i sig själva. `<br/>` är tomt. Blanktecken komprimeras som i HTML — också
+ * över gränsen mellan delarna, så "Ange <u>endast</u>" ger delarna "Ange " och
+ * "endast" (mellanslaget stryks inte under). En radbrytning står som `\n` i
+ * texten, utan blanktecken före eller efter.
  */
 
-import type { TextSpan } from "./layout-ast";
+import type { TextMarks, TextSpan } from "./layout-ast";
 import { ATTRS, attrsOf } from "./layout-attrs";
 import { LayoutError, type MarkupElement, type MarkupNode } from "./markup-parser";
 
-/** Ett elements text utan komprimering; ett barnelement är ett fel. */
-function rawText(el: MarkupElement, allowed: string): string {
-  const child = el.children.find((c) => c.kind === "element");
-  if (child?.kind === "element") throw new LayoutError(`Rad ${child.line}: <${el.name}> får bara innehålla ${allowed}, inte <${child.name}>.`);
-  return el.children.map((c) => (c.kind === "text" ? c.text : "")).join("");
+/** Elementen som markerar en del, och markeringen de sätter. */
+const MARKS = { b: "bold", i: "italic", u: "underline" } as const satisfies Record<string, keyof TextMarks>;
+
+function isMark(name: string): name is keyof typeof MARKS {
+  return Object.hasOwn(MARKS, name);
 }
 
-/** En nod i `<text>` som en del: text, eller `<u>` → understruken. */
-function rawSpan(node: MarkupNode, parent: MarkupElement): TextSpan {
-  if (node.kind === "text") return { text: node.text, underline: false };
-  if (node.name !== "u") throw new LayoutError(`Rad ${node.line}: <${parent.name}> får bara innehålla text och <u>, inte <${node.name}>.`);
-  attrsOf(ATTRS.u, node);
-  return { text: rawText(node, "text"), underline: true };
+const PLAIN: TextMarks = { underline: false, bold: false, italic: false };
+
+/** En del före komprimeringen; `br` = en radbrytning. */
+type RawSpan = TextSpan & { br: boolean };
+
+function rawBreak(el: MarkupElement): RawSpan {
+  attrsOf(ATTRS.br, el);
+  if (el.children.length > 0) throw new LayoutError(`Rad ${el.line}: <br/> ska vara tomt.`);
+  return { text: "\n", ...PLAIN, br: true };
 }
 
-/** Lägg till en del; slå ihop med föregående om understrykningen är densamma. */
+/** Delarna i en nod, med markeringarna från elementen runt den. */
+function rawSpans(node: MarkupNode, parent: MarkupElement, marks: TextMarks): RawSpan[] {
+  if (node.kind === "text") return [{ text: node.text, ...marks, br: false }];
+  if (node.name === "br") return [rawBreak(node)];
+  if (!isMark(node.name)) throw new LayoutError(`Rad ${node.line}: <${parent.name}> får bara innehålla text, <b>, <i>, <u> och <br/>, inte <${node.name}>.`);
+  const mark = MARKS[node.name];
+  if (marks[mark]) throw new LayoutError(`Rad ${node.line}: <${node.name}> får inte ligga i ett annat <${node.name}>.`);
+  attrsOf(ATTRS[node.name], node);
+  const inner = { ...marks, [mark]: true };
+  return node.children.flatMap((c) => rawSpans(c, node, inner));
+}
+
+function sameMarks(a: TextMarks, b: TextMarks): boolean {
+  return a.underline === b.underline && a.bold === b.bold && a.italic === b.italic;
+}
+
+/** Lägg till en del; slå ihop med föregående om markeringen är densamma. */
 function push(out: TextSpan[], span: TextSpan): void {
   const last = out.at(-1);
-  if (last?.underline === span.underline) last.text += span.text;
+  if (last && sameMarks(last, span)) last.text += span.text;
   else out.push({ ...span });
-}
-
-/** Komprimera blanktecken över delarna och trimma början och slut. */
-function collapse(raw: readonly TextSpan[]): TextSpan[] {
-  const out: TextSpan[] = [];
-  let afterSpace = true;
-  for (const span of raw) {
-    const squeezed = span.text.replace(/\s+/g, " ");
-    const text: string = afterSpace && squeezed.startsWith(" ") ? squeezed.slice(1) : squeezed;
-    if (text === "") continue;
-    afterSpace = text.endsWith(" ");
-    push(out, { text, underline: span.underline });
-  }
-  return out;
 }
 
 /** Ta bort det avslutande mellanslaget (och en del som då blir tom). */
@@ -57,8 +64,33 @@ function trimEnd(spans: TextSpan[]): TextSpan[] {
   return text === "" ? spans.slice(0, -1) : [...spans.slice(0, -1), { ...last, text }];
 }
 
+/** En dels text: `text` utan markeringen `br`. */
+function spanOf({ br: _br, ...span }: RawSpan, text: string): TextSpan {
+  return { ...span, text };
+}
+
+/** Komprimera blanktecken över delarna, och trimma början, slut och runt radbrytningar. */
+function collapse(raw: readonly RawSpan[]): TextSpan[] {
+  let out: TextSpan[] = [];
+  let afterSpace = true;
+  for (const span of raw) {
+    if (span.br) {
+      out = trimEnd(out);
+      push(out, spanOf(span, "\n"));
+      afterSpace = true;
+      continue;
+    }
+    const squeezed = span.text.replace(/\s+/g, " ");
+    const text: string = afterSpace && squeezed.startsWith(" ") ? squeezed.slice(1) : squeezed;
+    if (text === "") continue;
+    afterSpace = text.endsWith(" ");
+    push(out, spanOf(span, text));
+  }
+  return out;
+}
+
 /** `<text>`s delar — minst en (tom text ger en tom del). */
 export function textSpans(el: MarkupElement): TextSpan[] {
-  const spans = trimEnd(collapse(el.children.map((c) => rawSpan(c, el))));
-  return spans.length > 0 ? spans : [{ text: "", underline: false }];
+  const spans = trimEnd(collapse(el.children.flatMap((c) => rawSpans(c, el, PLAIN))));
+  return spans.length > 0 ? spans : [{ text: "", ...PLAIN }];
 }

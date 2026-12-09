@@ -34,6 +34,11 @@ export interface PdfFonts {
   bold: PDFFont;
   italic: PDFFont;
   sans: PDFFont;
+  /** Varianterna för `<b>` och `<i>` i löptext (#2408). */
+  boldItalic: PDFFont;
+  sansBold: PDFFont;
+  sansItalic: PDFFont;
+  sansBoldItalic: PDFFont;
 }
 
 export type FontKey = keyof PdfFonts;

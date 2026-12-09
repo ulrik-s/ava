@@ -1308,9 +1308,6 @@
   "test/unit/app/matters/generate-modal.test.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
-    },
-    "@typescript-eslint/require-await": {
-      "count": 1
     }
   },
   "test/unit/app/matters/settlement-dialog.test.tsx": {

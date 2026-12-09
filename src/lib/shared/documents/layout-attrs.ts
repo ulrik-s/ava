@@ -80,7 +80,10 @@ export const ATTRS = {
     width: size.optional(),
   }),
   text: z.strictObject({ ...styleShape, ...spacingShape, align: align.optional(), indent: size.optional() }),
+  b: z.strictObject({}),
+  i: z.strictObject({}),
   u: z.strictObject({}),
+  br: z.strictObject({}),
   spacer: z.strictObject({ height: length }),
   "page-break": z.strictObject({}),
   rule: z.strictObject({

@@ -10,9 +10,11 @@
  *      samma bibliotek som AVA själv extraherar DOCX-text med (`extract-text.ts`),
  *      så testet bevisar att appen kan läsa det seeden skriver.
  */
+import { createHash } from "node:crypto";
 import { describe, it, expect } from "vitest-compat";
-
-import { buildDocx, buildSimpleDocx, crc32, documentXml, escapeXml, zipStore } from "../../tooling/scripts/docx";
+import { buildDocx, buildSimpleDocx, documentXml } from "@/lib/shared/documents/docx/simple-docx";
+import { escapeXml } from "@/lib/shared/documents/docx/xml";
+import { crc32, zipStore } from "@/lib/shared/documents/docx/zip";
 
 /** Läs en ZIP-post ur bytes — bara det testet behöver (store-only, ingen inflate). */
 function readZipNames(bytes: Uint8Array): string[] {
@@ -96,6 +98,14 @@ describe("buildDocx", () => {
     expect(readZipNames(buildDocx([{ text: "hej" }]))).toEqual([
       "[Content_Types].xml", "_rels/.rels", "word/document.xml",
     ]);
+  });
+});
+
+describe("buildSimpleDocx — flyttad, inte ändrad (#2406)", () => {
+  it("ger samma bytes som seedens skrivare gav före flytten", () => {
+    // Hashen räknades med `tooling/scripts/docx.ts` innan den flyttades.
+    const bytes = buildSimpleDocx({ title: "Dom från tingsrätten", heading: "Dokument", body: "Brödtext <A & B> 'x' \"y\"" });
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe("5ccfa643063b8a6a8d7e3b51df1cd56521a97f2dd2ba4321ab31695b0bd41679");
   });
 });
 

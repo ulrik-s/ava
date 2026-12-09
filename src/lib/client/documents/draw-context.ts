@@ -11,8 +11,7 @@
 
 import type { PdfWriter } from "@/lib/client/kostnadsrakning/pdf-writer";
 import type { LayoutAlign, RuleNode, TextStyle } from "@/lib/shared/documents/layout-ast";
-import { LayoutError } from "@/lib/shared/documents/markup-parser";
-import type { OrgImage } from "@/lib/shared/org-image";
+import { pageBreakNotAllowed, type LayoutImages } from "@/lib/shared/documents/layout-rules";
 
 /** Ramen innehållet ritas i: vänsterkant och bredd (pt). */
 export interface Frame {
@@ -59,14 +58,14 @@ export class FixedCursor implements Cursor {
   }
 
   pageBreak(): void {
-    throw new LayoutError(`<page-break/> kan inte stå i ${this.where}.`);
+    throw pageBreakNotAllowed(this.where);
   }
 }
 
 /** Allt ett flödeselement behöver för att ritas. */
 export interface DrawCtx {
   writer: PdfWriter;
-  images: Readonly<Record<string, OrgImage | null>>;
+  images: LayoutImages;
   frame: Frame;
   cursor: Cursor;
   /** Text före ritning: sidnummer ersätts (eller avvisas) och tecknen görs WinAnsi-säkra. */

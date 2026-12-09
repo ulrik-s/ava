@@ -4,12 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileDown } from "lucide-react";
 import Link from "next/link";
 import { useId, useState } from "react";
-import { renderHandlebars } from "@/lib/client/kostnadsrakning/render-handlebars";
+import type { MatterDocumentFormat } from "@/lib/client/documents/generate-matter-documents";
 import { labelForMatterRole } from "@/lib/client/labels";
-import {
-  buildTemplateContext, type TemplateContext, type TemplateMatterData, type TemplateOfficeData,
-  type TemplateOrganizationData, type TemplateUserData,
-} from "@/lib/client/templates/build-template-context";
 import { useTRPC } from "@/lib/client/trpc";
 import type { MatterRole } from "@/lib/shared/schemas/enums";
 import { asId, type ContactId, type MatterId } from "@/lib/shared/schemas/ids";
@@ -23,70 +19,6 @@ interface Props {
   onClose: () => void;
 }
 
-type RegisterDocInput = { id: string; matterId: MatterId; fileName: string; mimeType: string; sizeBytes: number; storagePath: string };
-
-interface GenerateArgs {
-  templateId: string;
-  format: "pdf" | "docx";
-  recipientIds: ContactId[];
-  templates: Array<{ id: string; content?: string | null; name: string }> | undefined;
-  matter: TemplateMatterData | undefined;
-  org: TemplateOrganizationData | undefined;
-  offices: readonly TemplateOfficeData[] | undefined;
-  user: TemplateUserData | undefined;
-  matterId: MatterId;
-  registerDoc: (d: RegisterDocInput) => Promise<unknown>;
-}
-
-/** Rendera + öppna print-flik + skriv till FSA + registrera ETT dokument. */
-async function generateOneDoc(opts: {
-  content: string; name: string; ctx: TemplateContext;
-  format: "pdf" | "docx"; matterId: MatterId;
-  registerDoc: (d: RegisterDocInput) => Promise<unknown>;
-}): Promise<void> {
-  const { content, name, ctx, format, matterId, registerDoc } = opts;
-  const html = renderHandlebars(content, ctx);
-  const printable = format === "pdf"
-    ? html.replace("</body>", `<script>setTimeout(function(){window.print();},200);<\/script></body>`)
-    : html;
-  const blob = new Blob([printable.includes("<body") ? printable : `<!doctype html><html><body>${printable}</body></html>`], { type: "text/html; charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  window.open(url, "_blank", "noopener,noreferrer");
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-
-  const suffix = ctx.recipient ? ` ${ctx.recipient.name}` : "";
-  const fileName = `${name}${suffix} ${ctx.today}.html`;
-  const docId = `gen-${matterId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  const storagePath = `documents/content/${docId}.html`;
-  const bytes = new TextEncoder().encode(html);
-  try {
-    const { loadHandle } = await import("@/lib/client/fsa/handle-store");
-    const { FsaIsoGitAdapter } = await import("@/lib/client/fsa/fs-adapter");
-    const handle = await loadHandle("repo-root");
-    if (handle) await new FsaIsoGitAdapter(handle).writeFile("/" + storagePath, bytes);
-  } catch (e) {
-    console.warn("[generate] FSA-skrivning misslyckades:", e);
-  }
-  await registerDoc({ id: docId, matterId, fileName, mimeType: "text/html; charset=utf-8", sizeBytes: bytes.byteLength, storagePath });
-}
-
-/**
- * Klientsidig generering — demo/static-export har ingen /api/-route. Renderar
- * mallen i browsern, öppnar print-flik (PDF via utskriftsdialogen), skriver
- * HTML till FSA och registrerar dokumentet. Ett dokument per vald mottagare
- * (eller ett generellt om inga valda). Kastar vid fel.
- */
-async function runGenerate(a: GenerateArgs): Promise<void> {
-  const tpl = (a.templates ?? []).find((t) => t.id === a.templateId);
-  if (!tpl?.content) throw new Error("Mallen saknar innehåll.");
-  if (!a.matter) throw new Error("Ärendedata kunde inte laddas.");
-  const recipientIds: Array<ContactId | null> = a.recipientIds.length > 0 ? a.recipientIds : [null];
-  for (const recipientId of recipientIds) {
-    const ctx = buildTemplateContext({ matter: a.matter, organization: a.org, offices: a.offices, user: a.user, recipientId });
-    await generateOneDoc({ content: tpl.content, name: tpl.name, ctx, format: a.format, matterId: a.matterId, registerDoc: a.registerDoc });
-  }
-}
-
 export function GenerateModal({ matterId, contacts, onClose }: Props) {
   const t = useTRPC();
   const queryClient = useQueryClient();
@@ -97,7 +29,7 @@ export function GenerateModal({ matterId, contacts, onClose }: Props) {
   const me = useQuery(t.user.current.queryOptions());
   const register = useMutation(t.document.register.mutationOptions());
   const [generateTemplateId, setGenerateTemplateId] = useState("");
-  const [generateFormat, setGenerateFormat] = useState<"pdf" | "docx">("pdf");
+  const [generateFormat, setGenerateFormat] = useState<MatterDocumentFormat>("docx");
   const [generateRecipientIds, setGenerateRecipientIds] = useState<ContactId[]>([]);
   const [generating, setGenerating] = useState(false);
   const [generateError, setGenerateError] = useState<string | null>(null);
@@ -114,11 +46,12 @@ export function GenerateModal({ matterId, contacts, onClose }: Props) {
     setGenerating(true);
     setGenerateError(null);
     try {
-      await runGenerate({
-        templateId: generateTemplateId, format: generateFormat, recipientIds: generateRecipientIds,
-        templates: templates.data, matter: matter.data, org: org.data ?? undefined,
-        offices: offices.data, user: me.data, matterId,
-        registerDoc: (d) => register.mutateAsync(d),
+      if (!matter.data) throw new Error("Ärendedata kunde inte laddas.");
+      const template = await queryClient.query(t.documentTemplate.getById.queryOptions({ id: asId<"DocumentTemplateId">(generateTemplateId) }));
+      const { generateMatterDocuments } = await import("@/lib/client/documents/generate-matter-documents");
+      await generateMatterDocuments({
+        template, format: generateFormat, recipientIds: generateRecipientIds, matterId, register,
+        data: { matter: matter.data, organization: org.data, offices: offices.data, user: me.data },
       });
       void queryClient.invalidateQueries(t.document.tree.queryFilter({ matterId }));
       onClose();
@@ -138,7 +71,7 @@ export function GenerateModal({ matterId, contacts, onClose }: Props) {
           <TemplateSelector
             id={generateTemplateFieldId}
             isLoading={templates.isLoading}
-            templates={templates.data?.map((t) => ({
+            templates={templates.data?.filter((t) => !t.engineKey).map((t) => ({
               id: t.id,
               name: String(t.name),
               category: t.category ?? null,
@@ -271,18 +204,20 @@ function RecipientPicker({
   );
 }
 
+const FORMAT_LABELS: ReadonlyArray<[MatterDocumentFormat, string]> = [["docx", "Word"], ["pdf", "PDF"]];
+
 function FormatPicker({
   value,
   onChange,
 }: {
-  value: "pdf" | "docx";
-  onChange: (v: "pdf" | "docx") => void;
+  value: MatterDocumentFormat;
+  onChange: (v: MatterDocumentFormat) => void;
 }) {
   return (
     <div>
       <label className="block text-xs font-medium text-gray-700 mb-2">Format</label>
       <div className="flex gap-4">
-        {(["pdf", "docx"] as const).map((fmt) => (
+        {FORMAT_LABELS.map(([fmt, label]) => (
           <label key={fmt} className="flex items-center gap-2 cursor-pointer">
             <input
               type="radio"
@@ -292,7 +227,7 @@ function FormatPicker({
               onChange={() => onChange(fmt)}
               className="accent-blue-600"
             />
-            <span className="text-sm">{fmt === "pdf" ? "PDF (via utskrift)" : "HTML-fil"}</span>
+            <span className="text-sm">{label}</span>
           </label>
         ))}
       </div>

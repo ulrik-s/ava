@@ -16,9 +16,8 @@ import type { PDFDocument, PDFFont, StandardFonts } from "pdf-lib";
 import { PdfWriter, type PdfFonts } from "@/lib/client/kostnadsrakning/pdf-writer";
 import type { BandPages, FontFamily, LayoutDocument, PageBand } from "@/lib/shared/documents/layout-ast";
 import { buildLayout } from "@/lib/shared/documents/layout-build";
-import { LayoutError } from "@/lib/shared/documents/markup-parser";
+import { assertBodyText, type LayoutImages } from "@/lib/shared/documents/layout-rules";
 import { PAGE_COUNT_TOKEN, PAGE_NUMBER_TOKEN, type DocumentTemplateSource } from "@/lib/shared/documents/template-source";
-import type { OrgImage } from "@/lib/shared/org-image";
 import { compileDocumentMarkup } from "./compile-template";
 import { FixedCursor, PageCursor, type DrawCtx } from "./draw-context";
 import { drawFlow } from "./draw-flow";
@@ -30,11 +29,16 @@ export interface RenderDocumentInput {
   /** Mallens data — färdigformaterad (inga belopp räknas i mallen). */
   context: object;
   /** Bilderna mallen når med `<image src="namn">`; null = bilden saknas. */
-  images: Readonly<Record<string, OrgImage | null>>;
+  images: LayoutImages;
   /** Dokumentets datum (fakturan: fakturadagen) — PDF:ens skapad- och ändrad-datum. */
   date: Date;
   /** Hur texten görs ritbar (`plain` om det utelämnas). */
   textMode?: TextMode;
+  /**
+   * Strikt kompilering (standard): ett fält som saknas är ett fel. `false` när
+   * ett ärendedokument skapas (#2407): en uppgift som saknas blir tom text.
+   */
+  strict?: boolean;
 }
 
 /**
@@ -54,28 +58,32 @@ const NORMALIZERS: Readonly<Record<TextMode, (raw: string) => string>> = {
 /** PDF:ens tillverkare i metadatan. */
 const PDF_PRODUCER = "AVA";
 
-type FontNames = Record<keyof Omit<PdfFonts, "sans">, keyof typeof StandardFonts>;
+type FontNames = Readonly<Record<"regular" | "bold" | "italic" | "boldItalic", keyof typeof StandardFonts>>;
 
 const FAMILIES: Readonly<Record<FontFamily, FontNames>> = {
-  helvetica: { regular: "Helvetica", bold: "HelveticaBold", italic: "HelveticaOblique" },
-  times: { regular: "TimesRoman", bold: "TimesRomanBold", italic: "TimesRomanItalic" },
+  helvetica: { regular: "Helvetica", bold: "HelveticaBold", italic: "HelveticaOblique", boldItalic: "HelveticaBoldOblique" },
+  times: { regular: "TimesRoman", bold: "TimesRomanBold", italic: "TimesRomanItalic", boldItalic: "TimesRomanBoldItalic" },
 };
 
 async function embedFonts(pdf: PDFDocument, family: FontFamily, standard: typeof StandardFonts): Promise<PdfFonts> {
-  const names = FAMILIES[family];
   const embed = (name: keyof typeof StandardFonts): Promise<PDFFont> => pdf.embedFont(standard[name]);
+  const names = FAMILIES[family];
   const regular = await embed(names.regular);
   const bold = await embed(names.bold);
   const italic = await embed(names.italic);
-  return { regular, bold, italic, sans: family === "helvetica" ? regular : await embed("Helvetica") };
+  const boldItalic = await embed(names.boldItalic);
+  if (family === "helvetica") return { regular, bold, italic, boldItalic, sans: regular, sansBold: bold, sansItalic: italic, sansBoldItalic: boldItalic };
+  const sans = FAMILIES.helvetica;
+  return {
+    regular, bold, italic, boldItalic,
+    sans: await embed(sans.regular), sansBold: await embed(sans.bold), sansItalic: await embed(sans.italic), sansBoldItalic: await embed(sans.boldItalic),
+  };
 }
 
 /** Huvudflödets text: sidnummer hör hemma i sidhuvud/sidfot. */
 function bodyText(normalize: (raw: string) => string): (raw: string) => string {
   return (raw) => {
-    if (raw.includes(PAGE_NUMBER_TOKEN) || raw.includes(PAGE_COUNT_TOKEN)) {
-      throw new LayoutError("{{pageNumber}} och {{pageCount}} får bara stå i <page-header> eller <page-footer>.");
-    }
+    assertBodyText(raw);
     return normalize(raw);
   };
 }
@@ -131,5 +139,5 @@ export async function drawLayoutPdf(layout: LayoutDocument, images: RenderDocume
 
 /** Rendera en dokumentmall till PDF. Fel i mallen blir `LayoutError` med rad och element. */
 export async function renderDocumentPdf(input: RenderDocumentInput): Promise<Uint8Array> {
-  return drawLayoutPdf(buildLayout(compileDocumentMarkup(input.source, input.context)), input.images, input.date, input.textMode);
+  return drawLayoutPdf(buildLayout(compileDocumentMarkup(input.source, input.context, { strict: input.strict ?? true })), input.images, input.date, input.textMode);
 }

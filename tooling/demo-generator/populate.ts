@@ -137,7 +137,7 @@ async function createTasks(c: AnyCaller, rows: Row[]): Promise<void> {
 async function createDocumentTemplates(c: AnyCaller, rows: Row[]): Promise<void> {
   for (const tpl of rows) {
     await c.documentTemplate.create(
-      defined({ id: tpl.id, name: tpl.name, description: tpl.description, category: tpl.category, content: tpl.content, createdById: tpl.createdById, createdAt: isoOrUndef(tpl.createdAt) }),
+      defined({ id: tpl.id, name: tpl.name, description: tpl.description, category: tpl.category, content: tpl.content, markup: tpl.markup, createdById: tpl.createdById, createdAt: isoOrUndef(tpl.createdAt) }),
     );
   }
 }

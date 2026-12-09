@@ -9,6 +9,7 @@
 import type { Page } from "@playwright/test";
 import { z } from "zod";
 import { matterLabel } from "../../src/lib/shared/matter-label";
+import { zipText } from "../helpers/docx-zip";
 import { DEMO_BASE_URL as BASE, fetchDemoSeed, matterWithKrStatus, seedDemoLogin, showPanel, test, expect, type DemoSeed } from "./_demo-test";
 
 test("KR som väntar på dom: inget självupptäckt fel, och referensen öppnar dokumentet", async ({ page }) => {
@@ -240,3 +241,62 @@ async function expectMovedToKorrespondens(page: Page, docs: MovePick["docs"], to
     await expect(moved.locator("[style*='padding-left: 20px']").first()).toBeVisible();
   }
 }
+
+// #2409: "Skapa nytt dokument" ritar ur dokumentmotorn — Word (förvalt) eller
+// PDF — och lägger filen bland ärendets dokument. Ingen ny flik öppnas. Specen
+// ligger här av samma skäl som släppfallen ovan (demo-konfigurationens lista).
+test.describe("Skapa nytt dokument ur dokumentmotorn (#2409)", () => {
+  /** Det sparade dokumentets bytes ur webbläsarens IndexedDB (`persistGeneratedDoc`). */
+  async function storedBytes(page: Page, suffix: string): Promise<Uint8Array> {
+    const bytes = await page.evaluate(async (ending) => {
+      const names = (await indexedDB.databases()).map((d) => d.name ?? "").filter((n) => n.includes("ava-generated-docs"));
+      for (const name of names) {
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+          const req = indexedDB.open(name);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(new Error(String(req.error)));
+        });
+        const rows = await new Promise<Array<{ fileName: string; bytes: Uint8Array }>>((resolve, reject) => {
+          const req = db.transaction("blobs").objectStore("blobs").getAll();
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(new Error(String(req.error)));
+        });
+        db.close();
+        const hit = rows.find((r) => r.fileName.endsWith(ending));
+        if (hit) return [...hit.bytes];
+      }
+      return [];
+    }, suffix);
+    return Uint8Array.from(bytes);
+  }
+
+  async function createDocument(page: Page, format: "Word" | "PDF"): Promise<void> {
+    await page.getByRole("button", { name: "+ Skapa nytt dokument" }).click();
+    await page.getByLabel("Mall").selectOption({ label: "Allmänt – Fullmakt" });
+    await page.getByRole("radio", { name: format }).check();
+    await page.getByRole("button", { name: "Skapa", exact: true }).click();
+    await expect(page.getByText("Skapa nytt dokument", { exact: true })).toHaveCount(0, { timeout: 30_000 });
+  }
+
+  test("Word ger en .docx med ärendenumret bland dokumenten, PDF en riktig PDF, och ingen ny flik öppnas", async ({ page, context }) => {
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await seedDemoLogin(page, BASE);
+    const seed = await fetchDemoSeed(page, BASE);
+    const matterId = matterWithKrStatus(seed, "INSKICKAD");
+    const matterNumber = seed.matters.find((m) => m.id === matterId)?.matterNumber ?? "";
+    let opened = 0;
+    context.on("page", () => { opened += 1; });
+    await page.goto(`${BASE}/matters/${matterId}/`);
+    await showPanel(page, "Dokument");
+
+    await createDocument(page, "Word");
+    await expect(page.getByText(/^Fullmakt \d{4}-\d{2}-\d{2}\.docx$/).first()).toBeVisible({ timeout: 30_000 });
+    expect(matterNumber).not.toBe("");
+    expect(zipText(await storedBytes(page, ".docx"), "word/document.xml")).toContain(matterNumber);
+
+    await createDocument(page, "PDF");
+    await expect(page.getByText(/^Fullmakt \d{4}-\d{2}-\d{2}\.pdf$/).first()).toBeVisible({ timeout: 30_000 });
+    expect(new TextDecoder().decode((await storedBytes(page, ".pdf")).slice(0, 5))).toBe("%PDF-");
+    expect(opened).toBe(0);
+  });
+});
