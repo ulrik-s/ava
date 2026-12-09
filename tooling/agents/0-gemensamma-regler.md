@@ -98,9 +98,22 @@ arkitektur, eller när Ulrik måste göra något själv. Säg då exakt vad, och
 flyttar Ulrik ett blockerat intagskort från Svara till Godkänd skriver tavlan
 **Godkänd av Ulrik på tavlan: följ din rekommendation** och tar bort
 `blockerad`. Gör då det du rekommenderade i den senaste frågan. Saknade den en
-rekommendation: ställ frågan igen med en, och sätt `blockerad`. I kodrepot (arbetsordrar och PR:er) används
-`auto-godkänn` bara för skyddade sökvägar utanför kärnan (regel 4); annars gäller
-`blockerad` som förut.
+rekommendation: ställ frågan igen med en, och sätt `blockerad`.
+
+**I kodrepot** (arbetsordrar) gäller samma sak: har du en rekommendation på en
+fråga som inte är arkitektur och inte kräver något i kärnan, skriv frågan med
+`**Förslag:** … — gäller om Ulrik inte svarar inom 10 minuter.` och sätt
+`blockerad` **och** `auto-godkänn` på arbetsordern. Efter 10 minuter utan veto
+tar tavlan bort båda och skriver **Släppt automatiskt**: gå då på ditt
+förslag, om inte Ulrik själv svarat annat i issuen.
+
+**Lossa aldrig en spärr.** Att höja, lägga till undantag i eller på annat sätt
+luckra upp en spärr (knip, filstorleken, routertaket, täckningen,
+lint-taket, komplexiteten, dependency-cruiser, Agentvakten) är aldrig en
+rekommendation och aldrig ett alternativ. Hitta en väg som håller spärren:
+dela filen, ta bort det oanvända, eller bygg ihop det med det som använder
+det (se `2-nedbrytning.md`, "Grunden först"). Finns ingen sådan väg: fråga
+utan förslag (`blockerad`).
 
 **Att fråga:** skriv i intag-issuen (`Intag: ava-feedback#N`) enligt
 `tooling/agents/1-verifiering.md`, "Att fråga":

@@ -270,6 +270,13 @@ modul, en post i ett synkregister. För varje sådan grund:
    generellt (vad den ska kunna, inte bara det den här förfrågan behöver), så
    att nästa förfrågan kan bero på den i stället för att bygga en egen. De
    arbetsordrar som använder den får `Beror på #<grunden>`.
+4. **Grunden måste användas när den mergas.** `knip:production` fäller
+   produktionskod som ingenting använder, och den spärren lossas aldrig
+   (regel 2d). En grund som bara är kod (moduler, typer, funktioner) och som
+   ingen befintlig produktionskod anropar blir därför ingen egen arbetsorder:
+   lägg den i samma arbetsorder som dess första användare. En grund som är
+   data eller schema (tabell, kolumn, migration, post i ett register) får
+   vara en egen arbetsorder.
 
 Ett beroende skrivs när ändringen annars inte går att bygga, går sönder eller
 måste skrivas om. "Bör göras först" är inget beroende; det hindrar bara att

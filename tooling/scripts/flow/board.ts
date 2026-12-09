@@ -215,9 +215,9 @@ export const AUTO_APPROVE_MS = 10 * 60_000;
 /** Vetofönstret i klartext, för kommentarer och Läge. */
 export const AUTO_APPROVE_TEXT = `${AUTO_APPROVE_MS / 60_000} minuter`;
 
-/** Läge på en arbetsorder som släpps automatiskt (skyddade sökvägar utanför kärnan). */
+/** Läge på en arbetsorder som släpps automatiskt (ett förslag eller skyddade sökvägar utanför kärnan). */
 export const WORK_ORDER_AUTO_LAGE =
-  `Släpps automatiskt efter ${AUTO_APPROVE_TEXT}: PR:en rör skyddade sökvägar utanför kärnan. ` +
+  `Släpps automatiskt efter ${AUTO_APPROVE_TEXT}: agentens förslag gäller, eller PR:en rör skyddade sökvägar utanför kärnan. ` +
   "Ta bort auto-godkänn på arbetsordern för att stoppa, eller flytta kortet till Avböjd";
 
 

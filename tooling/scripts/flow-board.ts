@@ -56,7 +56,8 @@ const APPROVE_WORK_ORDER = `<!-- tavlan -->\nGodkänd av Ulrik på tavlan: \`blo
 /** Granskningens tillstånd i flow.yaml (L3). */
 const REVIEW_STATE = "att-granska";
 const AUTO_WORK_ORDER = `<!-- tavlan -->\nSläppt automatiskt: ${AUTO_APPROVE_TEXT} utan veto från Ulrik. \`blockerad\` borttagen. ` +
-  `Dess PR får röra skyddade sökvägar utanför kärnan — tavlans synk sätter \`${AUTO_APPROVED}\` på den.`;
+  "Gå på ditt förslag i den senaste frågan ovan, om inte Ulrik själv svarat annat där. " +
+  `Rör PR:en skyddade sökvägar utanför kärnan sätter tavlans synk \`${AUTO_APPROVED}\` på den.`;
 const DECLINE_WORK_ORDER = "Avböjd av Ulrik på tavlan. Arbetsordern stängs utan att byggas.";
 
 /**
@@ -312,8 +313,9 @@ function settleWorkOrderCard(d: SyncDeps, card: BoardItem, wo: OpenItem, move: "
 }
 
 /**
- * Loop 3 satte `auto-godkänn` på arbetsordern: dess PR rör bara skyddade
- * sökvägar utanför kärnan. Efter vetofönstret släpps den med `auto-godkänd`.
+ * En agent satte `auto-godkänn` på arbetsordern: ett förslag (regel 2d), eller
+ * en PR som bara rör skyddade sökvägar utanför kärnan (loop 3). Efter
+ * vetofönstret släpps den med `auto-godkänd`.
  * Veto: Ulrik tar bort `auto-godkänn` (eller flyttar kortet till Avböjd).
  */
 function autoReleaseWorkOrder(d: SyncDeps, code: CodeSide, wo: OpenItem, result: SyncResult): boolean {
