@@ -12,10 +12,9 @@ import { renderKostnadsrakningPdf } from "@/lib/client/kostnadsrakning/render-pd
 import { buildMatterDocumentView, type MatterDocumentView } from "@/lib/client/templates/matter-document-view";
 import { buildInvoiceSpecification } from "@/lib/shared/billing/invoice-specification";
 import { buildKostnadsrakningContext, type KostnadsrakningResult } from "@/lib/shared/billing/kostnadsrakning";
-import type { DocumentTemplateSource } from "@/lib/shared/documents/template-source";
+import type { TemplateKind } from "@/lib/shared/documents/template-source";
 import { templateSourceFor } from "@/lib/shared/documents/templates/standard";
 import { orgImageSchema } from "@/lib/shared/org-image";
-import type { DocumentEngineKey } from "@/lib/shared/schemas/enums";
 import { asId } from "@/lib/shared/schemas/ids";
 import { arendedokumentInput } from "./arendedokument-input";
 import { renderFakturaPdf } from "./faktura-pdf";
@@ -96,11 +95,12 @@ export function arendedokumentExampleView(): MatterDocumentView {
       description: "Tvist om ett avtal", status: "ACTIVE", createdAt: "2026-06-01",
       contacts: [
         { contactId: EXAMPLE_CLIENT, role: "KLIENT", contact: {
-          name: "Exempelklient AB", orgNumber: "556000-0001", address: "Exempelgatan 1\n123 45 Exempelstad",
-          phone: "08-111 111 11", email: "info@exempelklient.se",
+          name: "Exempel Klientsson", personalNumber: "700101-0000", address: "Exempelgatan 1\n123 45 Exempelstad",
+          phone: "08-111 111 11", email: "klient@exempel.se",
         } },
         { contactId: EXAMPLE_RECIPIENT, role: "MOTPART", contact: {
           name: "Motpart Exempel AB", orgNumber: "556000-0002", address: "Motpartsvägen 2, 234 56 Exempelby",
+          email: "info@motpart.se",
         } },
       ],
     },
@@ -116,21 +116,6 @@ export function arendedokumentExampleView(): MatterDocumentView {
   });
 }
 
-/** Hur varje motordokument ritas ur sitt exempel. */
-const EXAMPLE_RENDERERS: Readonly<Record<DocumentEngineKey, (source: DocumentTemplateSource) => Promise<Uint8Array>>> = {
-  FAKTURA: (source) => renderFakturaPdf(fakturaExampleView(), source, EXAMPLE_DATE),
-  KOSTNADSRAKNING: (source) => renderKostnadsrakningPdf({ result: kostnadsrakningExample() }, source, EXAMPLE_DATE),
-};
-
-/**
- * Rita byråns huvudmall `content` för motordokumentet `key` ur exemplet, med
- * standardmallens delar (`templateSourceFor`). Ett fel i mallen kastar
- * `LayoutError` med rad och element.
- */
-export function renderTemplateExample(key: DocumentEngineKey, content: string): Promise<Uint8Array> {
-  return EXAMPLE_RENDERERS[key](templateSourceFor(key, { content }));
-}
-
 /**
  * Rita huvudmallen `content` för ett ärendedokument ur exemplet (#2407), med
  * ärendedokumentens delar, i strikt läge: ett felstavat fält kastar
@@ -138,4 +123,20 @@ export function renderTemplateExample(key: DocumentEngineKey, content: string): 
  */
 export function renderArendedokumentExample(content: string): Promise<Uint8Array> {
   return renderDocumentPdf(arendedokumentInput(content, arendedokumentExampleView(), EXAMPLE_DATE, true));
+}
+
+/** Hur byråns huvudmall för varje sort ritas ur sitt exempel; motordokumenten med standardmallens delar. */
+const EXAMPLE_RENDERERS: Readonly<Record<TemplateKind, (content: string) => Promise<Uint8Array>>> = {
+  FAKTURA: (content) => renderFakturaPdf(fakturaExampleView(), templateSourceFor("FAKTURA", { content }), EXAMPLE_DATE),
+  KOSTNADSRAKNING: (content) =>
+    renderKostnadsrakningPdf({ result: kostnadsrakningExample() }, templateSourceFor("KOSTNADSRAKNING", { content }), EXAMPLE_DATE),
+  ARENDEDOKUMENT: renderArendedokumentExample,
+};
+
+/**
+ * Rita byråns huvudmall `content` av sorten `kind` ur exemplet (#2314, #2410).
+ * Ett fel i mallen kastar `LayoutError` med rad och element.
+ */
+export function renderTemplateExample(kind: TemplateKind, content: string): Promise<Uint8Array> {
+  return EXAMPLE_RENDERERS[kind](content);
 }

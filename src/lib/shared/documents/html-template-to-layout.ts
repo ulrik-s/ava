@@ -18,7 +18,9 @@
  * element. Resultatet byggs bara av element ur vitlistan.
  */
 
+import type { DocumentEngineKey, TemplateMarkup } from "@/lib/shared/schemas/enums";
 import { parseHtmlTemplate, TreeError, type HtmlElement, type HtmlNode } from "./html-template-tree";
+import { templateMarkup } from "./template-source";
 import { arendedokument, rubrik, stycke } from "./templates/arendedokument";
 
 /** Omvandlingens svar: layoutmarkeringen, eller orsaken (på svenska, utan mallens innehåll). */
@@ -172,4 +174,23 @@ function escapeName(name: string): string {
 export function layoutTemplateFromHtml(name: string, html: string): HtmlConversion {
   const body = htmlTemplateToLayout(html);
   return body.ok ? { ok: true, markup: arendedokument(escapeName(name), body.markup) } : body;
+}
+
+/** En sparad mall, så långt omvandlingen behöver den. */
+export interface StoredTemplate {
+  name: string;
+  content: string;
+  engineKey?: DocumentEngineKey | null | undefined;
+  markup?: TemplateMarkup | null | undefined;
+}
+
+/** En sparad mall i layoutspråket (#2410): som den är, eller omgjord ur HTML. */
+export function storedTemplateAsLayout(template: StoredTemplate): HtmlConversion {
+  if (templateMarkup(template) === "LAYOUT") return { ok: true, markup: template.content };
+  return layoutTemplateFromHtml(template.name, template.content);
+}
+
+/** "Skriven i HTML och kunde inte göras om automatiskt (orsak)." i Dokumentmallar (#2410). */
+export function notConvertedText(reason: string): string {
+  return `Skriven i HTML och kunde inte göras om automatiskt (${reason.replace(/\.$/, "")}).`;
 }

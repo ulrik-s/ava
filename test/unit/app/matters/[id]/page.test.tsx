@@ -9,6 +9,7 @@ import { act, screen, within, fireEvent, waitFor, type RenderResult } from "@tes
 import { Suspense } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest-compat";
 import MatterDetailPage from "@/app/matters/[id]/_client";
+import { arendedokument, stycke } from "@/lib/shared/documents/templates/arendedokument";
 import { callsTo, DATA_TABLE_HANDLERS, renderWithFakeTrpc } from "../../../../helpers/trpc-both-fake";
 import type { FakeTrpcLink, TrpcHandlers } from "../../../../helpers/trpc-fake";
 
@@ -20,7 +21,7 @@ const matterQuery: { data: Record<string, unknown> | undefined; isLoading: boole
 };
 const timeQuery: { data: Record<string, unknown> } = { data: { entries: [], totalMinutes: 0 } };
 const expenseQuery: { data: Record<string, unknown> } = { data: { expenses: [], totalAmount: 0 } };
-const templatesQuery: { data: undefined | Array<{ id: string; name: string; category: string | null; content?: string }> } = { data: undefined };
+const templatesQuery: { data: undefined | Array<{ id: string; name: string; category: string | null; content?: string; markup?: "LAYOUT" }> } = { data: undefined };
 const receivablesQuery: { data: unknown[] } = { data: [] };
 // Upparbetat mot taket — styr takvarningen (#793/#1520).
 const coverageQuery = { data: { billableMinutes: 0, billableValueOre: 0 } };
@@ -663,8 +664,8 @@ describe("MatterDetailPage", () => {
 
   it("listar mallar i selectern och tillåter val", async () => {
     templatesQuery.data = [
-      { id: "tpl1", name: "Stämning", category: "Avtal" },
-      { id: "tpl2", name: "Fullmakt", category: null },
+      { id: "tpl1", name: "Stämning", category: "Avtal", markup: "LAYOUT" },
+      { id: "tpl2", name: "Fullmakt", category: null, markup: "LAYOUT" },
     ];
     renderPage();
     await waitFor(() => screen.getByText("2026-0001"));
@@ -695,7 +696,7 @@ describe("MatterDetailPage", () => {
   });
 
   it("skapar dokumentet i ärendet ur motorn, i Word och utan ny flik (#2409)", async () => {
-    templatesQuery.data = [{ id: "tpl1", name: "Stämning", category: null, content: "<p>{{matter.matterNumber}}</p>" }];
+    templatesQuery.data = [{ id: "tpl1", name: "Stämning", category: null, markup: "LAYOUT", content: arendedokument("Stämning", stycke("{{matter.matterNumber}}")) }];
     const openMock = vi.fn();
     Object.defineProperty(window, "open", { value: openMock, writable: true, configurable: true });
     renderPage();
@@ -709,16 +710,13 @@ describe("MatterDetailPage", () => {
     expect(openMock).not.toHaveBeenCalled();
   });
 
-  it("visar orsaken när en HTML-mall inte går att göra om", async () => {
+  it("en HTML-mall går inte att välja; raden under väljaren säger det (#2410)", async () => {
     templatesQuery.data = [{ id: "tpl1", name: "Stämning", category: null, content: "<table></table>" }];
     renderPage();
     await waitFor(() => screen.getByText("2026-0001"));
     fireEvent.click(screen.getByRole("button", { name: /Skapa nytt dokument/i }));
     await settle();
-    const select = screen.getByRole<HTMLSelectElement>("combobox");
-    fireEvent.change(select, { target: { value: "tpl1" } });
-    fireEvent.click(screen.getByRole("button", { name: /^Skapa$/i }));
-    await waitFor(() => expect(screen.getByText(/Mallen behöver skrivas om under Dokumentmallar/)).toBeInTheDocument());
-    expect(persistedDocs).toEqual([]);
+    expect(screen.getByText("1 mall är skriven i HTML och behöver skrivas om i Dokumentmallar.")).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Stämning" })).not.toBeInTheDocument();
   });
 });

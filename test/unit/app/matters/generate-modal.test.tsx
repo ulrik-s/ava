@@ -136,6 +136,25 @@ describe("GenerateModal — vyer", () => {
     expect(screen.queryByRole("option", { name: "Byråns faktura" })).not.toBeInTheDocument();
   });
 
+  it("en mall som fortfarande är HTML går inte att välja; raden under väljaren räknar dem (#2410)", async () => {
+    await renderModal();
+    expect(screen.queryByRole("option", { name: "Allmänt – Brev" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Tabellmall" })).not.toBeInTheDocument();
+    expect(screen.getByText("2 mallar är skrivna i HTML och behöver skrivas om i Dokumentmallar.")).toBeInTheDocument();
+  });
+
+  it("en HTML-mall ger raden i singular", async () => {
+    templatesData = (templatesData ?? []).filter((t) => t.id !== "t-table");
+    await renderModal();
+    expect(screen.getByText("1 mall är skriven i HTML och behöver skrivas om i Dokumentmallar.")).toBeInTheDocument();
+  });
+
+  it("utan HTML-mallar visas ingen rad", async () => {
+    templatesData = (templatesData ?? []).filter((t) => t.markup === "LAYOUT" || t.engineKey);
+    await renderModal();
+    expect(screen.queryByText(/skrivna? i HTML/)).not.toBeInTheDocument();
+  });
+
   it("visar laddtext medan mallar hämtas", async () => {
     templatesLoading = true;
     await renderModal();
@@ -202,23 +221,6 @@ describe("GenerateModal — generering", () => {
     await waitFor(() => expect(persisted).toHaveLength(1));
     expect(registered(fake)[0]).toMatchObject({ mimeType: "application/pdf", fileName: expect.stringMatching(/\.pdf$/), storagePath: expect.stringMatching(/\.pdf$/) });
     expect(new TextDecoder().decode(persisted[0]?.bytes.slice(0, 5))).toBe("%PDF-");
-  });
-
-  it("en mall som fortfarande är HTML görs om och ger ett dokument", async () => {
-    await renderModal();
-    choose("t-html");
-    await waitFor(() => expect(persisted).toHaveLength(1));
-    expect(zipText(persisted[0]?.bytes ?? new Uint8Array(), "word/document.xml")).toContain("Mål 2026-0001");
-  });
-
-  it("en HTML-mall som inte går att göra om ger orsaken och hänvisningen till Dokumentmallar; inget skapas", async () => {
-    const onClose = vi.fn();
-    const { fake } = await renderModal({ onClose });
-    choose("t-table");
-    await screen.findByText("Mallen innehåller <table>, som inte kan göras om till layoutspråket. Mallen behöver skrivas om under Dokumentmallar.");
-    expect(registered(fake)).toEqual([]);
-    expect(persisted).toEqual([]);
-    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("ett fel i mallen visas med rad och element; inget dokument skapas, inte heller för den första mottagaren", async () => {

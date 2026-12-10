@@ -1,10 +1,11 @@
 "use client";
 
 import { ChevronDown, ChevronRight, Eye, Code } from "lucide-react";
-import { useState, useMemo, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { engineTemplateVariables } from "@/lib/client/templates/engine-template-variables";
-import { TEMPLATE_VARIABLES, type TemplateVariableGroup } from "@/lib/client/templates/template-variables";
-import type { DocumentEngineKey } from "@/lib/shared/schemas/enums";
+import type { TemplateVariableGroup } from "@/lib/client/templates/template-variables";
+import { notConvertedText } from "@/lib/shared/documents/html-template-to-layout";
+import type { TemplateKind } from "@/lib/shared/documents/template-source";
 import { EnginePdfPreview, EngineTemplateError, useEnginePreview, type EnginePreview } from "./engine-template-preview";
 
 interface Props {
@@ -12,8 +13,10 @@ interface Props {
   initialDescription?: string;
   initialCategory?: string;
   initialContent?: string;
-  /** Motordokumentet mallen gäller (#2314): variabler och förhandsgranskning ur motorn. Saknas = HTML-mall. */
-  engineKey?: DocumentEngineKey | null;
+  /** Sorten mallen gäller (#2314, #2410): variabler och förhandsgranskning ur motorn. */
+  kind?: TemplateKind;
+  /** Varför en HTML-mall inte kunde göras om till layoutspråket (#2410); visas ovanför mallen. */
+  conversionError?: string | null;
   onSave: (data: { name: string; description: string; category: string; content: string }) => void;
   onCancel: () => void;
   saving?: boolean;
@@ -24,7 +27,8 @@ export function TemplateEditor({
   initialDescription = "",
   initialCategory = "",
   initialContent = "",
-  engineKey = null,
+  kind = "ARENDEDOKUMENT",
+  conversionError = null,
   onSave,
   onCancel,
   saving = false,
@@ -35,26 +39,9 @@ export function TemplateEditor({
   const [content, setContent] = useState(initialContent);
   const [activeTab, setActiveTab] = useState<"editor" | "preview">("editor");
   const [refOpen, setRefOpen] = useState(false);
-  const groups = variableGroupsFor(engineKey);
-  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => initialExpandedGroups(engineKey, groups));
-  const preview = useEnginePreview(engineKey, content);
-
-  const previewHtml = useMemo(() => {
-    if (!content) return "<p style='color:#999;padding:2rem'>Skriv en mall till vänster för att se förhandsgranskning.</p>";
-    try {
-      // Simple client-side preview using basic string interpolation (Handlebars runs server-side)
-      // We just show the raw template with highlighted tags for the preview
-      const highlighted = content
-        .replace(/\{\{#each\s+(\w+)\}\}/g, '<span style="background:#fef3c7;color:#92400e;padding:1px 3px;border-radius:2px;font-family:monospace">{{#each $1}}</span>')
-        .replace(/\{\{\/each\}\}/g, '<span style="background:#fef3c7;color:#92400e;padding:1px 3px;border-radius:2px;font-family:monospace">{{/each}}</span>')
-        .replace(/\{\{#if\s+([^}]+)\}\}/g, '<span style="background:#dbeafe;color:#1e3a8a;padding:1px 3px;border-radius:2px;font-family:monospace">{{#if $1}}</span>')
-        .replace(/\{\{\/if\}\}/g, '<span style="background:#dbeafe;color:#1e3a8a;padding:1px 3px;border-radius:2px;font-family:monospace">{{/if}}</span>')
-        .replace(/\{\{([^#/][^}]*)\}\}/g, '<span style="background:#dcfce7;color:#166534;padding:1px 3px;border-radius:2px;font-family:monospace">{{$1}}</span>');
-      return `<html><body style="font-family:serif;font-size:13px;line-height:1.6;padding:1.5rem;color:#111">${highlighted}</body></html>`;
-    } catch {
-      return "<p style='color:red'>Fel i mallen.</p>";
-    }
-  }, [content]);
+  const groups = engineTemplateVariables(kind);
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => initialExpandedGroups(kind, groups));
+  const preview = useEnginePreview(kind, content);
 
   const toggleGroup = (group: string) => {
     setExpandedGroups((prev) => {
@@ -84,6 +71,8 @@ export function TemplateEditor({
         description={description} setDescription={setDescription}
       />
 
+      <ConversionNotice reason={conversionError} />
+
       <EditorPane
         activeTab={activeTab}
         setActiveTab={setActiveTab}
@@ -91,7 +80,7 @@ export function TemplateEditor({
         toggleRef={() => setRefOpen((v) => !v)}
         content={content}
         setContent={setContent}
-        previewPane={<PreviewPane engineKey={engineKey} preview={preview} previewHtml={previewHtml} />}
+        previewPane={<EnginePdfPreview preview={preview} />}
         groups={groups}
         expandedGroups={expandedGroups}
         toggleGroup={toggleGroup}
@@ -104,33 +93,32 @@ export function TemplateEditor({
         onCancel={onCancel}
         onSave={handleSave}
         saving={saving}
-        disabled={!canSave({ name, content, saving, engineKey, preview })}
+        disabled={!canSave({ name, content, saving, preview })}
       />
     </div>
   );
 }
 
-/** Panelens variabler: motormallens (#2314) eller HTML-mallarnas. */
-function variableGroupsFor(engineKey: DocumentEngineKey | null): readonly TemplateVariableGroup[] {
-  return engineKey ? engineTemplateVariables(engineKey) : TEMPLATE_VARIABLES;
+/** En HTML-mall som inte kunde göras om: orsaken, och att den skrivs om i layoutspråket. */
+function ConversionNotice({ reason }: { reason: string | null }) {
+  if (!reason) return null;
+  return (
+    <div role="status" className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+      {notConvertedText(reason)} Skriv om den i layoutspråket för att kunna spara den.
+    </div>
+  );
 }
 
-/** Förhandsgranskningen: PDF:en ur motorn för en motormall, annars den markerade HTML:en. */
-function PreviewPane({ engineKey, preview, previewHtml }: { engineKey: DocumentEngineKey | null; preview: EnginePreview; previewHtml: string }) {
-  if (engineKey) return <EnginePdfPreview preview={preview} />;
-  return <iframe srcDoc={previewHtml} className="flex-1 bg-white" sandbox="allow-same-origin" title="Förhandsgranskning" />;
-}
-
-/** Grupperna som är öppna från början: Ärende och Parter, för en motormall den första. */
-function initialExpandedGroups(engineKey: DocumentEngineKey | null, groups: readonly TemplateVariableGroup[]): Set<string> {
-  if (!engineKey) return new Set(["Ärende", "Parter"]);
+/** Grupperna som är öppna från början: Ärende och Parter för ett ärendedokument, annars den första. */
+function initialExpandedGroups(kind: TemplateKind, groups: readonly TemplateVariableGroup[]): Set<string> {
+  if (kind === "ARENDEDOKUMENT") return new Set(["Ärende", "Parter"]);
   return new Set(groups.slice(0, 1).map((g) => g.group));
 }
 
-/** Går mallen att spara? Namn och innehåll krävs, och en motormall måste gå att rita. */
-function canSave(s: { name: string; content: string; saving: boolean; engineKey: DocumentEngineKey | null; preview: EnginePreview }): boolean {
+/** Går mallen att spara? Namn och innehåll krävs, och mallen måste gå att rita. */
+function canSave(s: { name: string; content: string; saving: boolean; preview: EnginePreview }): boolean {
   if (!s.name.trim() || !s.content.trim() || s.saving) return false;
-  return !s.engineKey || s.preview.kind === "ok";
+  return s.preview.kind === "ok";
 }
 
 function EditorPane({
@@ -174,7 +162,7 @@ function EditorPane({
             value={content}
             onChange={(e) => setContent(e.target.value)}
             spellCheck={false}
-            placeholder={`<h1>{{matter.title}}</h1>\n<p>Klient: {{klient.name}}</p>\n<p>{{formatDate today}}</p>`}
+            placeholder={`<text style="rubrik1">{{matter.title}}</text>\n<text>Klient: {{klient.name}}</text>\n<text>{{formatDate today}}</text>`}
             className="flex-1 p-4 font-mono text-sm resize-none focus:outline-none bg-[#1e1e2e] text-[#cdd6f4] leading-relaxed"
           />
         )}

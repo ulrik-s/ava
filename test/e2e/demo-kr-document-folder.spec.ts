@@ -270,9 +270,9 @@ test.describe("Skapa nytt dokument ur dokumentmotorn (#2409)", () => {
     return Uint8Array.from(bytes);
   }
 
-  async function createDocument(page: Page, format: "Word" | "PDF"): Promise<void> {
+  async function createDocument(page: Page, format: "Word" | "PDF", template = "Allmänt – Fullmakt"): Promise<void> {
     await page.getByRole("button", { name: "+ Skapa nytt dokument" }).click();
-    await page.getByLabel("Mall").selectOption({ label: "Allmänt – Fullmakt" });
+    await page.getByLabel("Mall").selectOption({ label: template });
     await page.getByRole("radio", { name: format }).check();
     await page.getByRole("button", { name: "Skapa", exact: true }).click();
     await expect(page.getByText("Skapa nytt dokument", { exact: true })).toHaveCount(0, { timeout: 30_000 });
@@ -298,5 +298,28 @@ test.describe("Skapa nytt dokument ur dokumentmotorn (#2409)", () => {
     await expect(page.getByText(/^Fullmakt \d{4}-\d{2}-\d{2}\.pdf$/).first()).toBeVisible({ timeout: 30_000 });
     expect(new TextDecoder().decode((await storedBytes(page, ".pdf")).slice(0, 5))).toBe("%PDF-");
     expect(opened).toBe(0);
+  });
+
+  // #2410: "Ny mall" i Dokumentmallar skriver layoutspråket, och mallen ger Word direkt.
+  test("en ny mall i Dokumentmallar ger en .docx i Skapa nytt dokument", async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await seedDemoLogin(page, BASE);
+    const seed = await fetchDemoSeed(page, BASE);
+    const matterId = matterWithKrStatus(seed, "INSKICKAD");
+    const matterNumber = seed.matters.find((m) => m.id === matterId)?.matterNumber ?? "";
+
+    await page.goto(`${BASE}/templates/new/`);
+    await page.getByPlaceholder("t.ex. Uppdragsavtal").fill("E2E-brev");
+    const save = page.getByRole("button", { name: "Spara mall" });
+    await expect(save).toBeEnabled({ timeout: 30_000 });
+    await save.click();
+    await expect(page.getByText("E2E-brev").first()).toBeVisible({ timeout: 30_000 });
+
+    await page.goto(`${BASE}/matters/${matterId}/`);
+    await showPanel(page, "Dokument");
+    await createDocument(page, "Word", "E2E-brev");
+    await expect(page.getByText(/^E2E-brev \d{4}-\d{2}-\d{2}\.docx$/).first()).toBeVisible({ timeout: 30_000 });
+    expect(matterNumber).not.toBe("");
+    expect(zipText(await storedBytes(page, ".docx"), "word/document.xml")).toContain(matterNumber);
   });
 });

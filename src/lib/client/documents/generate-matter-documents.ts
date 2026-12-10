@@ -9,16 +9,13 @@
  * genom uppladdningskön.
  *
  * Alla dokument ritas innan något sparas: ett fel i mallen (`LayoutError` med
- * rad och element) skapar inget dokument. En mall som fortfarande är HTML görs
- * om med `layoutTemplateFromHtml` när dokumentet skapas (övergången, tills
- * byråernas mallar har gjorts om).
+ * rad och element) skapar inget dokument. Mallen är i layoutspråket: en mall
+ * som fortfarande är HTML går inte att välja i dialogen (#2410).
  */
 
 import type { RegisterMut } from "@/lib/client/kostnadsrakning/generate-faktura-doc";
 import type { BuildTemplateContextInput } from "@/lib/client/templates/build-template-context";
 import { buildMatterDocumentView, type MatterDocumentView } from "@/lib/client/templates/matter-document-view";
-import { layoutTemplateFromHtml } from "@/lib/shared/documents/html-template-to-layout";
-import { templateMarkup } from "@/lib/shared/documents/template-source";
 import { asId, type ContactId, type MatterId } from "@/lib/shared/schemas/ids";
 import type { DocumentTemplate } from "@/lib/shared/schemas/misc";
 import { uuidv7 } from "@/lib/shared/uuid";
@@ -40,7 +37,7 @@ const FORMATS: Readonly<Record<MatterDocumentFormat, FormatSpec>> = {
 };
 
 /** Mallen dokumenten skapas ur (`documentTemplate.getById`). */
-export type MatterDocumentTemplate = Pick<DocumentTemplate, "name" | "content" | "engineKey" | "markup">;
+export type MatterDocumentTemplate = Pick<DocumentTemplate, "name" | "content">;
 
 /** Det dokumenten skapas ur. */
 export interface GenerateMatterDocumentsArgs {
@@ -53,19 +50,6 @@ export interface GenerateMatterDocumentsArgs {
   register: RegisterMut;
   /** Dokumentens datum; nu om det utelämnas. */
   now?: Date;
-}
-
-/** En HTML-mall som inte går att göra om; meddelandet säger varför och var den skrivs om. */
-export class TemplateNotConvertedError extends Error {
-  override readonly name = "TemplateNotConvertedError";
-}
-
-/** Mallen i layoutspråket: som den är, eller omgjord ur HTML. */
-function layoutTemplate(template: MatterDocumentTemplate): string {
-  if (templateMarkup(template) === "LAYOUT") return template.content;
-  const converted = layoutTemplateFromHtml(template.name, template.content);
-  if (!converted.ok) throw new TemplateNotConvertedError(`${converted.reason} Mallen behöver skrivas om under Dokumentmallar.`);
-  return converted.markup;
 }
 
 /** `<mall> <mottagare> <datum>.<format>`, utan mottagare `<mall> <datum>.<format>`. */
@@ -83,13 +67,12 @@ interface RenderedDocument {
 export async function generateMatterDocuments(args: GenerateMatterDocumentsArgs): Promise<number> {
   const { template, format, matterId, register } = args;
   const now = args.now ?? new Date();
-  const markup = layoutTemplate(template);
   const spec = FORMATS[format];
   const recipients: Array<ContactId | null> = args.recipientIds.length > 0 ? [...args.recipientIds] : [null];
   const rendered: RenderedDocument[] = [];
   for (const recipientId of recipients) {
     const view = buildMatterDocumentView({ ...args.data, recipientId, now });
-    rendered.push({ fileName: fileNameOf(template, view, format), bytes: await spec.render(arendedokumentInput(markup, view, now, false)) });
+    rendered.push({ fileName: fileNameOf(template, view, format), bytes: await spec.render(arendedokumentInput(template.content, view, now, false)) });
   }
   const { persistGeneratedDoc } = await import("@/lib/client/demo/persist-generated-doc");
   for (const { fileName, bytes } of rendered) {

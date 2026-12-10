@@ -1,19 +1,29 @@
 /**
- * Test för TemplateEditor — formulärfält, tab-växling, variabel-sidebar.
+ * Test för TemplateEditor — formulärfält, tab-växling, variabel-sidebar, och
+ * förhandsgranskningen ur motorn för motormallar (#2314) och ärendedokument (#2410).
  */
 
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest-compat";
 import { TemplateEditor } from "@/components/settings/template-editor";
+import { NY_ARENDEDOKUMENTMALL } from "@/lib/shared/documents/templates/arendedokument";
 import { STANDARD_TEMPLATES } from "@/lib/shared/documents/templates/standard";
 
 const onSave = vi.fn();
 const onCancel = vi.fn();
+const createUrl = vi.fn((_: Blob) => "blob:mall");
+const revokeUrl = vi.fn();
 
 beforeEach(() => {
   onSave.mockReset();
   onCancel.mockReset();
+  createUrl.mockClear();
+  revokeUrl.mockClear();
+  globalThis.URL.createObjectURL = createUrl;
+  globalThis.URL.revokeObjectURL = revokeUrl;
 });
+
+const saveButton = () => screen.getByRole<HTMLButtonElement>("button", { name: /Spara mall/i });
 
 describe("TemplateEditor", () => {
   it("renderar grundfälten med initialvärden", () => {
@@ -40,11 +50,11 @@ describe("TemplateEditor", () => {
     expect(saveBtn.disabled).toBe(true);
   });
 
-  it("Spara mall anropar onSave med trimmad data", () => {
+  it("Spara mall anropar onSave med trimmad data när mallen går att rita", async () => {
     render(
       <TemplateEditor
         initialName="X"
-        initialContent="C"
+        initialContent={NY_ARENDEDOKUMENTMALL}
         onSave={onSave}
         onCancel={onCancel}
       />,
@@ -52,12 +62,13 @@ describe("TemplateEditor", () => {
     const inputs = screen.getAllByRole<HTMLInputElement>("textbox");
     // namnfält
     fireEvent.change(inputs[0]!, { target: { value: "  Mitt avtal  " } });
-    fireEvent.click(screen.getByRole("button", { name: /Spara mall/i }));
+    await waitFor(() => expect(saveButton().disabled).toBe(false), { timeout: 5000 });
+    fireEvent.click(saveButton());
     expect(onSave).toHaveBeenCalledWith({
       name: "Mitt avtal",
       description: "",
       category: "",
-      content: "C",
+      content: NY_ARENDEDOKUMENTMALL,
     });
   });
 
@@ -67,12 +78,11 @@ describe("TemplateEditor", () => {
     expect(onCancel).toHaveBeenCalled();
   });
 
-  it("växlar till Förhandsgranskning-tabben", () => {
-    render(
-      <TemplateEditor initialContent="<p>{{matter.title}}</p>" onSave={onSave} onCancel={onCancel} />,
-    );
+  it("växlar till Förhandsgranskning-tabben, som visar PDF:en ur ärendedokumentets exempel (#2410)", async () => {
+    render(<TemplateEditor initialContent={NY_ARENDEDOKUMENTMALL} onSave={onSave} onCancel={onCancel} />);
     fireEvent.click(screen.getByRole("button", { name: /Förhandsgranskning/i }));
-    expect(screen.getByTitle(/Förhandsgranskning/i)).toBeInTheDocument();
+    expect((await screen.findByTitle("Förhandsgranskning", {}, { timeout: 5000 })).getAttribute("data")).toBe("blob:mall");
+    expect(createUrl.mock.calls[0]?.[0].type).toBe("application/pdf");
   });
 
   it("Variabler-knappen visar och döljer sidebar", () => {
@@ -124,10 +134,11 @@ describe("TemplateEditor", () => {
     expect(screen.getByText("Status (Aktivt, Stängt, Arkiverat)")).toBeInTheDocument();
   });
 
-  it("platshållaren är ett exempel som fylls i, utan timeEntries (#2119)", () => {
+  it("platshållaren är ett exempel i layoutspråket, utan timeEntries (#2119, #2410)", () => {
     render(<TemplateEditor onSave={onSave} onCancel={onCancel} />);
     const editor = screen.getAllByRole("textbox").find((el) => el.tagName === "TEXTAREA");
     const placeholder = editor?.getAttribute("placeholder") ?? "";
+    expect(placeholder).toContain('<text style="rubrik1">{{matter.title}}</text>');
     expect(placeholder).toContain("{{klient.name}}");
     expect(placeholder).toContain("{{formatDate today}}");
     expect(placeholder).not.toContain("timeEntries");
@@ -159,20 +170,10 @@ describe("TemplateEditor", () => {
 describe("TemplateEditor för en motormall (#2314)", () => {
   const STANDARD = STANDARD_TEMPLATES.FAKTURA.source.template;
   const BROKEN = "<document>{{> stilar}}<foo/></document>";
-  const createUrl = vi.fn((_: Blob) => "blob:faktura");
-  const revokeUrl = vi.fn();
-
-  beforeEach(() => {
-    createUrl.mockClear();
-    revokeUrl.mockClear();
-    globalThis.URL.createObjectURL = createUrl;
-    globalThis.URL.revokeObjectURL = revokeUrl;
-  });
 
   const renderEngine = (content: string) => render(
-    <TemplateEditor initialName="Faktura" initialContent={content} engineKey="FAKTURA" onSave={onSave} onCancel={onCancel} />,
+    <TemplateEditor initialName="Faktura" initialContent={content} kind="FAKTURA" onSave={onSave} onCancel={onCancel} />,
   );
-  const saveButton = () => screen.getByRole<HTMLButtonElement>("button", { name: /Spara mall/i });
 
   it("panelen Variabler visar vy-fälten, motorns hjälpare och delarna, inte HTML-mallarnas lista", () => {
     renderEngine(STANDARD);
@@ -192,7 +193,7 @@ describe("TemplateEditor för en motormall (#2314)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Förhandsgranskning/i }));
     expect(screen.getByText("Ritar förhandsgranskningen…")).toBeInTheDocument();
     await waitFor(() => expect(saveButton().disabled).toBe(false), { timeout: 5000 });
-    expect((await screen.findByTitle("Förhandsgranskning")).getAttribute("data")).toBe("blob:faktura");
+    expect((await screen.findByTitle("Förhandsgranskning")).getAttribute("data")).toBe("blob:mall");
     expect(createUrl.mock.calls[0]?.[0].type).toBe("application/pdf");
     fireEvent.click(saveButton());
     expect(onSave).toHaveBeenCalledWith({ name: "Faktura", description: "", category: "", content: STANDARD });
@@ -222,14 +223,45 @@ describe("TemplateEditor för en motormall (#2314)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Förhandsgranskning/i }));
     await waitFor(() => expect(createUrl).toHaveBeenCalled(), { timeout: 5000 });
     view.unmount();
-    expect(revokeUrl).toHaveBeenCalledWith("blob:faktura");
+    expect(revokeUrl).toHaveBeenCalledWith("blob:mall");
   });
 
-  it("en HTML-mall ritas inte i motorn", async () => {
+});
+
+describe("TemplateEditor för ett ärendedokument (#2410)", () => {
+  it("panelen Variabler visar ärendets grupper, brevfälten, motorns hjälpare och ärendedokumentets delar", () => {
+    render(<TemplateEditor onSave={onSave} onCancel={onCancel} />);
+    fireEvent.click(screen.getByRole("button", { name: /Variabler/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Brevet" }));
+    expect(screen.getByText("{{recipientLines}}")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Hjälpfunktioner" }));
+    expect(screen.getByText("{{upper heading}}")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delar" }));
+    for (const part of ["stilar", "dokumentstilar", "brevhuvud", "sidfot"]) expect(screen.getByText(`{{> ${part}}}`)).toBeInTheDocument();
+    expect(screen.queryByText("{{> betalningsuppgifter}}")).not.toBeInTheDocument();
+  });
+
+  it("ett felstavat fält fångas när mallen skrivs: förhandsgranskningen är strikt och Spara är avstängt", async () => {
+    render(<TemplateEditor initialName="X" initialContent={NY_ARENDEDOKUMENTMALL.replace("{{matter.title}}", "{{matter.titel}}")} onSave={onSave} onCancel={onCancel} />);
+    expect(await screen.findByRole("alert", {}, { timeout: 5000 })).toHaveTextContent(/titel/);
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("en HTML-mall går inte att spara förrän den är skriven i layoutspråket", async () => {
     render(<TemplateEditor initialName="X" initialContent="<p>{{matter.title}}</p>" onSave={onSave} onCancel={onCancel} />);
-    expect(saveButton().disabled).toBe(false);
-    await new Promise((r) => setTimeout(r, 300));
-    expect(createUrl).not.toHaveBeenCalled();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await screen.findByRole("alert", {}, { timeout: 5000 });
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("orsaken visas när en HTML-mall inte kunde göras om", () => {
+    render(<TemplateEditor initialName="X" initialContent="<table></table>" conversionError="Mallen innehåller <table>." onSave={onSave} onCancel={onCancel} />);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Skriven i HTML och kunde inte göras om automatiskt (Mallen innehåller <table>). Skriv om den i layoutspråket för att kunna spara den.",
+    );
+  });
+
+  it("utan orsak visas ingen rad om HTML", () => {
+    render(<TemplateEditor onSave={onSave} onCancel={onCancel} />);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 });

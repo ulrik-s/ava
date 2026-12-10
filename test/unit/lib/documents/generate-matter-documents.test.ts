@@ -20,7 +20,7 @@ const registered: unknown[] = [];
 
 function args(kropp: string, over: Partial<GenerateMatterDocumentsArgs> = {}): GenerateMatterDocumentsArgs {
   return {
-    template: { name: "Brev", content: arendedokument("Brev", kropp), engineKey: null, markup: "LAYOUT" },
+    template: { name: "Brev", content: arendedokument("Brev", kropp) },
     format: "docx", recipientIds: [], matterId: asId<"MatterId">("m1"), now: NOW,
     register: { mutateAsync: (input) => { registered.push(input); return Promise.resolve(); } },
     data: {

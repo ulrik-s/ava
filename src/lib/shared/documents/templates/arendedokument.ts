@@ -13,6 +13,7 @@
  *   `SHARED_PARTIALS` (de följer AVA, tillägget 2026-11-29 §3) och
  *   `dokumentstilar`.
  * - `ARENDEDOKUMENT_STANDARDMALLAR` — AVA:s standardmallar för ärendedokument.
+ * - `NY_ARENDEDOKUMENTMALL` — det "Ny mall" i Dokumentmallar börjar med (#2410).
  */
 
 import type { DocumentTemplateSource } from "../template-source";
@@ -60,6 +61,10 @@ export const rubrik = (text: string, niva: 1 | 2 | 3 = 1): string => `<text styl
 /** Ett stycke brödtext; `indent` (pt) drar in det, t.ex. för en punktlista. */
 export const stycke = (text: string, indent = 0): string =>
   `<text size="11" leading="15"${indent > 0 ? ` indent="${indent}"` : ""} space-after="6">${text}</text>`;
+
+/** Det "Ny mall" i Dokumentmallar börjar med (#2410): skelettet med en rubrik och ett stycke. */
+export const NY_ARENDEDOKUMENTMALL = arendedokument("Nytt dokument",
+  rubrik("{{matter.title}}") + stycke("Ärende {{matter.matterNumber}}, {{formatDate today}}"));
 
 const standardmall = (name: string, category: string, kropp: string): ArendedokumentStandardmall =>
   ({ name, category, content: arendedokument(name, kropp) });

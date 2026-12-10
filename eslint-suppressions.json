@@ -214,11 +214,6 @@
       "count": 7
     }
   },
-  "src/app/matters/[id]/_generate-modal.tsx": {
-    "@typescript-eslint/no-unnecessary-type-conversion": {
-      "count": 1
-    }
-  },
   "src/app/matters/[id]/_service-notes-section.tsx": {
     "@typescript-eslint/no-deprecated": {
       "count": 1
