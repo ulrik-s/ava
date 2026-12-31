@@ -13,6 +13,7 @@ import { useSaveTimeEntry } from "@/components/time/use-save-time-entry";
 import { useTravelSuggestion } from "@/components/time/use-travel-suggestion";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/modal";
+import { SaveError } from "@/components/ui/save-error";
 import { SECTION_FILL_CLASS, sectionHeaderClass } from "@/components/ui/section-tone";
 import { invalidateUnbilledWork } from "@/lib/client/billing/invalidate-billing-side-effects";
 import { useBillingQueryUtils } from "@/lib/client/billing/use-billing-query-utils";
@@ -300,15 +301,5 @@ function TimeRowActions({ entry, onEdit, onDelete, radgivning }: {
       <button onClick={() => onEdit(entry)} className="text-xs text-gray-500 hover:text-blue-600 hover:underline mr-3">Ändra</button>
       <button onClick={() => onDelete(entry.id)} className="text-xs text-red-500 hover:underline">Ta bort</button>
     </span>
-  );
-}
-
-/** Varför sparandet misslyckades — aldrig tyst (#1170). */
-function SaveError({ error }: { error: { message: string } | null }) {
-  if (!error) return null;
-  return (
-    <p role="alert" className="mt-3 rounded border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">
-      Kunde inte spara: {error.message}
-    </p>
   );
 }
